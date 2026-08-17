@@ -1997,7 +1997,42 @@ export interface components {
             total: number;
         };
     };
-    responses: never;
+    responses: {
+        /**
+         * @description Sem sessão: ausente, expirada ou encerrada. **É o único significado deste código nas operações de domínio** — "autenticado mas não pode" é 403, e confundir os dois põe o cliente num laço de relogin que não resolve nada.
+         *
+         *     Resposta reutilizável, e não repetida operação a operação: o cliente trata 401 num lugar só (redirecionar para o login preservando a rota de origem), e a repetição faria 50 cópias da mesma frase divergirem uma a uma.
+         *
+         *     Exceção declarada: o 401 de `AuthLogin` NÃO é este — lá ele diz "credencial inválida", com mensagem genérica de propósito, e continua descrito na própria operação.
+         */
+        NaoAutenticado: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /**
+         * @description Autenticado e barrado. Três casos, e os três são 403 por decisão:
+         *
+         *     1. **`mustChangePassword`** — a credencial vale, falta um passo. 401 aqui derrubaria a sessão recém-criada e o cliente tentaria logar de novo, em laço.
+         *     2. **Empresa ativa sem vínculo** — 403 e não 404, porque o `tenantId` não é segredo (ele viaja em `GET /auth/tenants`). O que é controlado é o acesso, não a existência.
+         *     3. **Papel sem a permissão da operação** (RBAC por empresa).
+         *
+         *     Quem distingue os três é `type` (URN estável), não o texto de `detail`: código é para código, frase é para gente. O cliente mostra a tela própria de "sem permissão", nunca o erro genérico.
+         *
+         *     **Não cobre "não encontrado nesta empresa"**, que é 404: dizer "existe, mas não é sua" confirmaria um registro da empresa vizinha.
+         */
+        SemPermissao: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -2088,6 +2123,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     ListProducts: {
@@ -2127,6 +2164,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -2169,15 +2208,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -2209,6 +2241,8 @@ export interface operations {
                     "application/json": components["schemas"]["ProductDetailDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2262,15 +2296,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2324,15 +2351,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2387,15 +2407,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2454,6 +2467,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -2496,15 +2511,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -2536,6 +2544,8 @@ export interface operations {
                     "application/json": components["schemas"]["PartnerDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2589,15 +2599,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2642,15 +2645,8 @@ export interface operations {
                     "application/json": components["schemas"]["PartnerDto"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2705,6 +2701,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -2749,15 +2747,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -2858,6 +2849,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
         };
     };
     AuthMe: {
@@ -2878,6 +2870,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessaoAtual"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
         };
     };
     AuthTenants: {
@@ -2898,6 +2891,7 @@ export interface operations {
                     "application/json": components["schemas"]["VinculoDeEmpresa"][];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
         };
     };
     AuthSetActiveTenant: {
@@ -2929,6 +2923,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     GetDashboardSummary: {
@@ -2949,6 +2945,8 @@ export interface operations {
                     "application/json": components["schemas"]["DashboardSummaryDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -2992,6 +2990,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     ListTasks: {
@@ -3026,6 +3026,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     CreateTask: {
@@ -3059,6 +3061,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -3103,6 +3107,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3132,6 +3138,8 @@ export interface operations {
                     "application/json": components["schemas"]["TodoDto"][];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     PatchTodo: {
@@ -3167,6 +3175,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3208,6 +3218,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     GetProjectPlan: {
@@ -3230,6 +3242,8 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectPlanDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3274,6 +3288,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     ListQuotes: {
@@ -3313,6 +3329,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     CreateQuote: {
@@ -3346,15 +3364,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -3386,6 +3397,8 @@ export interface operations {
                     "application/json": components["schemas"]["QuoteDetailDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3430,15 +3443,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3479,15 +3485,8 @@ export interface operations {
                     "application/json": components["schemas"]["QuoteDetailDto"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3541,6 +3540,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     CreateCrmPipeline: {
@@ -3574,15 +3575,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -3614,6 +3608,8 @@ export interface operations {
                     "application/json": components["schemas"]["CrmPipelineDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3658,15 +3654,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3707,6 +3696,8 @@ export interface operations {
                     "application/json": components["schemas"]["CrmStageDto"][];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3751,15 +3742,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3805,15 +3789,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3870,6 +3847,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     CreateCrmOpportunity: {
@@ -3903,15 +3882,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3943,6 +3915,8 @@ export interface operations {
                     "application/json": components["schemas"]["CrmOpportunityDto"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -3987,15 +3961,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -4049,15 +4016,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -4112,6 +4072,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -4156,6 +4118,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     CreateCrmLostReason: {
@@ -4189,15 +4153,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Conflict */
             409: {
                 headers: {
@@ -4242,15 +4199,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -4291,15 +4241,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -4361,6 +4304,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
     CreateActivity: {
@@ -4394,15 +4339,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -4456,15 +4394,8 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {
@@ -4496,15 +4427,8 @@ export interface operations {
                     "application/json": components["schemas"]["ActivityDto"];
                 };
             };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
             /** @description Not Found */
             404: {
                 headers: {

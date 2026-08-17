@@ -18,6 +18,12 @@ rascunho.
 - **A guarda é o CI:** o job `qualidade` roda `pnpm check:contract` (cópia divergente
   reprova) e refaz o codegen conferindo `git diff --exit-code src/api/contrato.ts`.
 - **Rota que não está no contrato não existe.** Precisa de caminho novo → propor no front.
+- **O contrato DECLARA a sessão** desde 17/08/2026: `securityScheme` `sessaoCabinet`
+  (`apiKey`+`cookie`), exigência por herança do topo, 401 em 55 operações e 403 em 51, por `$ref`
+  a `components/responses`. **Os `securityHandlers` do glue continuam DESLIGADOS de propósito:**
+  eles só sabem responder 401, e a borda daqui faz mais — `mustChangePassword` (403), empresa
+  ativa e vínculo. Ligar os dois deixaria duas autoridades decidindo a mesma coisa, e a mais
+  fraca ganharia por rodar primeiro.
 - `src/api/contrato.ts` é GERADO. Nunca editar à mão.
 
 ## Stack (FECHADA pelo user 2026-08-17 — não trocar sem confirmação)
