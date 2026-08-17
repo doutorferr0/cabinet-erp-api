@@ -29,8 +29,9 @@ Node 24 LTS · pnpm · TS `strict` · **Fastify v5** · `fastify-openapi-glue` +
 **PROIBIDO:** Prisma (RLS não-nativa) · NestJS · **JWT** (auth é cookie/session, ADR-010) ·
 rota fora do contrato · float para dinheiro.
 
-**Ainda não instalado** (entra no passo em que for usado): Fastify, Drizzle, argon2. Instalar
-dependência "só pra testar" é como o escopo vaza.
+**Ainda não instalado** (entra no passo em que for usado): **Drizzle**. As consultas de hoje são
+SQL parametrizado por `pg` — Drizzle entra quando houver escrita de domínio com montagem
+dinâmica. Instalar dependência "só pra testar" é como o escopo vaza.
 
 `pnpm` com `minimumReleaseAge: 10080` (7 dias) — obrigatório, pós-supply-chain. Sem exceção.
 
@@ -54,8 +55,17 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    Ponto ÚNICO, dentro de transação, com **parâmetro ligado**. `SET LOCAL` não aceita bind e
    viraria interpolação de string. Emitir o GUC em qualquer outro arquivo é defeito.
 4. **Declarar não é autorizar.** O RLS confia no GUC; o GUC não pode confiar no cliente. A
-   borda confere, nesta ordem: sem sessão → **401** · sem empresa → **400** · sem vínculo em
-   `employee_company` → **403**, antes de qualquer query de negócio.
+   borda (`src/core/http/borda.ts`) confere, nesta ordem, antes de qualquer query de negócio:
+   sem sessão → **401** (no `onRequest`, antes da validação de schema) · `mustChangePassword`
+   em rota de domínio → **403** · sem empresa ativa → **lista vazia** na LEITURA e **400** na
+   ESCRITA · empresa sem vínculo → **403**.
+   **Leitura sem empresa é `{rows:[],total:0}`, não erro** — semântica do contrato, e a única
+   parte desta ordem que diverge do escopo original (que previa 400 sempre). Motivo: aqui a
+   empresa vem da SESSÃO, não de um cabeçalho, então "sem empresa" não é erro do cliente —
+   é o operador recém-criado, ainda sem vínculo.
+   **O discriminador de erro viaja em `type` (URN), nunca num campo extra.** `ProblemDetails`
+   do contrato tem shape fechado e o serializador do Fastify apaga o resto **em silêncio** —
+   um `code` sairia do handler e não chegaria ao cliente. Ver `src/core/http/problema.ts`.
 5. **A bateria tem de saber ficar VERMELHA.** `pnpm test:prova-negativa` desliga o RLS em
    dois modos (`rls-off`, `sem-force`) e exige reprovação nos dois. É job próprio no CI.
    Teste de isolamento que passa contra banco sabotado não mede nada.
@@ -76,8 +86,11 @@ explícito. Correção se faz com arquivo NOVO.
 ## Comandos
 ```
 pnpm install
+pnpm setup:dev          # db:up + migrate + db:runtime — os TRÊS, nesta ordem
+pnpm dev                # servidor em :3000
 pnpm db:up / db:down    # postgres:17 em localhost:5433 (dev; os testes sobem o próprio)
 pnpm migrate            # aplica migrations/ com a URL do DONO
+pnpm db:runtime         # cria o papel de LOGIN a partir da própria DATABASE_URL
 pnpm check              # biome check --write
 pnpm check:ci           # biome ci (é o que o CI roda — --write não aplica fix "unsafe")
 pnpm check-types        # tsc -b --force
@@ -90,9 +103,18 @@ Node 24 executa TypeScript direto, apagando os tipos. Preço: **import relativo 
 extensão `.ts`**, e sintaxe não-apagável (enum, namespace, parameter property) está proibida
 (`erasableSyntaxOnly`).
 
+**Armadilha medida:** `pnpm migrate` sozinho deixa o banco de dev sem papel de LOGIN (a
+migração cria `cabinet_app`, que é NOLOGIN). O servidor sobe, responde `/health`, e devolve
+500 na primeira consulta com `password authentication failed`. Use `pnpm setup:dev`.
+
+**Rota nova = handler novo no mapa de `src/core/http/servidor.ts`.** O glue registra TODA
+operação do contrato; a que não tem handler responde **501**. Não existe passo de "declarar a
+rota" — existe passo de implementá-la.
+
 ## FECHAMENTO — obrigatório antes de encerrar QUALQUER sessão
 1. `pnpm check` → zero erros. 2. `pnpm check-types` → zero erros. 3. `pnpm test` → verde.
 4. Mexeu em tabela por empresa? `pnpm test:prova-negativa` → os dois modos vermelhos.
+   Mexeu na borda ou no ponto único? `tests/arquitetura.test.ts` tem de continuar verde.
 5. Mexeu no contrato? Foi por PR no front — `pnpm sync:contract` + `pnpm codegen`, os dois
 commitados juntos. 6. Commit Conventional ≤50 char, foco no "porquê", **`git add` por
 CAMINHO, nunca `git add -A`**. 7. Push → CI verde (`gh run watch`). CI vermelho = sessão não

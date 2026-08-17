@@ -20,9 +20,19 @@
     "codegen": "openapi-typescript contracts/openapi-v1.json -o src/api/contrato.ts",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down -v",
-    "migrate": "node src/core/db/migrar.ts"
+    "setup:dev": "pnpm db:up && pnpm migrate && pnpm db:runtime",
+    "migrate": "node --env-file-if-exists=.env src/core/db/migrar.ts",
+    "db:runtime": "node --env-file-if-exists=.env src/core/db/runtime.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/main.ts",
+    "start": "node src/main.ts"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.2",
+    "@fastify/session": "^11.1.2",
+    "argon2": "^0.45.1",
+    "fastify": "^5.11.3",
+    "fastify-openapi-glue": "^4.11.4",
+    "fastify-plugin": "^6.0.0",
     "pg": "^8.16.3"
   },
   "devDependencies": {

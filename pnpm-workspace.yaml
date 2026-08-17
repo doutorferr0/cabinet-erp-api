@@ -3,6 +3,9 @@ packages:
 
 allowBuilds:
   '@biomejs/biome': true
+  # argon2 é addon nativo: o postinstall baixa/compila o binding. Sem ele o
+  # require do módulo falha — não é build opcional.
+  argon2: true
   # nativos opcionais do stack do testcontainers (aceleração de crypto do ssh2 e
   # geração de wrappers do protobufjs). O tarball publicado já traz o que importa;
   # rodar postinstall deles só amplia superfície de supply-chain sem ganho aqui.
