@@ -1,0 +1,26 @@
+# Postgres de desenvolvimento. Os TESTES não usam este serviço — eles sobem o
+# próprio container pelo Testcontainers, para não depender de estado deixado por
+# uma sessão anterior. Aqui é o banco em que o `pnpm migrate` e o servidor rodam.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cabinet-erp-api-pg
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: cabinet
+    ports:
+      - '5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Roda uma vez, na criação do volume: cria o papel DONO do schema, que é
+      # quem aplica migração. A aplicação NUNCA usa esta credencial.
+      - ./scripts/preparar-banco.sql:/docker-entrypoint-initdb.d/10-preparar-banco.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d cabinet']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

@@ -1,0 +1,38 @@
+{
+  "name": "cabinet-erp-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Backend do Cabinet ERP — Fastify + TypeScript. O contrato do front é a lei.",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@11.18.0",
+  "scripts": {
+    "check": "biome check --write .",
+    "check:ci": "biome ci .",
+    "check-types": "tsc -b --force",
+    "test": "vitest run",
+    "test:isolamento": "vitest run tests/isolamento.test.ts",
+    "test:prova-negativa": "node scripts/prova-negativa.mjs",
+    "sync:contract": "node scripts/sync-contract.mjs",
+    "check:contract": "node scripts/sync-contract.mjs --check",
+    "codegen": "openapi-typescript contracts/openapi-v1.json -o src/api/contrato.ts",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down -v",
+    "migrate": "node src/core/db/migrar.ts"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.3.5",
+    "@testcontainers/postgresql": "^11.7.1",
+    "@types/node": "^24.9.2",
+    "@types/pg": "^8.15.6",
+    "openapi-typescript": "^7.9.1",
+    "testcontainers": "^11.7.1",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

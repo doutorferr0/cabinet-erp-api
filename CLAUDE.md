@@ -1,0 +1,124 @@
+# CLAUDE.md — cabinet-erp-api
+
+Orientação para o agente neste repositório. Ler antes de qualquer tarefa.
+Este repo = **backend do Cabinet**. O **front (`cabinet-erp-web`) é o dono do contrato**.
+Memória compartilhada = `doutorferr0/projetos-claude` → `projetosClaude/vertz-erp`.
+
+## Estilo de comunicação
+PT-BR. Comprimir prosa, nunca substância. Cortar filler/cordialidade/preâmbulo. Preservar
+raciocínio de decisão, trade-offs, causalidade. Não inventar dado — falta = "sem dado".
+Revisão começa por problemas. Responder só o perguntado.
+
+## REGRA DA FASE — O CONTRATO VEM DE FORA (inegociável)
+`contracts/openapi-v1.json` é **cópia** da `main` do `cabinet-erp-web`. Aqui ele é LEI, não
+rascunho.
+
+- **Mudança de contrato entra por PR no `cabinet-erp-web`**, nunca editando o arquivo daqui.
+  Depois: `pnpm sync:contract` + `pnpm codegen`, commitando os dois no mesmo PR.
+- **A guarda é o CI:** o job `qualidade` roda `pnpm check:contract` (cópia divergente
+  reprova) e refaz o codegen conferindo `git diff --exit-code src/api/contrato.ts`.
+- **Rota que não está no contrato não existe.** Precisa de caminho novo → propor no front.
+- `src/api/contrato.ts` é GERADO. Nunca editar à mão.
+
+## Stack (FECHADA pelo user 2026-08-17 — não trocar sem confirmação)
+Node 24 LTS · pnpm · TS `strict` · **Fastify v5** · `fastify-openapi-glue` +
+`openapi-typescript` · **Drizzle** + driver `pg` · **migrations SQL cruas** ·
+`@fastify/cookie` + `@fastify/session` + `argon2` · **Vitest + `@testcontainers/postgresql`**
+· Biome. Depois: pg-boss (filas), Playwright (PDF).
+
+**PROIBIDO:** Prisma (RLS não-nativa) · NestJS · **JWT** (auth é cookie/session, ADR-010) ·
+rota fora do contrato · float para dinheiro.
+
+**Ainda não instalado** (entra no passo em que for usado): Fastify, Drizzle, argon2. Instalar
+dependência "só pra testar" é como o escopo vaza.
+
+`pnpm` com `minimumReleaseAge: 10080` (7 dias) — obrigatório, pós-supply-chain. Sem exceção.
+
+## A GARANTIA DE ISOLAMENTO — o que não pode ser afrouxado
+Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = risco terminal.
+
+1. **Toda tabela nova com `tenant_id` nasce com o pacote completo:** PK composta
+   `(tenant_id, id)` · FK **composta** para as outras tabelas por empresa · `ENABLE` +
+   `FORCE ROW LEVEL SECURITY` · **4 políticas** (sel `USING` · ins `WITH CHECK` · upd
+   `USING`+`WITH CHECK` · del `USING`) · `GRANT` DML ao papel `cabinet_app` · índice com
+   `tenant_id` na frente · entrada em `src/core/tenancy/tabelas.ts` · caso próprio na
+   bateria. Sem exceção, sem "depois eu ajusto".
+   O teste `toda tabela com tenant_id tem RLS habilitado, forçado e 4 políticas` **descobre**
+   a lista no catálogo do Postgres — tabela esquecida reprova ali, não em revisão.
+2. **Três identidades, nunca uma.** superusuário só em `scripts/preparar-banco.sql` ·
+   `cabinet_owner` (NÃO superusuário) aplica migração · `cabinet_runtime` (membro de
+   `cabinet_app`, `NOBYPASSRLS`, dono de nada) serve request. **Duas URLs** em `.env`.
+   A aplicação servindo request com a URL de migração passa em todo teste de comportamento e
+   não protege nada — é a armadilha nº1 documentada.
+3. **`set_config('app.current_tenant', $1, true)` só em `src/core/tenancy/contexto.ts`.**
+   Ponto ÚNICO, dentro de transação, com **parâmetro ligado**. `SET LOCAL` não aceita bind e
+   viraria interpolação de string. Emitir o GUC em qualquer outro arquivo é defeito.
+4. **Declarar não é autorizar.** O RLS confia no GUC; o GUC não pode confiar no cliente. A
+   borda confere, nesta ordem: sem sessão → **401** · sem empresa → **400** · sem vínculo em
+   `employee_company` → **403**, antes de qualquer query de negócio.
+5. **A bateria tem de saber ficar VERMELHA.** `pnpm test:prova-negativa` desliga o RLS em
+   dois modos (`rls-off`, `sem-force`) e exige reprovação nos dois. É job próprio no CI.
+   Teste de isolamento que passa contra banco sabotado não mede nada.
+
+**Migração aplicada é passado.** O migrador guarda sha256; editar arquivo já aplicado é erro
+explícito. Correção se faz com arquivo NOVO.
+
+## Convenções de dado
+- **Dinheiro:** centavos, `bigint`. Float é veto.
+- **Quantidade:** `numeric(18,3)`. **Datas:** `timestamptz`. **CNPJ:** `varchar(14)`, sem
+  máscara, alfanumérico (regra da Receita desde 31/07/2026).
+- **Nome de coluna em inglês** — é o nome que a whitelist de `sortBy` do contrato aceita.
+- Semânticas inegociáveis do contrato: sessão server-side por cookie · `mustChangePassword`
+  bloqueia domínio com **403**, nunca 401 · empresa ativa vazia = **lista vazia**, não erro ·
+  listagem `{rows,total}`, page 1-based, teto 100, `sortBy` fora da whitelist → **400** ·
+  problem+json · PUT substitui o registro INTEIRO.
+
+## Comandos
+```
+pnpm install
+pnpm db:up / db:down    # postgres:17 em localhost:5433 (dev; os testes sobem o próprio)
+pnpm migrate            # aplica migrations/ com a URL do DONO
+pnpm check              # biome check --write
+pnpm check:ci           # biome ci (é o que o CI roda — --write não aplica fix "unsafe")
+pnpm check-types        # tsc -b --force
+pnpm test               # vitest run (Testcontainers — Docker obrigatório)
+pnpm test:prova-negativa
+pnpm sync:contract / check:contract / codegen
+```
+
+Node 24 executa TypeScript direto, apagando os tipos. Preço: **import relativo precisa da
+extensão `.ts`**, e sintaxe não-apagável (enum, namespace, parameter property) está proibida
+(`erasableSyntaxOnly`).
+
+## FECHAMENTO — obrigatório antes de encerrar QUALQUER sessão
+1. `pnpm check` → zero erros. 2. `pnpm check-types` → zero erros. 3. `pnpm test` → verde.
+4. Mexeu em tabela por empresa? `pnpm test:prova-negativa` → os dois modos vermelhos.
+5. Mexeu no contrato? Foi por PR no front — `pnpm sync:contract` + `pnpm codegen`, os dois
+commitados juntos. 6. Commit Conventional ≤50 char, foco no "porquê", **`git add` por
+CAMINHO, nunca `git add -A`**. 7. Push → CI verde (`gh run watch`). CI vermelho = sessão não
+terminou. 8. Registrar progresso em `next-task.md` da memória (protocolo abaixo).
+
+## MEMÓRIA — protocolo (repo projetos-claude)
+
+**Leitura, início de sessão:** `project-core.md`, `current-state.md`, `next-task.md` em
+`projetosClaude/vertz-erp` via `gh api graphql`. Guardar o `oid` do head.
+
+**Escrita, fim de sessão:** este trilho escreve **só `next-task.md`**. O trilho visual
+escreve só `topicos/frente-visual.md`. **PROIBIDO** escrever em `project-core.md`,
+`current-state.md` ou outros tópicos — achou algo que pertence a eles, anota em
+`next-task.md` numa seção `## Para o hub`.
+
+Head divergente → reler head, reaplicar, retry 1x. Empacou → registrar o erro **literal** em
+`## Blockers` e parar. Nunca fingir sucesso.
+
+## REGRA DE OURO — N agentes no mesmo repo, zonas DISJUNTAS
+Worktree + branch própria por agente · zona de arquivos **disjunta**, declarada no prompt ·
+dono único de `package.json`/lockfile · merge **serial** na `main`. Sair da zona ou precisar
+de dependência fora do dono → **parar e registrar blocker**, não improvisar.
+A árvore pode ter trabalho de outro agente: `git status` sujo não é motivo para limpar, é
+motivo para não tocar no que não é seu. Daí `git add` por caminho.
+
+## Referência
+`github.com/tiagofg/vitra-backend`, branch `feat/cabinet-minimo-parceiros-estoque-orcamento`
+— FastAPI, público, RLS de qualidade. **Portar SQL e conceitos; não portar o código Python.**
+`notas-bakeoff.md` de lá documenta as armadilhas já pagas uma vez.

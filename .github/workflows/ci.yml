@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualidade:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:ci
+      - run: pnpm check-types
+
+      # O front é o dono do contrato. Cópia divergente aqui reprova o build —
+      # é a única coisa que impede este repo de implementar um contrato que só
+      # ele enxerga.
+      - name: Contrato em dia com o cabinet-erp-web
+        run: pnpm check:contract
+      - name: Tipos do contrato regerados
+        run: |
+          pnpm codegen
+          git diff --exit-code src/api/contrato.ts
+
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  prova-negativa:
+    # Bateria de isolamento verde não prova nada se ela não souber ficar
+    # vermelha. Este job desliga o RLS de propósito e exige a reprovação.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:prova-negativa

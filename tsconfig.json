@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+
+    // Node 24 executa TypeScript direto, apagando os tipos sem compilar. O preço é
+    // que import relativo precisa da extensão REAL do arquivo (`./x.ts`), e que
+    // sintaxe não-apagável (enum, namespace, parameter property) está proibida.
+    // `rewriteRelativeImportExtensions` reescreve `.ts` -> `.js` quando o `tsc`
+    // emitir de verdade, então o mesmo código serve para rodar e para publicar.
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true,
+    "tsBuildInfoFile": "node_modules/.tmp/tsconfig.tsbuildinfo"
+  },
+  "include": ["src", "tests", "scripts", "vitest.config.ts"]
+}

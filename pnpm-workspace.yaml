@@ -1,0 +1,16 @@
+packages:
+  - '.'
+
+allowBuilds:
+  '@biomejs/biome': true
+  # nativos opcionais do stack do testcontainers (aceleração de crypto do ssh2 e
+  # geração de wrappers do protobufjs). O tarball publicado já traz o que importa;
+  # rodar postinstall deles só amplia superfície de supply-chain sem ganho aqui.
+  cpu-features: false
+  esbuild: true
+  protobufjs: false
+  ssh2: false
+
+# 7 dias em minutos (10080) — política de cooldown pós-supply-chain, herdada do
+# `cabinet-erp-web`. Sem exceção: cooldown com furo permanente não é cooldown.
+minimumReleaseAge: 10080
