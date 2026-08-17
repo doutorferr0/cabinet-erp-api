@@ -1,0 +1,174 @@
+/**
+ * O SQL de parceiros — os dois níveis num `PartnerDto` só.
+ *
+ * Toda leitura parte de `partner_tenant` e junta `partners`: o que a listagem
+ * mostra é quem tem VÍNCULO com a empresa ativa, não o cadastro do grupo inteiro.
+ * Nenhuma consulta escreve `WHERE tenant_id` — quem recorta é a política, sobre a
+ * empresa que a borda declarou na transação deste request.
+ *
+ * `LEFT JOIN partners pai` existe por causa de `parentName`: o contrato manda o
+ * par `id`+`name` junto para a tela mostrar o vínculo sem uma segunda consulta.
+ * O pai é do CADASTRO (nível organização), então ele aparece mesmo quando não tem
+ * vínculo com esta empresa — é o nome de quem o profissional atende, não um
+ * registro que esta empresa opera.
+ */
+
+import type { PoolClient } from 'pg'
+import type { MapaDeCampos } from '../../core/listagem/campos.ts'
+import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
+
+export const PAPEIS = ['customer', 'supplier', 'professional'] as const
+export type Papel = (typeof PAPEIS)[number]
+
+const COLUNA_DO_PAPEL: Record<Papel, string> = {
+  customer: 'p.is_customer',
+  supplier: 'p.is_supplier',
+  professional: 'p.is_professional',
+}
+
+/**
+ * A whitelist que o contrato publica para `/api/partners` — a MESMA para `sortBy`
+ * e para `filters`.
+ *
+ * `paymentTerms`, `email` e `registrationActive` ficam de fora de propósito: o
+ * front não oferece coluna ordenável por eles, e publicar aqui o que o contrato
+ * não declara faria a tela chutar.
+ *
+ * `parentId` entrou pela hierarquia pai/filho, e é por ele — via `filters` — que
+ * a tela do pai pede os filhos. Um `GET /api/partners/{id}/children` seria uma
+ * segunda forma de perguntar a mesma coisa, com paginação e filtro próprios para
+ * manter.
+ */
+export const CAMPOS: MapaDeCampos = {
+  code: { coluna: 'pt.code', variante: 'text' },
+  legalName: { coluna: 'p.legal_name', variante: 'text' },
+  tradeName: { coluna: 'p.trade_name', variante: 'text' },
+  document: { coluna: 'p.document', variante: 'text' },
+  active: { coluna: 'pt.active', variante: 'boolean' },
+  parentId: { coluna: 'p.parent_id', variante: 'uuid' },
+}
+
+/** Onde o `q` procura. Documento entra sem máscara, que é como o dado é guardado. */
+const BUSCA_EM = ['pt.code', 'p.legal_name', 'p.trade_name', 'p.document'] as const
+
+const COLUNAS = `p.id, pt.code, p.legal_name, p.trade_name, p.document, p.email,
+       p.is_customer, p.is_supplier, p.is_professional,
+       pt.payment_terms, pt.active, p.active AS registration_active,
+       p.registration,
+       p.payout_bank_number, p.payout_bank_name,
+       p.payout_branch_number, p.payout_account_number,
+       p.parent_id, pai.legal_name AS parent_name`
+
+const DE = `FROM partner_tenant pt
+    JOIN partners p ON p.id = pt.partner_id
+    LEFT JOIN partners pai ON pai.id = p.parent_id`
+
+export type LinhaDeParceiro = {
+  id: string
+  code: string | null
+  legal_name: string
+  trade_name: string | null
+  document: string | null
+  email: string | null
+  is_customer: boolean
+  is_supplier: boolean
+  is_professional: boolean
+  payment_terms: string | null
+  active: boolean
+  registration_active: boolean
+  registration: string | null
+  payout_bank_number: string | null
+  payout_bank_name: string | null
+  payout_branch_number: string | null
+  payout_account_number: string | null
+  parent_id: string | null
+  parent_name: string | null
+}
+
+export async function listar(
+  cliente: PoolClient,
+  pedido: PedidoDeLista,
+  papel: Papel | undefined,
+): Promise<{ linhas: LinhaDeParceiro[]; total: number }> {
+  const recorte = recortar(pedido, {
+    campos: CAMPOS,
+    buscaEm: BUSCA_EM,
+    ordemPadrao: 'legalName',
+    // O recorte de papel não leva valor ligado: a coluna sai da whitelist
+    // `COLUNA_DO_PAPEL`, e comparar contra `true` é literal, não entrada.
+    fixas: () => (papel === undefined ? [] : [`${COLUNA_DO_PAPEL[papel]} = true`]),
+  })
+
+  // `count(*) OVER ()` traz o total DA CONSULTA na mesma ida ao banco. Uma
+  // segunda consulta de contagem teria de repetir o mesmo `WHERE` — e o dia em
+  // que as duas divergirem, a paginação passa a mentir sobre quantas páginas há.
+  const marcadorLimite = `$${recorte.valores.length + 1}`
+  const marcadorDeslocamento = `$${recorte.valores.length + 2}`
+  const { rows } = await cliente.query<LinhaDeParceiro & { total: string }>(
+    `SELECT count(*) OVER () AS total, ${COLUNAS}
+       ${DE}
+      WHERE ${recorte.onde}
+      ORDER BY ${recorte.ordem}
+      LIMIT ${marcadorLimite} OFFSET ${marcadorDeslocamento}`,
+    [...recorte.valores, recorte.limite, recorte.deslocamento],
+  )
+  return { linhas: rows, total: Number(rows[0]?.total ?? 0) }
+}
+
+/** Um parceiro visível NESTA empresa. `null` = sem vínculo aqui, ou inexistente. */
+export async function porId(cliente: PoolClient, id: string): Promise<LinhaDeParceiro | null> {
+  const { rows } = await cliente.query<LinhaDeParceiro>(`SELECT ${COLUNAS} ${DE} WHERE p.id = $1`, [
+    id,
+  ])
+  return rows[0] ?? null
+}
+
+/** O cadastro no GRUPO, sem passar pelo vínculo. Distingue "não existe" de "não é daqui". */
+export async function cadastroDoGrupo(
+  cliente: PoolClient,
+  id: string,
+): Promise<{ id: string } | null> {
+  const { rows } = await cliente.query<{ id: string }>('SELECT id FROM partners WHERE id = $1', [
+    id,
+  ])
+  return rows[0] ?? null
+}
+
+export async function porDocumento(
+  cliente: PoolClient,
+  documento: string,
+): Promise<{ id: string } | null> {
+  const { rows } = await cliente.query<{ id: string }>(
+    'SELECT id FROM partners WHERE document = $1',
+    [documento],
+  )
+  return rows[0] ?? null
+}
+
+/**
+ * O candidato a pai é descendente deste parceiro?
+ *
+ * Sobe a árvore a partir do candidato: se ela passa por `id`, vincular fecharia
+ * um laço. É a checagem que o front NÃO consegue fazer — ele enxerga um nível
+ * para baixo e nenhum para cima, então A→B→C→A escapa dele e chega aqui.
+ *
+ * `CYCLE` do Postgres em vez de um `visitados` à mão: sem ele, uma árvore que já
+ * estivesse em laço (por dado antigo, não por este pedido) faria a consulta
+ * rodar para sempre em vez de responder 400.
+ */
+export async function fechariaLaco(
+  cliente: PoolClient,
+  id: string,
+  candidatoAPai: string,
+): Promise<boolean> {
+  const { rows } = await cliente.query<{ existe: boolean }>(
+    `WITH RECURSIVE subida AS (
+       SELECT id, parent_id FROM partners WHERE id = $2
+       UNION ALL
+       SELECT p.id, p.parent_id FROM partners p JOIN subida s ON p.id = s.parent_id
+     ) CYCLE id SET em_laco USING caminho
+     SELECT EXISTS (SELECT 1 FROM subida WHERE id = $1) AS existe`,
+    [id, candidatoAPai],
+  )
+  return rows[0]?.existe ?? false
+}

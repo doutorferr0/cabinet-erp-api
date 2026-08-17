@@ -11,10 +11,11 @@
  *   2. **precisa trocar a senha → 403** em rota de domínio. 403 e nunca 401:
  *      401 diria "sua credencial não vale" e o cliente tentaria logar de novo,
  *      num laço. A credencial vale; o que falta é um passo. Está no contrato.
- *   3. **sem empresa ativa** → **lista vazia** na leitura, **400** na escrita.
- *      A leitura vazia é semântica do contrato: operador recém-criado, sem
- *      vínculo nenhum, vê tela vazia — não erro. Escrever, ao contrário, é
- *      impossível sem empresa: 400 é a resposta honesta.
+ *   3. **sem empresa ativa** → **lista vazia** na leitura, **409** na escrita e
+ *      no detalhe por id. A leitura de lista vazia é semântica do contrato:
+ *      operador recém-criado, sem vínculo nenhum, vê tela vazia — não erro.
+ *      Escrever é impossível sem empresa, e 409 (não 400) é o código que o
+ *      contrato reserva para isso: o pedido está bem formado, falta uma escolha.
  *   4. **empresa ativa sem vínculo → 403**, conferido DENTRO da transação já
  *      recortada pela política, antes de qualquer query de negócio.
  *
@@ -29,7 +30,7 @@ import type { Pool } from 'pg'
 import { temVinculo } from '../auth/repositorio.ts'
 import { declararEmpresa } from '../tenancy/contexto.ts'
 import { classificar, type Exigencia } from './classificacao.ts'
-import { naoAutenticado, pedidoInvalido, proibido, TIPO } from './problema.ts'
+import { naoAutenticado, proibido, semEmpresaAtiva, TIPO } from './problema.ts'
 import './tipos.ts'
 
 /** Métodos que só leem. Para eles, "sem empresa" é lista vazia, não erro. */
@@ -74,11 +75,13 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
     req.empresaAtiva = empresa
 
     if (empresa === null) {
+      // LEITURA segue e o handler decide: listagem devolve vazio (semântica do
+      // contrato), detalhe por id recusa com 409. ESCRITA para aqui — e para com
+      // **409**, não 400: é o código que o contrato reserva para "o recurso exige
+      // empresa", e o front o trata como pendência de AÇÃO da pessoa (escolher
+      // empresa), não como pedido malformado que ela deveria corrigir no corpo.
       if (SO_LEITURA.has(req.method)) return
-      throw pedidoInvalido(
-        'Nenhuma empresa ativa na sessão. Escolha uma empresa antes de gravar.',
-        TIPO.semEmpresaAtiva,
-      )
+      throw semEmpresaAtiva()
     }
 
     const cliente = await pool.connect()
