@@ -20,6 +20,9 @@
 
 -- --------------------------------------------------------------- organização ----
 
+-- fonte: propria — nível 1 do isolamento (core @arquitetura)
+-- tomado: nenhum
+-- divergido: decidido em 2026-08-17 que o nível 1 vira BANCO dedicado; esta tabela migra para o banco de controle
 CREATE TABLE organizations (
   id          uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
   code        varchar(20)  NOT NULL UNIQUE,
@@ -47,6 +50,9 @@ ALTER TABLE tenants ADD CONSTRAINT ck_tenants_features
 
 -- ------------------------------------------------------------------- sessão ----
 
+-- fonte: propria — sessão no Postgres com store próprio de ~40 linhas
+-- tomado: nenhum
+-- divergido: connect-pg-simple: cria tabela por fora do migrador com sha256
 CREATE TABLE sessions (
   sid         text        PRIMARY KEY,
   dados       jsonb       NOT NULL,
