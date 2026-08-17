@@ -49,6 +49,9 @@ CREATE FUNCTION sem_acento(texto text) RETURNS text
 
 -- ------------------------------------------ cadastro da organização ----------
 
+-- fonte: OFBiz applications/datamodel/entitydef/party-entitymodel.xml — Party/PartyRole (Apache-2.0)
+-- tomado: um cadastro, N papéis — o mesmo CNPJ é cliente e fornecedor ao mesmo tempo
+-- divergido: papel como flag (`is_customer`/`is_supplier`/`is_professional`) em vez de linha em PartyRole: são três papéis fixos do contrato, não vocabulário aberto
 CREATE TABLE partners (
   id                     uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
   -- CNPJ (14) ou CPF (11), SEM máscara. Quem tira a pontuação do que o operador
@@ -96,6 +99,9 @@ CREATE INDEX ix_partners_legal_name ON partners (sem_acento(legal_name));
 
 -- ------------------------------------------------ vínculo com a empresa ------
 
+-- fonte: OFBiz applications/datamodel/entitydef/party-entitymodel.xml — PartyRole (Apache-2.0)
+-- tomado: o vínculo do parceiro com a empresa é registro próprio, não coluna no cadastro
+-- divergido: nome e forma seguem `product_tenant` deste repo, não o esquema do OFBiz
 CREATE TABLE partner_tenant (
   tenant_id      uuid        NOT NULL REFERENCES tenants (id),
   partner_id     uuid        NOT NULL REFERENCES partners (id) ON DELETE CASCADE,

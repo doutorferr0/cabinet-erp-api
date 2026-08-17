@@ -23,6 +23,12 @@ jobs:
       - run: pnpm check:ci
       - run: pnpm check-types
 
+      # Modelar "a partir de OFBiz/Saleor" é decisão gravada na memória. Sem isto
+      # ela é intenção: tabela nova sem cabeçalho de procedência reprova aqui, e
+      # fonte citada que não esteja no NOTICE também — atribuição é licença.
+      - name: Procedência das tabelas
+        run: pnpm check:procedencia
+
       # O front é o dono do contrato. Cópia divergente aqui reprova o build —
       # é a única coisa que impede este repo de implementar um contrato que só
       # ele enxerga.

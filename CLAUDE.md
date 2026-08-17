@@ -82,6 +82,34 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
 **Migração aplicada é passado.** O migrador guarda sha256; editar arquivo já aplicado é erro
 explícito. Correção se faz com arquivo NOVO.
 
+## PROCEDÊNCIA — de onde a tabela veio (verificado no CI)
+
+"Modelar a partir de OFBiz/Saleor/Medusa/InvenTree" é decisão gravada na memória (core
+@regras/@decisoes). Aqui ela é mecânica, não intenção: **todo `CREATE TABLE` nasce com três
+linhas de comentário IMEDIATAMENTE acima** (linha em branco no meio corta o bloco):
+
+```sql
+-- fonte: OFBiz applications/datamodel/entitydef/party-entitymodel.xml — Party/PartyRole (Apache-2.0)
+-- tomado: um cadastro, N papéis — o mesmo CNPJ é cliente e fornecedor ao mesmo tempo
+-- divergido: papel como flag em vez de linha em PartyRole — três papéis fixos do contrato
+CREATE TABLE partners (
+```
+
+- Sem origem externa: `fonte: propria — <motivo>`, e os outros dois aceitam `nenhum`.
+- **Fonte externa citada TEM de estar no `NOTICE`** da raiz. Apache-2.0 e BSD-3 exigem
+  atribuição: procedência aqui é obrigação de licença, não capricho de documentação.
+- Guarda: `pnpm check:procedencia`, no job `qualidade`. Não julga o texto — exige que exista.
+- **Caminhos verificados em 2026-08-17** (os de toda documentação antiga mudaram de lugar):
+  OFBiz → `applications/datamodel/entitydef/{party,product,order,accounting}-entitymodel.xml`
+  (`applications/party/entitydef/` **dá 404**) · Saleor → `saleor/warehouse/models.py`,
+  `reservations.py`, `availability.py` · Medusa → `packages/modules/pricing/src/models/` ·
+  InvenTree → `src/backend/InvenTree/stock/models.py`.
+- **Cada fonte deixa marca; sem a marca, ela não foi lida:** papel é linha e não coluna
+  (OFBiz) · `allocation` separado de `stock` (Saleor) · preço com vigência em linha própria
+  (Medusa) · localização em árvore (InvenTree).
+- `divergido:` é onde a dívida fica visível — ex.: `product_tenant` declara que preço com
+  vigência ainda não existe. Não apagar essas notas; elas são o inventário do que falta.
+
 ## Convenções de dado
 - **Dinheiro:** centavos, `bigint`. Float é veto.
 - **Quantidade:** `numeric(18,3)`. **Datas:** `timestamptz`. **CNPJ:** `varchar(14)`, sem

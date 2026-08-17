@@ -20,6 +20,9 @@
 
 -- ---------------------------------------------------------------- globais ----
 
+-- fonte: propria — CNPJ = tenant, os 2 níveis de tenancy do core @arquitetura
+-- tomado: nenhum
+-- divergido: do Softlux, onde empresa é a coluna `Emp_codigo` sem fronteira própria
 CREATE TABLE tenants (
   id           uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   code         varchar(20) NOT NULL UNIQUE,
@@ -31,6 +34,9 @@ CREATE TABLE tenants (
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
 
+-- fonte: propria — ADR-012, identidade de pessoa por ORGANIZAÇÃO
+-- tomado: nenhum
+-- divergido: biblioteca de auth pronta: quer ser dona do modelo de usuário (ADR-008)
 CREATE TABLE employees (
   id                    uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
   -- E-mail é GLOBAL na organização: a pessoa é uma só, o vínculo com empresa é
@@ -51,6 +57,9 @@ CREATE TABLE employees (
 -- varredura sequencial (medido no repo de referência).
 CREATE UNIQUE INDEX uq_employees_email_lower ON employees (lower(email));
 
+-- fonte: propria — ADR-011 opção B, confirmada pelos 19 combos das telas do legado
+-- tomado: nenhum
+-- divergido: uma tabela por domínio de lookup — seriam 19 tabelas quase idênticas
 CREATE TABLE catalog_lookups (
   id          uuid         PRIMARY KEY DEFAULT gen_random_uuid(),
   kind        varchar(40)  NOT NULL,
@@ -67,6 +76,9 @@ CREATE TABLE catalog_lookups (
 
 -- Vínculo da pessoa com a empresa, e o papel dela LÁ. Papel é por empresa, nunca
 -- global — a mesma pessoa é `operator` numa e `viewer` noutra.
+-- fonte: propria — ADR-006, papel POR EMPRESA
+-- tomado: nenhum
+-- divergido: papel global (o que Frappe/ERPNext fazem, e um dos motivos de terem caído)
 CREATE TABLE employee_company (
   tenant_id    uuid        NOT NULL REFERENCES tenants (id),
   employee_id  uuid        NOT NULL REFERENCES employees (id),
@@ -77,6 +89,9 @@ CREATE TABLE employee_company (
   CONSTRAINT pk_employee_company PRIMARY KEY (tenant_id, employee_id)
 );
 
+-- fonte: propria — telas do legado (topicos/transcricaosoftlux.md), mestre da organização
+-- tomado: nenhum
+-- divergido: OFBiz Product/ProductFeature NÃO foi lido aqui — revisar quando o catálogo crescer
 CREATE TABLE products (
   tenant_id        uuid          NOT NULL REFERENCES tenants (id),
   id               uuid          NOT NULL DEFAULT gen_random_uuid(),
@@ -102,6 +117,9 @@ CREATE TABLE products (
 );
 
 -- Variante = acabamento × tamanho. É nela que preço e estoque penduram.
+-- fonte: propria — telas do legado: variante = acabamento × tamanho
+-- tomado: nenhum
+-- divergido: preço e estoque no produto; o legado prova que vivem na variante
 CREATE TABLE product_variants (
   tenant_id   uuid         NOT NULL REFERENCES tenants (id),
   id          uuid         NOT NULL DEFAULT gen_random_uuid(),
@@ -124,6 +142,9 @@ CREATE TABLE product_variants (
 CREATE INDEX ix_product_variants_tenant_product ON product_variants (tenant_id, product_id);
 
 -- Preço, estoque e mínimo da variante NAQUELA empresa.
+-- fonte: propria — preço, estoque e mínimo da variante naquela empresa
+-- tomado: nenhum
+-- divergido: preço com vigência ainda NÃO está aqui (decisão: vigência é linha, não coluna) — dívida conhecida
 CREATE TABLE product_tenant (
   tenant_id    uuid           NOT NULL REFERENCES tenants (id),
   variant_id   uuid           NOT NULL,
@@ -142,6 +163,9 @@ CREATE TABLE product_tenant (
 
 -- Append-only. A garantia não é do código: é o `GRANT` da migração seguinte, que
 -- dá SELECT e INSERT ao papel de runtime e não dá UPDATE nem DELETE.
+-- fonte: propria — append-only garantido por GRANT, não por código
+-- tomado: nenhum
+-- divergido: supa_audit (Apache-2.0, trigger genérico) está catalogado e não foi usado — avaliar antes do módulo Auditoria
 CREATE TABLE audit_log (
   tenant_id    uuid        NOT NULL REFERENCES tenants (id),
   id           uuid        NOT NULL DEFAULT gen_random_uuid(),
