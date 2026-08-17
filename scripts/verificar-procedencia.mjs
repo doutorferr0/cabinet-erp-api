@@ -17,7 +17,7 @@
  * licença, não capricho de documentação.
  */
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 const DIR = 'migrations'
@@ -58,7 +58,9 @@ for (const arquivo of readdirSync(DIR)
     }
 
     // Coerência com o NOTICE: a primeira palavra da fonte é o nome do projeto.
-    const projeto = valor('fonte').split(/[\s—:(]/)[0].toLowerCase()
+    const projeto = valor('fonte')
+      .split(/[\s—:(]/)[0]
+      .toLowerCase()
     if (projeto !== 'propria' && !notice.includes(projeto)) {
       falhas.push(`${onde} — fonte "${projeto}" não está no NOTICE (atribuição é licença)`)
     }
