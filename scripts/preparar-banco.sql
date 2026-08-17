@@ -23,3 +23,14 @@ END
 $$;
 
 GRANT CREATE, USAGE ON SCHEMA public TO cabinet_owner;
+
+-- Extensão é objeto do BANCO, não do schema: criá-la exige privilégio que o dono
+-- do schema não tem (`permission denied to create extension`, medido). Fica aqui,
+-- no único passo de superusuário, e não numa migração — dar `CREATE ON DATABASE`
+-- ao papel de migração para caber lá seria alargar privilégio por conveniência.
+--
+-- `unaccent` é o que faz `iLike` do contrato comparar "ignorando caixa e acento":
+-- sem ele, procurar `lumin` não acha `Luminária`. A migração que depende disto
+-- (`0004_parceiros.sql`) FALHA ALTO se este passo não tiver rodado — o corpo de
+-- `sem_acento()` é validado na criação.
+CREATE EXTENSION IF NOT EXISTS unaccent;

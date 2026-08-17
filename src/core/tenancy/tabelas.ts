@@ -12,6 +12,7 @@ export const TABELAS_POR_EMPRESA = [
   'products',
   'product_variants',
   'product_tenant',
+  'partner_tenant',
   'audit_log',
 ] as const
 
