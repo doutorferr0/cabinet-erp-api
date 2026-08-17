@@ -1,18 +1,25 @@
 /**
  * `application/problem+json` (RFC 9457) — a forma única de erro do contrato.
  *
- * **O discriminador de máquina viaja em `type`, não num campo extra.** Não é
- * preferência: `ProblemDetails` do contrato tem shape FECHADO (`type`, `title`,
- * `status`, `detail`, `instance`), e o serializador do Fastify apaga em silêncio
- * qualquer propriedade fora dele. Um `code` inventado sairia do handler e não
- * chegaria ao cliente — erro que passa em teste de unidade e some no fio.
+ * **Só membro DECLARADO no schema sobrevive.** O serializador do Fastify apaga em
+ * silêncio qualquer propriedade fora do `ProblemDetails`, então um campo
+ * inventado sai do handler e não chega ao cliente. O contrato declara `type`,
+ * `title`, `status`, `detail`, `instance` e **duas extensões**:
  *
- * `type` é exatamente o campo que a RFC reserva para identificar o TIPO do
- * problema, então não há nada a inventar: URN estável aqui, mensagem legível em
- * `detail`. Código é para código, texto é para gente.
+ *   `fields[]` — validação POR CAMPO, para o erro chegar ao controle do
+ *   formulário em vez de virar frase solta no topo. Viaja no **400**; não existe
+ *   422 neste contrato, e dois códigos para a mesma coisa obrigariam cada caminho
+ *   a escolher um e a tela a tratar os dois.
+ *
+ *   `existingPartnerId` — só no 409 de documento já cadastrado. É ele que
+ *   habilita "vincular esta empresa ao cadastro existente"; sem o campo, o 409
+ *   vira beco sem saída.
+ *
+ * O discriminador de máquina viaja em `type` — o campo que a RFC reserva para
+ * identificar o TIPO do problema. URN estável ali, frase legível em `detail`.
  *
  * Uma exceção declarada no próprio contrato: `/health/db` responde
- * `ReadinessStatus` também no 503, porque quem lê prova de vida é orquestrador.
+ * `ReadinessStatus` também no 503, porque quem lê prontidão é orquestrador.
  */
 
 /** URNs estáveis. Mudar um destes é mudança de contrato com o front. */
@@ -23,22 +30,51 @@ export const TIPO = {
   semVinculoComEmpresa: 'urn:cabinet:erro:sem-vinculo-com-empresa',
   semEmpresaAtiva: 'urn:cabinet:erro:sem-empresa-ativa',
   ordenacaoInvalida: 'urn:cabinet:erro:ordenacao-invalida',
+  paginacaoInvalida: 'urn:cabinet:erro:paginacao-invalida',
+  filtroInvalido: 'urn:cabinet:erro:filtro-invalido',
+  papelInvalido: 'urn:cabinet:erro:papel-invalido',
+  camposInvalidos: 'urn:cabinet:erro:campos-invalidos',
+  documentoJaCadastrado: 'urn:cabinet:erro:documento-ja-cadastrado',
+  hierarquiaEmLaco: 'urn:cabinet:erro:hierarquia-em-laco',
+  naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
   senhaFraca: 'urn:cabinet:erro:senha-fraca',
   naoImplementado: 'urn:cabinet:erro:nao-implementado',
 } as const
 
+/** Um campo que a validação recusou, do jeito que o contrato descreve. */
+export type ErroDeCampo = {
+  /** Caminho no CORPO da requisição (`legalName`, `variants.0.priceCents`) —
+   *  como o cliente o mandou. Nome de coluna do banco não serve: a tela não
+   *  conhece o banco e não acharia o controle. */
+  path: string
+  message: string
+}
+
+export type Extensoes = {
+  fields?: ErroDeCampo[]
+  existingPartnerId?: string
+}
+
 export class ErroHttp extends Error {
   readonly status: number
   readonly titulo: string
   readonly tipo: string
+  readonly extensoes: Extensoes
 
-  constructor(status: number, titulo: string, detalhe: string, tipo: string = TIPO.generico) {
+  constructor(
+    status: number,
+    titulo: string,
+    detalhe: string,
+    tipo: string = TIPO.generico,
+    extensoes: Extensoes = {},
+  ) {
     super(detalhe)
     this.name = 'ErroHttp'
     this.status = status
     this.titulo = titulo
     this.tipo = tipo
+    this.extensoes = extensoes
   }
 }
 
@@ -62,8 +98,44 @@ export function proibido(detalhe: string, tipo: string = TIPO.generico): ErroHtt
   return new ErroHttp(403, 'Forbidden', detalhe, tipo)
 }
 
-export function pedidoInvalido(detalhe: string, tipo: string = TIPO.generico): ErroHttp {
-  return new ErroHttp(400, 'Bad Request', detalhe, tipo)
+export function pedidoInvalido(
+  detalhe: string,
+  tipo: string = TIPO.generico,
+  extensoes: Extensoes = {},
+): ErroHttp {
+  return new ErroHttp(400, 'Bad Request', detalhe, tipo, extensoes)
+}
+
+/**
+ * Validação por campo. A frase de topo é sempre a mesma e não tenta resumir o
+ * que deu errado — quem diz isso é `fields[]`, ao lado de cada controle.
+ */
+export function camposInvalidos(fields: ErroDeCampo[]): ErroHttp {
+  return pedidoInvalido('Confira os campos destacados.', TIPO.camposInvalidos, { fields })
+}
+
+export function naoEncontrado(detalhe: string): ErroHttp {
+  return new ErroHttp(404, 'Not Found', detalhe, TIPO.naoEncontrado)
+}
+
+export function conflito(
+  detalhe: string,
+  tipo: string = TIPO.generico,
+  extensoes: Extensoes = {},
+): ErroHttp {
+  return new ErroHttp(409, 'Conflict', detalhe, tipo, extensoes)
+}
+
+/**
+ * Recurso que EXIGE empresa e não tem uma na sessão.
+ *
+ * 409 e não 400: o contrato reserva este código para o caso, e o front trata
+ * como pendência de AÇÃO da pessoa (escolher empresa), não como pedido malformado.
+ * Vale para detalhe por id e para toda escrita — **listagem não usa isto**, ela
+ * devolve `{rows:[],total:0}`, que é a semântica inegociável.
+ */
+export function semEmpresaAtiva(): ErroHttp {
+  return conflito('Nenhuma empresa ativa na sessão.', TIPO.semEmpresaAtiva)
 }
 
 export function naoImplementado(operacao: string): ErroHttp {
@@ -82,5 +154,6 @@ export function corpoDoProblema(erro: ErroHttp, instancia: string): Record<strin
     status: erro.status,
     detail: erro.message,
     instance: instancia,
+    ...erro.extensoes,
   }
 }

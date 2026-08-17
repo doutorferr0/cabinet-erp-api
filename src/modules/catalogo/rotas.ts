@@ -7,36 +7,29 @@
  * por hábito, não muda o resultado — e se alguém esquecer, também não. Esse é o
  * ponto inteiro da Etapa 0.
  *
- * As regras de listagem são do contrato e não são negociáveis aqui:
- * `{rows, total}` · `page` começa em 1 · `pageSize` tem teto 100 · `sortBy` fora
- * da whitelist é **400**, nunca ordenação silenciosamente ignorada.
+ * As regras de listagem (`{rows,total}`, página 1-based, teto de 100, whitelist
+ * de `sortBy`/`filters`) moram em `src/core/listagem/` e são as mesmas de
+ * parceiros. Segunda cópia da fronteira vira segunda fronteira: o dia em que
+ * `filters` recusasse aqui e ignorasse lá, o defeito apareceria como lista larga
+ * demais numa tela só.
  */
 
 import type { RouteHandlerMethod } from 'fastify'
-import { pedidoInvalido, TIPO } from '../../core/http/problema.ts'
+import type { MapaDeCampos } from '../../core/listagem/campos.ts'
+import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 
 /**
- * Whitelist de ordenação — é a MESMA que o contrato publica para `filters`.
- * Nome em inglês porque é o nome que o front manda: traduzir aqui quebraria a
- * ordenação com 400 no primeiro clique de cabeçalho.
+ * A whitelist que o contrato publica para `/api/products` — uma só para `sortBy`
+ * e `filters`. Nome em inglês porque é o nome que o front manda: traduzir aqui
+ * quebraria a ordenação com 400 no primeiro clique de cabeçalho.
  */
-const ORDENAVEIS: Record<string, string> = {
-  code: 'p.code',
-  description: 'p.description',
-  active: 'p.active',
+const CAMPOS: MapaDeCampos = {
+  code: { coluna: 'p.code', variante: 'text' },
+  description: { coluna: 'p.description', variante: 'text' },
+  active: { coluna: 'p.active', variante: 'boolean' },
 }
 
-const PAGINA_PADRAO = 1
-const TAMANHO_PADRAO = 50
-const TAMANHO_MAXIMO = 100
-
-type Consulta = {
-  q?: string
-  sortBy?: string
-  sortDesc?: boolean
-  page?: number
-  pageSize?: number
-}
+const BUSCA_EM = ['p.code', 'p.description'] as const
 
 type Linha = {
   id: string
@@ -61,44 +54,39 @@ type Linha = {
 export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
   return {
     ListProducts: async (req, reply) => {
-      const { q, sortBy, sortDesc, page, pageSize } = req.query as Consulta
-
-      const coluna = ORDENAVEIS[sortBy ?? 'code']
-      if (coluna === undefined) {
-        throw pedidoInvalido(
-          `Não dá para ordenar por \`${sortBy}\`. Aceitos: ${Object.keys(ORDENAVEIS).join(', ')}.`,
-          TIPO.ordenacaoInvalida,
-        )
-      }
-
       // Sem empresa ativa a leitura devolve vazio, por decisão do contrato: é o
       // operador recém-criado, sem vínculo nenhum. Erro aqui seria tela quebrada
       // para quem não fez nada errado. Repare que não há conexão aberta neste
       // caminho — a borda nem chega a pegar uma.
-      if (req.db === undefined) {
-        return reply.send({ rows: [], total: 0 })
-      }
+      //
+      // O recorte é calculado ANTES, de propósito: `sortBy` inválido é 400 mesmo
+      // sem empresa, senão o mesmo pedido errado responderia 400 numa sessão e
+      // 200 vazio na outra.
+      const recorte = recortar(req.query as PedidoDeLista, {
+        campos: CAMPOS,
+        buscaEm: BUSCA_EM,
+        ordemPadrao: 'code',
+      })
+      if (req.db === undefined) return reply.send({ rows: [], total: 0 })
 
-      const pagina = Math.max(PAGINA_PADRAO, page ?? PAGINA_PADRAO)
-      const tamanho = Math.min(TAMANHO_MAXIMO, Math.max(1, pageSize ?? TAMANHO_PADRAO))
-      const busca = q?.trim() ? `%${q.trim()}%` : null
-
+      const limite = `$${recorte.valores.length + 1}`
+      const deslocamento = `$${recorte.valores.length + 2}`
       const { rows } = await req.db.query<Linha>(
-        `SELECT p.id, p.code, p.description, p.active,
+        `SELECT count(*) OVER () AS total,
+                p.id, p.code, p.description, p.active,
                 p.special_code, p.short_code,
                 p.unit_in, p.unit_in_qty, p.unit_out, p.unit_out_qty,
                 p.product_type_id, tipo.name  AS product_type_name,
                 p.brand_id,        marca.name AS brand_name,
-                p.factory_id,      fab.name   AS factory_name,
-                count(*) OVER () AS total
+                p.factory_id,      fab.name   AS factory_name
            FROM products p
            LEFT JOIN catalog_lookups tipo  ON tipo.id  = p.product_type_id
            LEFT JOIN catalog_lookups marca ON marca.id = p.brand_id
            LEFT JOIN catalog_lookups fab   ON fab.id   = p.factory_id
-          WHERE $1::text IS NULL OR p.code ILIKE $1 OR p.description ILIKE $1
-          ORDER BY ${coluna} ${sortDesc ? 'DESC' : 'ASC'}, p.code ASC
-          LIMIT $2 OFFSET $3`,
-        [busca, tamanho, (pagina - 1) * tamanho],
+          WHERE ${recorte.onde}
+          ORDER BY ${recorte.ordem}
+          LIMIT ${limite} OFFSET ${deslocamento}`,
+        [...recorte.valores, recorte.limite, recorte.deslocamento],
       )
 
       return reply.send({
