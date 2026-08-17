@@ -1,0 +1,5763 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Vitra ERP",
+    "version": "v1"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": ["health"],
+        "operationId": "Health",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/db": {
+      "get": {
+        "tags": ["health"],
+        "operationId": "HealthDb",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatus"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable. **A ÚNICA resposta 4xx/5xx do contrato que não é `ProblemDetails`, e é decisão.** Prova de vida é lida por orquestrador, não por operador: quem chama quer o documento de prontidão (migrações pendentes, detalhe da checagem) para decidir se derruba a instância. Enfiá-lo em `detail` como texto obrigaria o orquestrador a parsear frase.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/catalog-lookups": {
+      "get": {
+        "tags": ["catalogo"],
+        "operationId": "ListCatalogLookups",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCatalogLookupDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products": {
+      "get": {
+        "tags": ["catalogo"],
+        "operationId": "ListProducts",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "description": "Proposto. Filtro estruturado da listagem, somado ao `q` com AND — `q` é texto livre sobre os campos que o recurso escolheu, `filters` é campo a campo. Viaja como **array JSON url-encoded** (`?filters=%%5B%%7B%%22field%%22...`), e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio. Whitelist deste recurso: `code`, `description`, `active` — a mesma do `sortBy`, e cresce quando uma tela precisar. Campo fora dela é 400.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListFilter"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "joinOperator",
+            "in": "query",
+            "description": "Proposto. Como as condições de `filters` se somam. Padrão `and`.",
+            "schema": {
+              "$ref": "#/components/schemas/ListFilterJoin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfProductDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["catalogo"],
+        "operationId": "CreateProduct",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{id}": {
+      "get": {
+        "tags": ["catalogo"],
+        "operationId": "GetProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["catalogo"],
+        "operationId": "UpdateProduct",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{productId}/variants": {
+      "post": {
+        "tags": ["catalogo"],
+        "operationId": "CreateVariant",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/products/{productId}/variants/{id}": {
+      "put": {
+        "tags": ["catalogo"],
+        "operationId": "UpdateVariant",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductVariantDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/partners": {
+      "get": {
+        "tags": ["parceiros"],
+        "operationId": "ListPartners",
+        "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "description": "Proposto. Filtro estruturado da listagem, somado ao `q` com AND — `q` é texto livre sobre os campos que o recurso escolheu, `filters` é campo a campo. Viaja como **array JSON url-encoded** (`?filters=%%5B%%7B%%22field%%22...`), e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio. Whitelist deste recurso: `code`, `legalName`, `tradeName`, `document`, `active`, `parentId` — a mesma do `sortBy`, e cresce quando uma tela precisar. Campo fora dela é 400. `parentId` entrou pela hierarquia pai/filho: é por ele que a tela do pai pede os filhos, em vez de um caminho novo só para isso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListFilter"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "joinOperator",
+            "in": "query",
+            "description": "Proposto. Como as condições de `filters` se somam. Padrão `and`.",
+            "schema": {
+              "$ref": "#/components/schemas/ListFilterJoin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPartnerDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["parceiros"],
+        "operationId": "CreatePartner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/partners/{id}": {
+      "get": {
+        "tags": ["parceiros"],
+        "operationId": "GetPartner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["parceiros"],
+        "operationId": "UpdatePartner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartnerWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/partners/{id}/link": {
+      "post": {
+        "tags": ["parceiros"],
+        "operationId": "LinkPartner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PartnerLinkRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/variants/{variantId}/stock-movements": {
+      "post": {
+        "tags": ["estoque"],
+        "operationId": "CreateStockMovement",
+        "parameters": [
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockMovementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockMovementDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": ["estoque"],
+        "operationId": "ListStockMovements",
+        "parameters": [
+          {
+            "name": "variantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfStockMovementDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": ["auth"],
+        "operationId": "AuthLogin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginOk"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "tags": ["auth"],
+        "operationId": "AuthLogout",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/auth/change-password": {
+      "post": {
+        "tags": ["auth"],
+        "operationId": "AuthChangePassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": ["auth"],
+        "operationId": "AuthMe",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessaoAtual"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/tenants": {
+      "get": {
+        "tags": ["auth"],
+        "operationId": "AuthTenants",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VinculoDeEmpresa"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/active-tenant": {
+      "put": {
+        "tags": ["auth"],
+        "operationId": "AuthSetActiveTenant",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrocarEmpresaRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dashboard/summary": {
+      "get": {
+        "tags": ["dashboard"],
+        "operationId": "GetDashboardSummary",
+        "description": "Proposto. Os quatro indicadores da faixa de KPI do Dashboard, da EMPRESA ATIVA da sess\u00e3o. N\u00fameros derivados do movimento \u2014 o servidor apura, o front s\u00f3 formata. Sess\u00e3o sem empresa ativa responde tudo em zero, pela mesma regra das listagens (lista vazia, n\u00e3o erro).",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummaryDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dashboard/agenda": {
+      "get": {
+        "tags": ["dashboard"],
+        "operationId": "ListAgendaEvents",
+        "description": "Proposto. Compromissos com data dentro do intervalo [from, to], da empresa ativa. UMA consulta serve o mini-calend\u00e1rio (o m\u00eas inteiro, para marcar os dias) e a Agenda de hoje (o recorte do dia) \u2014 dois caminhos devolveriam a mesma coisa em granularidades diferentes e sairiam do ar em desacordo.",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "In\u00edcio do intervalo, inclusivo (data ISO).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Fim do intervalo, inclusivo (data ISO).",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgendaEventDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "tags": ["dashboard"],
+        "operationId": "ListTasks",
+        "description": "Proposto. As tarefas do quadro da empresa ativa. N\u00c3O \u00e9 `PagedResult`, e \u00e9 decis\u00e3o: um quadro kanban mostra as quatro colunas de uma vez e uma p\u00e1gina de 10 cortaria coluna no meio, dando contagem de coluna errada. Se o volume crescer, o corte certo \u00e9 por per\u00edodo/respons\u00e1vel, n\u00e3o por p\u00e1gina.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Filtra uma coluna s\u00f3. Ausente = o quadro inteiro.",
+            "schema": {
+              "type": "string",
+              "enum": ["todo", "doing", "review", "done"]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Busca em t\u00edtulo e descri\u00e7\u00e3o.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["dashboard"],
+        "operationId": "CreateTask",
+        "description": "Proposto. Cria tarefa no quadro da empresa ativa.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{taskId}": {
+      "patch": {
+        "tags": ["dashboard"],
+        "operationId": "PatchTask",
+        "description": "Proposto. Mudan\u00e7a PARCIAL de uma tarefa \u2014 \u00e9 o verbo do quadro: mover de coluna muda `status` e nada mais. \u00c9 a \u00fanica exce\u00e7\u00e3o ao `PUT` substitui o registro inteiro que vale no resto do contrato, e ela existe porque o cart\u00e3o do quadro n\u00e3o carrega o registro completo; um `PUT` a partir dele apagaria o que a tela n\u00e3o mostra.",
+        "parameters": [
+          {
+            "name": "taskId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/todos": {
+      "get": {
+        "tags": ["dashboard"],
+        "operationId": "ListTodos",
+        "description": "Proposto. A lista A fazer \u2014 lembrete curto do OPERADOR na empresa ativa, sem respons\u00e1vel, sem prazo e sem coluna. Recurso separado de `tasks` de prop\u00f3sito: fundir os dois obrigaria todo lembrete a carregar prioridade, prazo e respons\u00e1vel em branco, e a tela teria de adivinhar o que \u00e9 lembrete e o que \u00e9 tarefa de quadro.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TodoDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/todos/{todoId}": {
+      "patch": {
+        "tags": ["dashboard"],
+        "operationId": "PatchTodo",
+        "description": "Proposto. Marca ou desmarca o item da lista A fazer.",
+        "parameters": [
+          {
+            "name": "todoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TodoPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "tags": ["planner"],
+        "operationId": "ListProjects",
+        "description": "Proposto. Projetos da empresa ativa \u2014 o que o seletor do Planner lista.",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Ausente = todos. O toggle do Planner manda `active,proposed` ou `closed`.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/projects/{projectId}/plan": {
+      "get": {
+        "tags": ["planner"],
+        "operationId": "GetProjectPlan",
+        "description": "Proposto. O plano do projeto: fases e, dentro delas, os itens com data de in\u00edcio e fim \u2014 \u00e9 o que o gantt do Planner desenha. Vem em UMA resposta porque a tela desenha a grade inteira de uma vez; fases e itens em caminhos separados fariam a linha aparecer depois da faixa.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPlanDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/employees": {
+      "get": {
+        "tags": ["cadastros"],
+        "operationId": "ListEmployees",
+        "description": "Proposto. Colaboradores da empresa ativa. Somente leitura neste corte \u2014 \u00e9 daqui que sai o combo de Consultor(a) do or\u00e7amento.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfEmployeeDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quotes": {
+      "get": {
+        "tags": ["vendas"],
+        "operationId": "ListQuotes",
+        "description": "Proposto. Or\u00e7amentos da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `expiresAt`, `customerName` e `projectName`; fora da lista \u00e9 400.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "description": "Proposto. Filtro estruturado da listagem, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio. Whitelist deste recurso: `number`, `customerName`, `projectName`, `issuedAt`, `expiresAt` — a do `sortBy`. Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` com 4 casas implícitas não têm variante que converta na borda. Campo fora da whitelist é 400.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListFilter"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "joinOperator",
+            "in": "query",
+            "description": "Proposto. Como as condições de `filters` se somam. Padrão `and`.",
+            "schema": {
+              "$ref": "#/components/schemas/ListFilterJoin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfQuoteDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["vendas"],
+        "operationId": "CreateQuote",
+        "description": "Proposto. Cria or\u00e7amento na empresa ativa. O n\u00famero \u00e9 atribu\u00eddo aqui.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quotes/{id}": {
+      "get": {
+        "tags": ["vendas"],
+        "operationId": "GetQuote",
+        "description": "Proposto. O documento inteiro, com ambientes e itens.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteDetailDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["vendas"],
+        "operationId": "UpdateQuote",
+        "description": "Proposto. Substitui o documento INTEIRO, itens e ambientes junto. Or\u00e7amento cancelado n\u00e3o aceita altera\u00e7\u00e3o \u2014 \u00e9 409, n\u00e3o 400.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuoteWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/quotes/{id}/cancel": {
+      "post": {
+        "tags": ["vendas"],
+        "operationId": "CancelQuote",
+        "description": "Proposto. Cancela o or\u00e7amento (`status: cancelled`). Documento n\u00e3o se apaga nem se desativa: a listagem continua mostrando, com a situa\u00e7\u00e3o. Cancelar duas vezes \u00e9 409.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteDetailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/pipelines": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "ListCrmPipelines",
+        "description": "Proposto. Funis da empresa ativa. São VÁRIOS por empresa — modelos de venda distintos não cabem num funil só, e forçá-los a caber faz o operador usar o mesmo estágio com dois significados. `sortBy` aceita `name`, `sort` e `active`; fora da lista é 400.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCrmPipelineDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["crm"],
+        "operationId": "CreateCrmPipeline",
+        "description": "Proposto. Cria funil na empresa ativa. Funil nasce SEM estágio: quem os cria é `POST /api/crm/pipelines/{pipelineId}/stages`. Semear estágio padrão aqui inventaria o modelo de venda da empresa — e é justamente o que varia entre elas.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmPipelineWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmPipelineDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/pipelines/{id}": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "GetCrmPipeline",
+        "description": "Proposto. Um funil por id. Existe pelo mesmo motivo que o de parceiro: o quadro abre por URL própria (`/crm/funil/{id}`) e recarregar a página não pode exigir voltar à listagem para ter o registro em mãos.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmPipelineDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["crm"],
+        "operationId": "UpdateCrmPipeline",
+        "description": "Proposto. Substitui o funil INTEIRO — corpo parcial apaga o que não veio. Os estágios NÃO viajam aqui: eles têm identidade própria e id estável, e a oportunidade aponta para eles. Mandá-los embutidos faria uma edição de nome de funil recriar estágio e órfão de cartão. Desativar é `active: false`, nunca DELETE.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmPipelineWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmPipelineDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/pipelines/{pipelineId}/stages": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "ListCrmStages",
+        "description": "Proposto. Os estágios DO funil, na ordem de `sort` — as colunas do quadro. Array inteiro, sem paginação: quadro com metade das colunas não é quadro, e um funil tem dezenas de estágios no pior caso, não milhares.",
+        "parameters": [
+          {
+            "name": "pipelineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CrmStageDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["crm"],
+        "operationId": "CreateCrmStage",
+        "description": "Proposto. Cria estágio NO funil do caminho. O `pipelineId` não viaja no corpo — vem da URL, e assim não há como divergirem.",
+        "parameters": [
+          {
+            "name": "pipelineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmStageWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmStageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/pipelines/{pipelineId}/stages/{id}": {
+      "put": {
+        "tags": ["crm"],
+        "operationId": "UpdateCrmStage",
+        "description": "Proposto. Substitui o estágio INTEIRO. **Não há DELETE de estágio**: apagar coluna com cartão dentro obrigaria o servidor a escolher para onde os cartões vão, e essa escolha é do operador. Estágio que saiu de uso se resolve movendo os cartões e deixando a coluna vazia — o schema mergeado (#66) não tem `active` em `crm_stages`, e inventá-lo aqui criaria campo que o banco não guarda.",
+        "parameters": [
+          {
+            "name": "pipelineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmStageWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmStageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/opportunities": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "ListCrmOpportunities",
+        "description": "Proposto. Oportunidades da empresa ativa — LEAD e negócio no mesmo recurso: converter é mudar de estágio, não cadastrar de novo. Os filtros são combináveis e todos opcionais. `sortBy` aceita `name`, `partnerName`, `stageName`, `expectedValueCents`, `expectedCloseDate` e `stageChangedAt`; fora da lista é 400. A ordem padrão é a do quadro (`stage.sort`, depois `order`), para que a mesma consulta sirva a listagem e o kanban — e é o que permite à tela alternar quadro ⇄ lista sem refazer a pergunta.",
+        "parameters": [
+          {
+            "name": "pipelineId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Só as oportunidades deste funil."
+          },
+          {
+            "name": "stageId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Só as deste estágio — uma coluna do quadro."
+          },
+          {
+            "name": "ownerEmployeeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Só as deste responsável."
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "`true` = só as ABERTAS (estágio sem `isWon` nem `isLost`). Ausente = todas. É filtro por PROPRIEDADE do estágio, não por lista de ids: a tela não pode montar a lista de estágios ganhos de cada funil para depois pedir o resto."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "filters",
+            "in": "query",
+            "description": "Proposto. Filtro estruturado da listagem, somado ao `q` com AND — `q` é texto livre sobre os campos que o recurso escolheu, `filters` é campo a campo. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio. Whitelist deste recurso: `name`, `partnerName`, `stageName`, `expectedCloseDate`, `stageChangedAt` — é a do `sortBy` MENOS `expectedValueCents`, e a subtração é a regra do front: dinheiro trafega em centavos e o filtro não tem variante que converta na borda, então `1000` procuraria R$ 10,00 enquanto quem digitou procurava mil reais. Campo fora da whitelist é 400. **A mesma consulta serve às duas visões da tela** (quadro e lista): é o filtro que decide o conjunto, e a visão só decide como ele é desenhado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ListFilter"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "joinOperator",
+            "in": "query",
+            "description": "Proposto. Como as condições de `filters` se somam. Padrão `and`.",
+            "schema": {
+              "$ref": "#/components/schemas/ListFilterJoin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCrmOpportunityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["crm"],
+        "operationId": "CreateCrmOpportunity",
+        "description": "Proposto. Cria a oportunidade no estágio informado, no FIM da coluna. Sem `stageId` explícito o servidor usa o primeiro estágio do funil; sem `pipelineId`, o funil `isDefault`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmOpportunityWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmOpportunityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/opportunities/{id}": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "GetCrmOpportunity",
+        "description": "Proposto. Uma oportunidade por id. Mesmo DTO da listagem — não há DTO de detalhe, porque o cartão e o formulário mostram o mesmo registro.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmOpportunityDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["crm"],
+        "operationId": "UpdateCrmOpportunity",
+        "description": "Proposto. Substitui a oportunidade INTEIRA — corpo parcial apaga o que não veio. Trocar `stageId` por aqui é permitido (é o registro inteiro), mas manda o cartão para o FIM do estágio novo e reinicia `stageChangedAt`: POSICIONAR é o `PATCH /api/crm/opportunities/{id}/stage`. Estágio de OUTRO funil é 400 — o banco recusa pela FK composta, e a resposta diz isso em vez de estourar 500.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmOpportunityWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmOpportunityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/opportunities/{id}/stage": {
+      "patch": {
+        "tags": ["crm"],
+        "operationId": "MoveCrmOpportunityStage",
+        "description": "Proposto. Mover o cartão de coluna é UMA intenção, logo UMA requisição. O quadro manda o destino (`stageId`) e o VIZINHO (`precedeId`); a reordenação inteira da coluna acontece aqui, numa transação só. A alternativa — o cliente recalcular os índices e mandar um `PUT` por linha deslocada — é o desenho que a colheita de `docs/harvest/kanban-funil/` recusou: com RLS e `SET LOCAL` por transação, cada requisição é uma transação própria, e falha no meio deixa dois cartões no mesmo lugar sem ninguém saber.\n\nÉ `PATCH` e não `PUT` pela mesma razão do quadro de tarefas: o cartão não carrega o registro inteiro, e um `PUT` a partir dele apagaria o que ele não mostra.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmOpportunityStagePatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmOpportunityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/reports/lost-reasons": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "GetCrmLostReasonsReport",
+        "description": "Proposto. **Por que perdemos, somado no período.** É a pergunta que justifica o catálogo de motivos existir em vez de texto livre, e quem responde é o SERVIDOR: contar do lado do cliente exigiria baixar todas as oportunidades perdidas, e a listagem tem teto de 100 por página — o número sairia certo em empresa pequena e errado, sem sintoma, na primeira que passasse do teto. Ordenado por `count` decrescente: a pergunta é qual é o MAIOR motivo. Entram só as oportunidades em estágio `isLost`, pelo `closedAt` dentro do período.",
+        "parameters": [
+          {
+            "name": "pipelineId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Só as perdas deste funil. Ausente = todos os funis da empresa ativa."
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Primeiro DIA do período, inclusive. Obrigatório: contagem sem recorte responde outra pergunta e cresce para sempre — um motivo aposentado há três anos continuaria liderando o quadro."
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmLostReasonsReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/lost-reasons": {
+      "get": {
+        "tags": ["crm"],
+        "operationId": "ListCrmLostReasons",
+        "description": "Proposto. Motivos de perda catalogados da empresa ativa. É cadastro e não texto livre porque a pergunta que ele responde é \"por que perdemos\" somada no ano — texto livre vira trinta grafias da mesma coisa. `sortBy` aceita `name` e `active`.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfCrmLostReasonDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["crm"],
+        "operationId": "CreateCrmLostReason",
+        "description": "Proposto. Cria motivo de perda na empresa ativa.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmLostReasonWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmLostReasonDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/lost-reasons/{id}": {
+      "put": {
+        "tags": ["crm"],
+        "operationId": "UpdateCrmLostReason",
+        "description": "Proposto. Substitui o motivo INTEIRO; desativar é `active: false`. Não há GET por id: o registro tem dois campos e a LINHA da listagem já é o registro inteiro — caminho de detalhe aqui seria requisição para buscar o que a tela já tem.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrmLostReasonWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CrmLostReasonDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/crm/opportunities/{id}/quote": {
+      "post": {
+        "tags": ["crm"],
+        "operationId": "CreateQuoteFromOpportunity",
+        "description": "Proposto. Gera o ORÇAMENTO da oportunidade e grava o vínculo (`quoteId`) na mesma transação.\n\n**Caminho próprio, e não `POST /api/quotes` seguido de `PUT` na oportunidade**, pela mesma razão do `PATCH …/{id}/stage`: com RLS e `SET LOCAL` por transação, cada requisição é transação própria, e falha entre as duas deixaria um orçamento órfão — criado, sem vínculo, invisível para quem pediu a conversão e visível na listagem de orçamentos. Uma intenção, uma requisição.\n\n**O orçamento nasce VAZIO de item**, com cliente e nome do projeto copiados da oportunidade. É a amarra do núcleo: a oportunidade não congela especificação nem preço — quem congela é o orçamento, e ele só passa a valer quando o operador o preenche. Copiar o `expectedValueCents` para um item inventado daria documento com preço que ninguém cotou.\n\n**Oportunidade sem `partnerId` é 400**: o orçamento exige `customerId`, e lead sem cadastro não tem. O caminho é cadastrar o parceiro antes — a tela oferece isso.\n\n**Oportunidade que já tem `quoteId` é 409**, não um segundo orçamento: dois documentos para o mesmo negócio é justamente o que o vínculo existe para impedir. Refazer é cancelar o orçamento e gerar de novo, e essa é uma decisão do operador.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuoteDetailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activities": {
+      "get": {
+        "tags": ["tarefas"],
+        "operationId": "ListActivities",
+        "description": "Proposto. Atividades agendadas da empresa ativa — a tabela POLIMÓRFICA `activities` do schema mergeado (#66). UM recurso serve oportunidade, parceiro, orçamento e pedido de compra: atividade dentro de cada módulo seria a mesma coisa escrita quatro vezes, e a primeira tela que perguntasse \"o que me espera hoje\" teria de somar quatro listagens. O recorte de um registro é `entityType` e `entityId` JUNTOS — `entityId` sozinho é 400, porque uuid sem a tabela não identifica nada. `sortBy` aceita `dueDate`, `doneAt`, `kind` e `title`; fora da lista é 400. A ordem padrão é a do painel: pendentes primeiro, por prazo crescente e sem prazo por último, depois as concluídas da mais recente para a mais antiga.",
+        "parameters": [
+          {
+            "name": "entityType",
+            "in": "query",
+            "description": "Proposto. Tabela do registro dono. Vai junto com `entityId`; um sem o outro é 400.",
+            "schema": {
+              "type": "string",
+              "enum": ["opportunity", "partner", "quote", "purchaseOrder"]
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "description": "Proposto. Id do registro dono, dentro de `entityType`.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "description": "Proposto. `true` traz só o que ainda espera alguém (`doneAt` nulo), `false` só o concluído. Ausente traz os dois — o painel mostra pendência e histórico na mesma consulta, e separar em duas daria duas paginações para uma lista só.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "assigneeEmployeeId",
+            "in": "query",
+            "description": "Proposto. Só as atividades deste responsável. É o recorte que uma tela de \"minhas atividades\" pede, e ele não se monta no cliente: o front não tem a lista inteira em mãos.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfActivityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["tarefas"],
+        "operationId": "CreateActivity",
+        "description": "Proposto. Agenda uma atividade sobre o registro informado, na empresa ativa. O alvo vai no CORPO, e não no caminho, porque o dono é um par (`entityType`, `entityId`) e não uma rota — caminho por módulo devolveria os quatro endpoints que a tabela polimórfica existe para evitar. Alvo inexistente é 404. **Não há DELETE**: atividade agendada por engano se corrige alterando ou concluindo, e o que foi agendado é parte do histórico que a análise lê.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activities/{id}": {
+      "put": {
+        "tags": ["tarefas"],
+        "operationId": "UpdateActivity",
+        "description": "Proposto. Substitui a atividade INTEIRA — corpo parcial apaga o que não veio. É por aqui que se remarca prazo e se troca responsável. O alvo viaja porque o corpo é o registro completo, mas MUDÁ-LO é 400: a atividade pertence ao registro onde nasceu, e repontá-la faria a linha sumir do painel que a mostra sem aparecer em nenhum outro. Concluir não é aqui — é `POST /api/activities/{id}/done`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activities/{id}/done": {
+      "post": {
+        "tags": ["tarefas"],
+        "operationId": "CompleteActivity",
+        "description": "Proposto. Conclui a atividade: quem carimba `doneAt` é o servidor, com a hora dele. Verbo próprio, e não `PUT` com `doneAt` preenchido, pela mesma razão do `PATCH` do quadro de tarefas — o painel mostra a LINHA, não o registro inteiro, e um `PUT` montado a partir dela apagaria prazo, responsável e observação. Concluir a já concluída é 409: repetir o carimbo reescreveria a data do que já é histórico. **Não há como desconcluir** — atividade concluída é registro do que aconteceu; o que se refaz é uma atividade nova.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ListFilter": {
+        "required": ["field", "operator"],
+        "type": "object",
+        "description": "Proposto. UMA condição do filtro estruturado da listagem. Só o que o servidor precisa para consultar: o front carrega também a variante do campo (qual controle desenhar) e uma chave de linha, e as duas são UI — mandá-las no fio faria o servidor receber decisão de tela.",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Campo do DTO, na whitelist do recurso. Fora dela é 400, como no `sortBy` — filtro ignorado faria a tela mostrar resultado errado sem sintoma."
+          },
+          "operator": {
+            "$ref": "#/components/schemas/ListFilterOperator"
+          },
+          "value": {
+            "description": "Ausente em `isEmpty`/`isNotEmpty`. Array em `inArray`/`notInArray` (as opções aceitas) e em `isBetween` (`[de, ate]`, ponta vazia = extremo aberto). String no resto — inclusive em número e booleano, que o servidor converte pelo tipo do campo.",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "ListFilterOperator": {
+        "type": "string",
+        "description": "Proposto. Operadores do filtro estruturado. `iLike`/`notILike` comparam trecho ignorando caixa e acento; `eq`/`ne` comparam o valor inteiro.",
+        "enum": [
+          "iLike",
+          "notILike",
+          "eq",
+          "ne",
+          "lt",
+          "lte",
+          "gt",
+          "gte",
+          "isBetween",
+          "inArray",
+          "notInArray",
+          "isEmpty",
+          "isNotEmpty"
+        ]
+      },
+      "ListFilterJoin": {
+        "type": "string",
+        "description": "Proposto. Como as condições se somam. UMA para a lista inteira: junção por condição permitiria `A e B ou C`, cuja precedência ninguém lê corretamente numa lista sem parênteses.",
+        "default": "and",
+        "enum": ["and", "or"]
+      },
+      "CatalogLookupDto": {
+        "required": ["id", "kind", "name", "active"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChangePasswordRequest": {
+        "required": ["currentPassword", "newPassword"],
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "type": "string"
+          }
+        }
+      },
+      "HealthStatus": {
+        "required": ["status"],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginOk": {
+        "required": ["mustChangePassword"],
+        "type": "object",
+        "properties": {
+          "mustChangePassword": {
+            "type": "boolean"
+          }
+        }
+      },
+      "LoginRequest": {
+        "required": ["email", "password"],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "PagedResultOfCatalogLookupDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogLookupDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PagedResultOfPartnerDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartnerDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PagedResultOfProductDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PagedResultOfStockMovementDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockMovementDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PartnerPayoutBankInfo": {
+        "required": ["bankNumber", "bankName", "branchNumber", "accountNumber"],
+        "type": "object",
+        "description": "Proposto. Dados bancários do parceiro, para pagamento de comissão ao Profissional Externo (§3, bloco `Dados Bancários`). Um objeto e não quatro campos soltos no `PartnerDto`: os quatro só fazem sentido juntos, e parceiro sem conta cadastrada manda o objeto inteiro em `null` em vez de quatro nulos que a tela teria de recombinar. O endereço do banco, que a tela também mostra, fica FORA — endereço é bloco compartilhado e o contrato ainda não tem endereço de parceiro nenhum; entrar só o do banco daria a única exceção sem a regra.",
+        "properties": {
+          "bankNumber": {
+            "type": ["null", "string"],
+            "description": "Nº do banco (código FEBRABAN). Somente leitura na tela: vem da busca de banco."
+          },
+          "bankName": {
+            "type": ["null", "string"],
+            "description": "Nome do banco. Somente leitura na tela, pelo mesmo motivo."
+          },
+          "branchNumber": {
+            "type": ["null", "string"],
+            "description": "Nº da agência, com dígito se houver. String e não número: agência tem zero à esquerda."
+          },
+          "accountNumber": {
+            "type": ["null", "string"],
+            "description": "Nº da conta, com dígito. String pelo mesmo motivo da agência."
+          }
+        }
+      },
+      "PartnerDto": {
+        "required": [
+          "id",
+          "code",
+          "legalName",
+          "tradeName",
+          "document",
+          "email",
+          "isCustomer",
+          "isSupplier",
+          "isProfessional",
+          "paymentTerms",
+          "active",
+          "registrationActive"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": ["null", "string"]
+          },
+          "legalName": {
+            "type": "string"
+          },
+          "tradeName": {
+            "type": ["null", "string"]
+          },
+          "document": {
+            "type": ["null", "string"]
+          },
+          "email": {
+            "type": ["null", "string"]
+          },
+          "isCustomer": {
+            "type": "boolean"
+          },
+          "isSupplier": {
+            "type": "boolean"
+          },
+          "isProfessional": {
+            "type": "boolean"
+          },
+          "paymentTerms": {
+            "type": ["null", "string"]
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "registrationActive": {
+            "type": "boolean"
+          },
+          "registration": {
+            "type": ["null", "string"],
+            "description": "Proposto. Registro Profissional — CREA, CAU ou CFT (§3). Vive no cadastro do parceiro (ORG), não no vínculo com a empresa: o conselho é do profissional, não da empresa que o contrata. Vazio em cliente e fornecedor."
+          },
+          "payoutBankInfo": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/PartnerPayoutBankInfo" }],
+            "description": "Proposto. Conta para pagamento de comissão. `null` quando o parceiro não tem conta cadastrada."
+          },
+          "parentId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. O parceiro a que este está VINCULADO — escritório de arquitetura ↔ profissionais dele (`partners.parent_id`, que já existe no schema). `null` quando o parceiro não pende de ninguém, que é o caso da maioria. Um nível por vez: o filho aponta o pai, e a lista de filhos sai de `filters` com `parentId`. CICLO É 400 — A pai de B pai de A não é hierarquia, é laço, e o servidor recusa alto em vez de guardar uma árvore que ninguém consegue percorrer."
+          },
+          "parentName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome do parceiro-pai, para a tela mostrar o vínculo sem uma segunda consulta. Mesmo par `id`+`name` que `productTypeId`/`productTypeName` já usa: o id é para escrever, o nome é o que a tela lê. Acompanha `parentId` — os dois são `null` juntos."
+          }
+        }
+      },
+      "PartnerLinkRequest": {
+        "required": ["code", "paymentTerms", "active"],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": ["null", "string"]
+          },
+          "paymentTerms": {
+            "type": ["null", "string"]
+          },
+          "active": {
+            "type": ["null", "boolean"]
+          }
+        }
+      },
+      "PartnerWriteRequest": {
+        "required": [
+          "document",
+          "legalName",
+          "tradeName",
+          "email",
+          "isCustomer",
+          "isSupplier",
+          "isProfessional",
+          "code",
+          "paymentTerms",
+          "active"
+        ],
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": ["null", "string"]
+          },
+          "legalName": {
+            "type": ["null", "string"]
+          },
+          "tradeName": {
+            "type": ["null", "string"]
+          },
+          "email": {
+            "type": ["null", "string"]
+          },
+          "isCustomer": {
+            "type": ["null", "boolean"]
+          },
+          "isSupplier": {
+            "type": ["null", "boolean"]
+          },
+          "isProfessional": {
+            "type": ["null", "boolean"]
+          },
+          "code": {
+            "type": ["null", "string"]
+          },
+          "paymentTerms": {
+            "type": ["null", "string"]
+          },
+          "active": {
+            "type": ["null", "boolean"]
+          },
+          "registration": {
+            "type": ["null", "string"],
+            "description": "Proposto. Registro Profissional (CREA, CAU, CFT). `PUT` substitui o registro inteiro: omitir apaga."
+          },
+          "payoutBankInfo": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/PartnerPayoutBankInfo" }],
+            "description": "Proposto. Conta de comissão. Vale a mesma regra do `PUT`: mandar `null` apaga a conta cadastrada."
+          },
+          "parentId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. Vínculo pai/filho. Só o ID viaja na escrita — `parentName` é derivado, e aceitá-lo de volta abriria a porta para o nome divergir do id. `PUT` substitui o registro inteiro: omitir DESVINCULA. Apontar para si mesmo, ou para um descendente, é 400."
+          }
+        }
+      },
+      "ProblemDetails": {
+        "description": "O formato ÚNICO de erro do contrato — RFC 9457 Problem Details, servido como `application/problem+json`. Toda resposta 4xx/5xx aponta para cá: sem formato único, cada caminho inventaria o seu e a tela trataria caso a caso. **`title` e `status` são obrigatórios** — `title` é o rótulo estável do TIPO de erro (não muda com a instância) e `status` repete o da resposta, porque o corpo circula fora dela (log, fila, tela). `detail` é a frase daquele caso, e é a única informação acionável que o servidor escolheu dar: a tela mostra o que veio, nunca \\\"algo deu errado\\\".\\n\\nA RFC permite MEMBROS DE EXTENSÃO, e o contrato usa dois: `fields` (validação por campo) e `existingPartnerId` (no 409 de documento repetido, que é o que habilita a oferta de vincular). Extensão nova entra aqui, documentada — não solta na resposta de um caminho só.",
+        "required": ["title", "status"],
+        "type": "object",
+        "properties": {
+          "type": {
+            "description": "URI que identifica o TIPO do problema. `about:blank` quando o tipo é o próprio status HTTP.",
+            "type": ["null", "string"]
+          },
+          "title": {
+            "description": "Rótulo curto e ESTÁVEL do tipo — não varia de uma ocorrência para outra. É o que a tela mostra como cabeçalho do erro.",
+            "type": "string"
+          },
+          "status": {
+            "description": "O mesmo status da resposta HTTP, repetido no corpo: o problem+json circula fora da resposta (log, fila, tela) e sem ele perde o que aconteceu.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "detail": {
+            "description": "A frase DESTA ocorrência, para o operador. É a única parte acionável — trocá-la por texto genérico na tela joga fora o que o servidor escolheu dizer.",
+            "type": ["null", "string"]
+          },
+          "instance": {
+            "description": "URI da ocorrência específica, quando existir.",
+            "type": ["null", "string"]
+          },
+          "fields": {
+            "description": "Validação POR CAMPO — o membro de extensão que deixa o erro chegar ao controle certo do formulário, em vez de virar uma frase solta no topo. Vazio ou ausente = o erro não é de campo. **Viaja no 400 que o contrato já usa para validação; não existe 422 aqui** — dois códigos para a mesma coisa obrigariam cada caminho a escolher um, e a tela a tratar os dois.",
+            "type": ["array", "null"],
+            "items": {
+              "$ref": "#/components/schemas/ProblemFieldError"
+            }
+          },
+          "existingPartnerId": {
+            "description": "Só no 409 de parceiro com documento já cadastrado: o id do cadastro que já existe. É ele que habilita \\\"vincular esta empresa ao cadastro existente\\\" (`POST /api/partners/{id}/link`) — sem o campo, o 409 vira beco sem saída.",
+            "type": ["null", "string"],
+            "format": "uuid"
+          }
+        }
+      },
+      "ProblemFieldError": {
+        "description": "Um campo que a validação recusou.",
+        "required": ["path", "message"],
+        "type": "object",
+        "properties": {
+          "path": {
+            "description": "Caminho do campo no CORPO da requisição, como o cliente o mandou (`code`, `variants.0.priceCents`). É a chave que a tela usa para achar o controle — nome de coluna do banco não serve, porque a tela não conhece o banco.",
+            "type": "string"
+          },
+          "message": {
+            "description": "O que há de errado com ESTE campo, na frase que o operador lê ao lado do controle.",
+            "type": "string"
+          }
+        }
+      },
+      "ProductDetailDto": {
+        "required": ["id", "code", "description", "active", "variants"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "specialCode": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Código Especial` (§6) — ver `ProductDto`."
+          },
+          "shortCode": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Código Reduzido` (§6) — ver `ProductDto`."
+          },
+          "unitIn": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Unid. Entrada` (§6) — ver `ProductDto`."
+          },
+          "unitInQty": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Qtd. Entrada` (§6), decimal em string."
+          },
+          "unitOut": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Unid. Saída` (§6) — ver `ProductDto`."
+          },
+          "unitOutQty": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Qtd. Saída` (§6), decimal em string."
+          },
+          "productTypeId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. `Tipo de Produto` (§6) — id do `catalog-lookups` de kind `TIPO_PRODUTO`. Id E nome viajam juntos, o mesmo par de `customerId`/`customerName` do orçamento: o id é a referência que a escrita usa, o nome é o que a LISTAGEM mostra sem precisar carregar a lista de apoio inteira para resolver três colunas."
+          },
+          "productTypeName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome do tipo, para exibição. Não é escrita — o `PUT` manda o id."
+          },
+          "brandId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. `Marca` (§6) — kind `MARCA`."
+          },
+          "brandName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome da marca, para exibição."
+          },
+          "factoryId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. `Fábrica` (§6) — kind `FABRICA`."
+          },
+          "factoryName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome da fábrica, para exibição."
+          },
+          "specs": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/ProductSpecs" }],
+            "description": "Proposto. Ficha técnica (§6.2). `null` quando o produto não tem nenhuma medida cadastrada."
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductVariantDto"
+            }
+          }
+        }
+      },
+      "ProductDimensions": {
+        "type": "object",
+        "description": "Proposto. Medidas de uma caixa: as quatro do bloco §6.2, em string decimal pelo mesmo motivo da quantidade — 3 casas, e float perde centésimo. Sem unidade no valor: a unidade é do CAMPO (cm), não do dado; guardar \"10 cm\" tornaria o número inutilizável para conta e para filtro.",
+        "properties": {
+          "height": { "type": ["null", "string"], "description": "`Altura`." },
+          "width": { "type": ["null", "string"], "description": "`Largura`." },
+          "length": { "type": ["null", "string"], "description": "`Comprimento`." },
+          "radius": { "type": ["null", "string"], "description": "`Raio`." }
+        }
+      },
+      "ProductSpecs": {
+        "type": "object",
+        "description": "Proposto. A ficha TÉCNICA do produto — a aba `Outros Dados` (§6.2) inteira. É um objeto e não 17 campos soltos no `ProductDto` porque isto é a VERTICAL: iluminação tem lúmen, ângulo e temperatura de cor; outro ramo do mesmo ERP teria outra lista, e um dia esta ficha muda sem que o cadastro de produto mude. A modelagem do banco guarda isto em `products.specs jsonb` pela mesma razão.\n\nO que ficou FORA, e por que: `Marca`, `Fábrica` e `Tipo de Produto` são CLASSIFICAÇÃO e viraram campo de primeiro nível — viram coluna de listagem e um dia entram na whitelist de ordenação, e nada disso funciona dentro de um jsonb. `Descrição livre` e `Publicar no site` também ficaram fora: são conteúdo e canal, não especificação.\n\nTodo valor é STRING: os campos da §6.2 são livres na tela do legado, e converter para número aqui inventaria precisão que o dado não tem.",
+        "properties": {
+          "lampsPerBallast": {
+            "type": ["null", "string"],
+            "description": "`Qtd. lâmp. por reator`."
+          },
+          "watts": { "type": ["null", "string"], "description": "`Consumo (Watts)`." },
+          "volts": { "type": ["null", "string"], "description": "`Tensão (Volts)`." },
+          "biVolts": { "type": ["null", "string"], "description": "`Tensão (BiVolts)`." },
+          "colorTemperature": {
+            "type": ["null", "string"],
+            "description": "`Temperatura de Cor`."
+          },
+          "beamAngle": { "type": ["null", "string"], "description": "`Ângulo`." },
+          "lumen": { "type": ["null", "string"], "description": "`Lúmen`." },
+          "clearSpan": { "type": ["null", "string"], "description": "`Vão livre`." },
+          "nicheCut": { "type": ["null", "string"], "description": "`Corte do nicho`." },
+          "netWeight": { "type": ["null", "string"], "description": "`Peso líquido`." },
+          "grossWeight": { "type": ["null", "string"], "description": "`Peso bruto`." },
+          "installationMinutes": {
+            "type": ["null", "string"],
+            "description": "`Tempo de instalação`, em minutos."
+          },
+          "warrantyMonths": {
+            "type": ["null", "string"],
+            "description": "`Garantia`, em meses."
+          },
+          "productDimensions": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/ProductDimensions" }],
+            "description": "Medidas do PRODUTO."
+          },
+          "packageDimensions": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/ProductDimensions" }],
+            "description": "Medidas da EMBALAGEM — são outras, e é por isso que são dois blocos."
+          }
+        }
+      },
+      "ProductDto": {
+        "required": ["id", "code", "description", "active"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "specialCode": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Código Especial` (§6). Um dos TRÊS códigos que o legado guarda por produto, e os três continuam porque a operação usa os três: o nosso, o especial e o reduzido. Unificar em um só quebraria busca de operador que decorou o outro."
+          },
+          "shortCode": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Código Reduzido` (§6) — o código curto que o vendedor digita no balcão."
+          },
+          "unitIn": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Unid. Entrada` (§6): a unidade em que o produto é COMPRADO. Nome da unidade, não id — é o mesmo texto do lookup `UNIDADE`, e o documento congela texto, não referência."
+          },
+          "unitInQty": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Qtd. Entrada` (§6). String decimal e não número: quantidade tem 3 casas e float perde centésimo — a mesma regra que o dinheiro segue em centavos."
+          },
+          "unitOut": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Unid. Saída` (§6): a unidade em que o produto é VENDIDO. Pode diferir da entrada — comprar em caixa e vender em peça é rotina do ramo."
+          },
+          "unitOutQty": {
+            "type": ["null", "string"],
+            "description": "Proposto. `Qtd. Saída` (§6). O par entrada×saída é que dá o fator de conversão; o front manda os quatro campos que a tela tem, e quem deriva o fator é o servidor — a modelagem do banco guarda `unit_factor`, a tela não."
+          },
+          "productTypeId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. `Tipo de Produto` (§6) — id do `catalog-lookups` de kind `TIPO_PRODUTO`. Id E nome viajam juntos, o mesmo par de `customerId`/`customerName` do orçamento: o id é a referência que a escrita usa, o nome é o que a LISTAGEM mostra sem precisar carregar a lista de apoio inteira para resolver três colunas."
+          },
+          "productTypeName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome do tipo, para exibição. Não é escrita — o `PUT` manda o id."
+          },
+          "brandId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. `Marca` (§6) — kind `MARCA`."
+          },
+          "brandName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome da marca, para exibição."
+          },
+          "factoryId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. `Fábrica` (§6) — kind `FABRICA`."
+          },
+          "factoryName": {
+            "type": ["null", "string"],
+            "description": "Proposto. Nome da fábrica, para exibição."
+          },
+          "specs": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/ProductSpecs" }],
+            "description": "Proposto. Ficha técnica (§6.2). `null` quando o produto não tem nenhuma medida cadastrada."
+          }
+        }
+      },
+      "ProductVariantDto": {
+        "required": ["id", "finish", "size", "active", "priceCents", "stockQty", "minStock"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finish": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "priceCents": {
+            "type": ["null", "integer"],
+            "format": "int64"
+          },
+          "stockQty": {
+            "type": ["null", "number"],
+            "format": "double"
+          },
+          "minStock": {
+            "type": ["null", "number"],
+            "format": "double"
+          }
+        }
+      },
+      "ProductWriteRequest": {
+        "required": ["code", "description", "active"],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": ["null", "string"]
+          },
+          "description": {
+            "type": ["null", "string"]
+          },
+          "active": {
+            "type": ["null", "boolean"]
+          },
+          "specialCode": {
+            "type": ["null", "string"],
+            "description": "Proposto. `PUT` substitui o registro inteiro: omitir apaga."
+          },
+          "shortCode": {
+            "type": ["null", "string"],
+            "description": "Proposto. Mesma regra do `PUT`."
+          },
+          "unitIn": {
+            "type": ["null", "string"],
+            "description": "Proposto. Mesma regra do `PUT`."
+          },
+          "unitInQty": {
+            "type": ["null", "string"],
+            "description": "Proposto. Decimal em string, 3 casas."
+          },
+          "unitOut": {
+            "type": ["null", "string"],
+            "description": "Proposto. Mesma regra do `PUT`."
+          },
+          "unitOutQty": {
+            "type": ["null", "string"],
+            "description": "Proposto. Decimal em string, 3 casas."
+          },
+          "productTypeId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. Só o ID viaja na escrita: o nome é do cadastro de apoio, e aceitá-lo aqui deixaria a tela renomear a lista de apoio por engano."
+          },
+          "brandId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. Só o id — ver `productTypeId`."
+          },
+          "factoryId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "Proposto. Só o id — ver `productTypeId`."
+          },
+          "specs": {
+            "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/ProductSpecs" }],
+            "description": "Proposto. Ficha técnica (§6.2). `null` quando o produto não tem nenhuma medida cadastrada."
+          }
+        }
+      },
+      "ReadinessStatus": {
+        "required": ["status", "detail", "pendingMigrations"],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "detail": {
+            "type": ["null", "string"]
+          },
+          "pendingMigrations": {
+            "type": ["null", "integer"],
+            "format": "int32"
+          }
+        }
+      },
+      "SessaoAtual": {
+        "required": [
+          "organizationId",
+          "employeeId",
+          "activeTenantId",
+          "expiresAt",
+          "mustChangePassword"
+        ],
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "activeTenantId": {
+            "type": ["null", "string"],
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "description": "Proposto. Como o operador se chama na tela \u2014 a sauda\u00e7\u00e3o do Dashboard. `null` quando o servidor n\u00e3o sabe: a tela ent\u00e3o cumprimenta sem nome, em vez de exibir e-mail ou id, que \u00e9 identificador de sistema e n\u00e3o nome de gente.",
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "StockMovementDto": {
+        "required": [
+          "id",
+          "variantId",
+          "delta",
+          "balanceAfter",
+          "reason",
+          "occurredAt",
+          "employeeId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "delta": {
+            "type": "number",
+            "format": "double"
+          },
+          "balanceAfter": {
+            "type": "number",
+            "format": "double"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "employeeId": {
+            "type": ["null", "string"],
+            "format": "uuid"
+          }
+        }
+      },
+      "StockMovementRequest": {
+        "required": ["delta", "reason"],
+        "type": "object",
+        "properties": {
+          "delta": {
+            "type": ["null", "number"],
+            "format": "double"
+          },
+          "reason": {
+            "type": ["null", "string"]
+          }
+        }
+      },
+      "TrocarEmpresaRequest": {
+        "required": ["tenantId"],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VariantWriteRequest": {
+        "required": ["finish", "size", "active", "priceCents", "minStock"],
+        "type": "object",
+        "properties": {
+          "finish": {
+            "type": ["null", "string"]
+          },
+          "size": {
+            "type": ["null", "string"]
+          },
+          "active": {
+            "type": ["null", "boolean"]
+          },
+          "priceCents": {
+            "type": ["null", "integer"],
+            "format": "int64"
+          },
+          "minStock": {
+            "type": ["null", "number"],
+            "format": "double"
+          }
+        }
+      },
+      "VinculoDeEmpresa": {
+        "required": ["tenantId", "name", "role", "features"],
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "features": {
+            "description": "Proposto. Recursos CONTRATADOS por esta empresa \u2014 o que ela opera, n\u00e3o o que o usu\u00e1rio pode fazer nela (isso \u00e9 `role`). Conjunto fechado; valor fora dele \u00e9 ignorado pelo cliente. Sempre presente: empresa sem recurso opcional devolve `[]`, nunca omite o campo \u2014 aus\u00eancia viraria 'n\u00e3o sei' e o front teria de adivinhar entre esconder tudo e mostrar tudo.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["suppliers", "professionals", "employees"]
+            }
+          }
+        }
+      },
+      "DashboardSummaryDto": {
+        "description": "Proposto. Os quatro n\u00fameros da faixa de KPI. Dinheiro em CENTAVOS, inteiro \u2014 a regra do repo vale no contrato.",
+        "required": [
+          "openQuotes",
+          "openQuotesDueThisWeek",
+          "incomingOrders",
+          "incomingOrdersToday",
+          "criticalStockItems",
+          "monthSalesCents",
+          "previousMonthSalesCents"
+        ],
+        "type": "object",
+        "properties": {
+          "openQuotes": {
+            "description": "Or\u00e7amentos abertos.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "openQuotesDueThisWeek": {
+            "description": "Destes, quantos vencem nos pr\u00f3ximos 7 dias.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomingOrders": {
+            "description": "Pedidos de compra a receber.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomingOrdersToday": {
+            "description": "Destes, quantos com previs\u00e3o para hoje.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "criticalStockItems": {
+            "description": "Variantes com saldo abaixo do m\u00ednimo.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "monthSalesCents": {
+            "description": "Vendas do m\u00eas corrente, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "previousMonthSalesCents": {
+            "description": "Vendas do m\u00eas anterior fechado, em centavos. O front deriva a varia\u00e7\u00e3o dos dois \u2014 percentual pronto no DTO seria n\u00famero que ningu\u00e9m consegue conferir na tela.",
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AgendaEventDto": {
+        "description": "Proposto. Um compromisso da agenda.",
+        "required": ["id", "startsAt", "title", "kind"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startsAt": {
+            "description": "In\u00edcio, com hora (ISO 8601).",
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
+          },
+          "context": {
+            "description": "A quem o compromisso se refere (cliente, obra, fornecedor).",
+            "type": ["string", "null"]
+          },
+          "kind": {
+            "description": "Conjunto fechado \u2014 \u00e9 ele que d\u00e1 a cor da barra e a legenda do calend\u00e1rio.",
+            "type": "string",
+            "enum": ["delivery", "quote", "meeting", "payment"]
+          }
+        }
+      },
+      "TaskAssigneeDto": {
+        "description": "Proposto. Quem responde pela tarefa.",
+        "required": ["id", "name", "initials"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "initials": {
+            "description": "As iniciais que o avatar mostra. V\u00eam do servidor porque quem sabe partir 'Maria da Silva' em 'MS' \u00e9 quem guarda o nome \u2014 o front partindo string faria 'DS' em nome com preposi\u00e7\u00e3o.",
+            "type": "string"
+          }
+        }
+      },
+      "TaskDto": {
+        "description": "Proposto. Um cart\u00e3o do quadro.",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "priority",
+          "commentCount",
+          "attachmentCount",
+          "assignees"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "description": "A coluna do quadro.",
+            "type": "string",
+            "enum": ["todo", "doing", "review", "done"]
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "medium", "low"]
+          },
+          "dueOn": {
+            "description": "Prazo (data, sem hora).",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "commentCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "attachmentCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskAssigneeDto"
+            }
+          }
+        }
+      },
+      "TaskWriteRequest": {
+        "description": "Proposto. Corpo de cria\u00e7\u00e3o de tarefa.",
+        "required": ["title", "status", "priority"],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "description": "A coluna do quadro.",
+            "type": "string",
+            "enum": ["todo", "doing", "review", "done"]
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "medium", "low"]
+          },
+          "dueOn": {
+            "description": "Prazo (data, sem hora).",
+            "type": ["string", "null"],
+            "format": "date"
+          }
+        }
+      },
+      "TaskPatchRequest": {
+        "description": "Proposto. Corpo do PATCH: s\u00f3 o que muda. Campo ausente fica como est\u00e1 \u2014 ausente N\u00c3O \u00e9 o mesmo que `null`, que apaga.",
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "description": "A coluna do quadro.",
+            "type": "string",
+            "enum": ["todo", "doing", "review", "done"]
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["high", "medium", "low"]
+          },
+          "dueOn": {
+            "description": "Prazo (data, sem hora).",
+            "type": ["string", "null"],
+            "format": "date"
+          }
+        }
+      },
+      "TodoDto": {
+        "description": "Proposto. Um item da lista A fazer.",
+        "required": ["id", "title", "done"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TodoPatchRequest": {
+        "description": "Proposto. Marca ou desmarca.",
+        "required": ["done"],
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ProjectDto": {
+        "description": "Proposto. Um projeto do Planner.",
+        "required": ["id", "name", "status"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "proposed", "closed"]
+          }
+        }
+      },
+      "PlanItemDto": {
+        "description": "Proposto. Uma barra do gantt.",
+        "required": ["id", "label", "kind", "startsOn", "endsOn", "progressPercent"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "O que a barra \u00e9 \u2014 d\u00e1 o r\u00f3tulo da pill.",
+            "type": "string",
+            "enum": ["task", "order", "delivery"]
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "endsOn": {
+            "description": "Previs\u00e3o de t\u00e9rmino, inclusiva.",
+            "type": "string",
+            "format": "date"
+          },
+          "progressPercent": {
+            "description": "0 a 100. Progresso N\u00c3O \u00e9 dinheiro \u2014 a tela n\u00e3o o pinta de verde.",
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PlanPhaseDto": {
+        "description": "Proposto. Uma fase do projeto, com as barras que moram nela.",
+        "required": ["id", "name", "startsOn", "endsOn", "items"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "startsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanItemDto"
+            }
+          }
+        }
+      },
+      "ProjectPlanDto": {
+        "description": "Proposto. O plano inteiro de um projeto.",
+        "required": ["projectId", "phases"],
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "phases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPhaseDto"
+            }
+          }
+        }
+      },
+      "EmployeeDto": {
+        "description": "Proposto. Colaborador da empresa ativa. Somente leitura neste corte: existe para resolver o `salespersonId` do or\u00e7amento e a listagem de Colaboradores. O formul\u00e1rio de RH (transcri\u00e7\u00e3o \u00a72, ~30 campos) entra num corte pr\u00f3prio, com POST e PUT. N\u00e3o h\u00e1 `code`: o legado identifica funcion\u00e1rio por CPF e n\u00e3o guarda c\u00f3digo humano, ent\u00e3o a coluna `C\u00f3digo` da listagem sai da tela em vez de exibir um uuid.",
+        "required": ["id", "name", "active"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sector": {
+            "description": "Setor \u2014 kind `SETOR`.",
+            "type": ["string", "null"]
+          },
+          "jobTitle": {
+            "description": "Cargo \u2014 kind `CARGO`.",
+            "type": ["string", "null"]
+          },
+          "active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PagedResultOfEmployeeDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "QuoteEnvironmentDto": {
+        "description": "Proposto. Ambiente da obra DENTRO do or\u00e7amento \u2014 o `Ambiente F5` da tela. S\u00e3o tr\u00eas camadas, e esta \u00e9 a do meio: o cat\u00e1logo por empresa vive em `GET /api/catalog-lookups?kind=AMBIENTE`, esta \u00e9 a inst\u00e2ncia no documento, e o item aponta para ela por `environmentCode`. O `name` \u00e9 CONGELADO na emiss\u00e3o, como o legado j\u00e1 faz em `VendaAmbiente.VenAmb_Descricao`: renomear o ambiente no cat\u00e1logo n\u00e3o pode reescrever or\u00e7amento fechado, e reescrever item a item seria pior ainda. Ambiente sem item nenhum \u00e9 estado leg\u00edtimo \u2014 por isso \u00e9 cole\u00e7\u00e3o pr\u00f3pria, n\u00e3o um campo derivado dos itens.",
+        "required": ["code", "name", "order"],
+        "type": "object",
+        "properties": {
+          "code": {
+            "description": "Id do ambiente no cat\u00e1logo (`CatalogLookupDto.id`, kind `AMBIENTE`).",
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "description": "Nome congelado na emiss\u00e3o.",
+            "type": "string"
+          },
+          "order": {
+            "description": "Ordem de exibi\u00e7\u00e3o. O PDF do or\u00e7amento agrupa por ambiente e vai para o cliente, ent\u00e3o a ordem \u00e9 dado, n\u00e3o apresenta\u00e7\u00e3o. N\u00c3O vem do legado \u2014 `VendaAmbiente` n\u00e3o tem coluna de ordem.",
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "QuoteItemDto": {
+        "description": "Proposto. Linha da grade do or\u00e7amento. Os campos de descri\u00e7\u00e3o, acabamento, tamanho e pre\u00e7o s\u00e3o SNAPSHOT da emiss\u00e3o, n\u00e3o leitura do cat\u00e1logo: documento comercial congela spec e pre\u00e7o, sen\u00e3o corrigir o cadastro reescreveria or\u00e7amento do ano passado.",
+        "required": [
+          "lineNumber",
+          "description",
+          "quantity",
+          "unitPriceCents",
+          "discountPercent",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "description": "Coluna `Item`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environmentCode": {
+            "description": "Ambiente a que o item pertence. `null` = item fora de ambiente, que o legado permite (`VendaProduto.CodAmbiente` \u00e9 nul\u00e1vel).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "variantId": {
+            "description": "Variante do cat\u00e1logo (produto \u00d7 acabamento \u00d7 tamanho). `null` quando a linha n\u00e3o veio do cat\u00e1logo.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "Descri\u00e7\u00e3o congelada na emiss\u00e3o.",
+            "type": "string"
+          },
+          "finish": {
+            "description": "Acabamento congelado.",
+            "type": ["string", "null"]
+          },
+          "size": {
+            "description": "Tamanho congelado.",
+            "type": ["string", "null"]
+          },
+          "quantity": {
+            "description": "At\u00e9 3 casas.",
+            "type": "number",
+            "format": "double"
+          },
+          "unit": {
+            "type": ["string", "null"]
+          },
+          "unitPriceCents": {
+            "description": "Valor unit\u00e1rio congelado, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountPercent": {
+            "description": "Desconto do item. Int com 4 casas impl\u00edcitas: `10000` = 1%.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "supplierId": {
+            "description": "Fornecedor da linha (`PartnerDto.id`).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "supplierName": {
+            "type": ["string", "null"]
+          },
+          "supplierCode": {
+            "description": "C\u00f3digo do produto NO fornecedor \u2014 a l\u00edngua em que o item \u00e9 pedido.",
+            "type": ["string", "null"]
+          },
+          "supplierDescription": {
+            "type": ["string", "null"]
+          },
+          "productGroup": {
+            "description": "Grupo de produto.",
+            "type": ["string", "null"]
+          },
+          "pieceType": {
+            "description": "Tipo da pe\u00e7a \u2014 kind `TIPO_PECA`.",
+            "type": ["string", "null"]
+          },
+          "totalCents": {
+            "description": "Valor do item. Calculado pelo servidor \u2014 a escrita n\u00e3o manda.",
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "QuoteItemWriteRequest": {
+        "description": "Proposto. Linha da grade na escrita. Sem `totalCents`: quem soma \u00e9 o servidor.",
+        "required": ["lineNumber", "description", "quantity", "unitPriceCents", "discountPercent"],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "description": "Coluna `Item`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environmentCode": {
+            "description": "Ambiente a que o item pertence. `null` = item fora de ambiente, que o legado permite (`VendaProduto.CodAmbiente` \u00e9 nul\u00e1vel).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "variantId": {
+            "description": "Variante do cat\u00e1logo (produto \u00d7 acabamento \u00d7 tamanho). `null` quando a linha n\u00e3o veio do cat\u00e1logo.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "Descri\u00e7\u00e3o congelada na emiss\u00e3o.",
+            "type": "string"
+          },
+          "finish": {
+            "description": "Acabamento congelado.",
+            "type": ["string", "null"]
+          },
+          "size": {
+            "description": "Tamanho congelado.",
+            "type": ["string", "null"]
+          },
+          "quantity": {
+            "description": "At\u00e9 3 casas.",
+            "type": "number",
+            "format": "double"
+          },
+          "unit": {
+            "type": ["string", "null"]
+          },
+          "unitPriceCents": {
+            "description": "Valor unit\u00e1rio congelado, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountPercent": {
+            "description": "Desconto do item. Int com 4 casas impl\u00edcitas: `10000` = 1%.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "supplierId": {
+            "description": "Fornecedor da linha (`PartnerDto.id`).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "supplierName": {
+            "type": ["string", "null"]
+          },
+          "supplierCode": {
+            "description": "C\u00f3digo do produto NO fornecedor \u2014 a l\u00edngua em que o item \u00e9 pedido.",
+            "type": ["string", "null"]
+          },
+          "supplierDescription": {
+            "type": ["string", "null"]
+          },
+          "productGroup": {
+            "description": "Grupo de produto.",
+            "type": ["string", "null"]
+          },
+          "pieceType": {
+            "description": "Tipo da pe\u00e7a \u2014 kind `TIPO_PECA`.",
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "QuoteDto": {
+        "description": "Proposto. Or\u00e7amento na listagem \u2014 s\u00f3 o que a grade mostra.",
+        "required": ["id", "number", "customerId", "customerName", "status", "totalCents"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "description": "N\u00famero do documento. Sequ\u00eancia GLOBAL do grupo, atribu\u00edda pelo servidor \u2014 por isso n\u00e3o existe na escrita. No legado `Ven_CodigoPre` j\u00e1 \u00e9 \u00fanica entre as empresas, e cliente que escolhe n\u00famero colide entre elas.",
+            "type": "string"
+          },
+          "series": {
+            "description": "S\u00e9rie do documento.",
+            "type": ["string", "null"]
+          },
+          "issuedAt": {
+            "description": "Data de emiss\u00e3o.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "expiresAt": {
+            "description": "Data de validade \u2014 curta, ~5 dias na opera\u00e7\u00e3o atual.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customerName": {
+            "description": "Nome do cliente na emiss\u00e3o.",
+            "type": "string"
+          },
+          "projectName": {
+            "description": "`Descri\u00e7\u00e3o da Obra` \u2014 como o operador chama a obra.",
+            "type": ["string", "null"]
+          },
+          "status": {
+            "description": "Documento CANCELA, n\u00e3o desativa: `active` de cadastro n\u00e3o serve aqui. Espelha `Ven_Situacao` (A/C) do legado.",
+            "type": "string",
+            "enum": ["active", "cancelled"]
+          },
+          "totalCents": {
+            "description": "Total do or\u00e7amento, em centavos. Calculado pelo servidor.",
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "QuoteDetailDto": {
+        "description": "Proposto. O or\u00e7amento inteiro: cabe\u00e7alho, ambientes e itens numa resposta s\u00f3. Itens e ambientes viajam embutidos porque n\u00e3o t\u00eam identidade fora do documento, e porque sub-recurso por linha faria um `Gravar` virar N requisi\u00e7\u00f5es sem transa\u00e7\u00e3o entre elas \u2014 falha no meio deixaria metade da grade gravada.",
+        "required": [
+          "id",
+          "number",
+          "customerId",
+          "customerName",
+          "status",
+          "totalCents",
+          "discountMode",
+          "discountPercent",
+          "environments",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "description": "N\u00famero do documento. Sequ\u00eancia GLOBAL do grupo, atribu\u00edda pelo servidor \u2014 por isso n\u00e3o existe na escrita. No legado `Ven_CodigoPre` j\u00e1 \u00e9 \u00fanica entre as empresas, e cliente que escolhe n\u00famero colide entre elas.",
+            "type": "string"
+          },
+          "series": {
+            "description": "S\u00e9rie do documento.",
+            "type": ["string", "null"]
+          },
+          "issuedAt": {
+            "description": "Data de emiss\u00e3o.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "expiresAt": {
+            "description": "Data de validade \u2014 curta, ~5 dias na opera\u00e7\u00e3o atual.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customerName": {
+            "description": "Nome do cliente na emiss\u00e3o.",
+            "type": "string"
+          },
+          "projectName": {
+            "description": "`Descri\u00e7\u00e3o da Obra` \u2014 como o operador chama a obra.",
+            "type": ["string", "null"]
+          },
+          "status": {
+            "description": "Documento CANCELA, n\u00e3o desativa: `active` de cadastro n\u00e3o serve aqui. Espelha `Ven_Situacao` (A/C) do legado.",
+            "type": "string",
+            "enum": ["active", "cancelled"]
+          },
+          "totalCents": {
+            "description": "Total do or\u00e7amento, em centavos. Calculado pelo servidor.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "folderNumber": {
+            "description": "`N\u00ba Pasta`.",
+            "type": ["string", "null"]
+          },
+          "closedAt": {
+            "description": "Data de fechamento.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "salespersonId": {
+            "description": "Consultor(a) que atende \u2014 `EmployeeDto.id`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "salespersonName": {
+            "type": ["string", "null"]
+          },
+          "professionalId": {
+            "description": "Profissional Externo (arquiteto/especificador) \u2014 \u00e9 `PartnerDto.id` com papel `professional`, n\u00e3o cadastro \u00e0 parte.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "professionalName": {
+            "type": ["string", "null"]
+          },
+          "discountMode": {
+            "description": "Desconto por produto ou geral \u2014 `Ven_TipoDesc` do legado (P/G).",
+            "type": "string",
+            "enum": ["product", "general"]
+          },
+          "discountPercent": {
+            "description": "Desconto geral. Int com 4 casas impl\u00edcitas: `10000` = 1%. Zero quando o modo \u00e9 `product`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environments": {
+            "description": "Ambientes do documento, na ordem de exibi\u00e7\u00e3o.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteEnvironmentDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteItemDto"
+            }
+          }
+        }
+      },
+      "QuoteWriteRequest": {
+        "description": "Proposto. Corpo de cria\u00e7\u00e3o e de altera\u00e7\u00e3o. **`PUT` substitui o documento INTEIRO**, itens e ambientes junto: corpo parcial apaga o que n\u00e3o veio. Sem `number` (o servidor atribui), sem `status` (muda por `/cancel`), sem `totalCents` nem `customerName` (o servidor calcula e resolve).",
+        "required": ["customerId", "discountMode", "discountPercent", "environments", "items"],
+        "type": "object",
+        "properties": {
+          "series": {
+            "description": "S\u00e9rie do documento.",
+            "type": ["string", "null"]
+          },
+          "issuedAt": {
+            "description": "Data de emiss\u00e3o.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "expiresAt": {
+            "description": "Data de validade \u2014 curta, ~5 dias na opera\u00e7\u00e3o atual.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectName": {
+            "description": "`Descri\u00e7\u00e3o da Obra` \u2014 como o operador chama a obra.",
+            "type": ["string", "null"]
+          },
+          "folderNumber": {
+            "description": "`N\u00ba Pasta`.",
+            "type": ["string", "null"]
+          },
+          "closedAt": {
+            "description": "Data de fechamento.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "salespersonId": {
+            "description": "Consultor(a) que atende \u2014 `EmployeeDto.id`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "professionalId": {
+            "description": "Profissional Externo (arquiteto/especificador) \u2014 \u00e9 `PartnerDto.id` com papel `professional`, n\u00e3o cadastro \u00e0 parte.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "discountMode": {
+            "description": "Desconto por produto ou geral \u2014 `Ven_TipoDesc` do legado (P/G).",
+            "type": "string",
+            "enum": ["product", "general"]
+          },
+          "discountPercent": {
+            "description": "Desconto geral. Int com 4 casas impl\u00edcitas: `10000` = 1%. Zero quando o modo \u00e9 `product`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environments": {
+            "description": "Ambientes do documento, na ordem de exibi\u00e7\u00e3o.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteEnvironmentDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteItemWriteRequest"
+            }
+          }
+        }
+      },
+      "PagedResultOfQuoteDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CrmPipelineDto": {
+        "description": "Proposto. Funil de venda. Vários por empresa — ver `crm_pipelines` no schema mergeado (#66).",
+        "required": ["id", "name", "sort", "isDefault", "active"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "description": "Nome do funil, como o operador o chama.",
+            "type": "string"
+          },
+          "sort": {
+            "description": "Ordem de exibição entre os funis.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "isDefault": {
+            "description": "Funil da oportunidade criada sem escolha explícita. Um só por empresa: marcar outro desmarca o anterior, e quem resolve isso é o servidor, na mesma transação.",
+            "type": "boolean"
+          },
+          "active": {
+            "description": "Desativação lógica (padrão 8 dos cadastros). Funil inativo some da escolha e não recebe oportunidade nova; as que já estão nele continuam abrindo — senão desativar viraria apagar, com outro nome.",
+            "type": "boolean"
+          }
+        }
+      },
+      "CrmPipelineWriteRequest": {
+        "description": "Proposto. Corpo de criação e de alteração do funil. `PUT` substitui o registro inteiro: omitir apaga.",
+        "required": ["name", "sort", "isDefault", "active"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Nome do funil, como o operador o chama.",
+            "type": "string"
+          },
+          "sort": {
+            "description": "Ordem de exibição entre os funis.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "isDefault": {
+            "description": "Funil da oportunidade criada sem escolha explícita. Um só por empresa: marcar outro desmarca o anterior, e quem resolve isso é o servidor, na mesma transação.",
+            "type": "boolean"
+          },
+          "active": {
+            "description": "Desativação lógica (padrão 8 dos cadastros). Funil inativo some da escolha e não recebe oportunidade nova; as que já estão nele continuam abrindo — senão desativar viraria apagar, com outro nome.",
+            "type": "boolean"
+          }
+        }
+      },
+      "PagedResultOfCrmPipelineDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrmPipelineDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CrmStageDto": {
+        "description": "Proposto. Estágio DE UM funil — a coluna do quadro. Não tem `active`: o schema mergeado (#66) não guarda desativação por estágio, e coluna que some com cartão dentro esconderia oportunidade sem apagá-la.",
+        "required": ["id", "pipelineId", "name", "sort", "probability", "isWon", "isLost"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pipelineId": {
+            "description": "Funil a que o estágio pertence.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "description": "Nome do estágio — o cabeçalho da coluna no quadro.",
+            "type": "string"
+          },
+          "sort": {
+            "description": "Ordem da coluna no quadro.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "probability": {
+            "description": "Probabilidade de fechamento. Int com 4 casas implícitas, a mesma convenção de `discountPercent`: `10000` = 1%, `1000000` = 100%. Só compara DENTRO do mesmo funil — dois funis com modelos de venda diferentes não têm escala comum.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "isWon": {
+            "description": "Estágio de GANHO. É propriedade do estágio e não do funil porque cada funil fecha no seu; e é dado, não rótulo, senão \"Fechado\" e \"Ganho\" viram a mesma coluna com dois nomes.",
+            "type": "boolean"
+          },
+          "isLost": {
+            "description": "Estágio de PERDA. Oportunidade que entra num estágio assim exige `lostReasonId` — sem motivo, a perda não vira análise nenhuma.",
+            "type": "boolean"
+          },
+          "rotDays": {
+            "description": "Apodrecimento: cartão parado mais dias que isto NO ESTÁGIO é sinalizado no quadro. `null` = o estágio não apodrece. Conta a partir de `stageChangedAt`, não da criação — apodrecer é \"parado desde\", não \"velho\".",
+            "type": ["integer", "null"],
+            "format": "int32"
+          }
+        }
+      },
+      "CrmStageWriteRequest": {
+        "description": "Proposto. Corpo de criação e de alteração do estágio. Sem `pipelineId`: ele vem do caminho, e dois lugares para o mesmo fato divergem.",
+        "required": ["name", "sort", "probability", "isWon", "isLost"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Nome do estágio — o cabeçalho da coluna no quadro.",
+            "type": "string"
+          },
+          "sort": {
+            "description": "Ordem da coluna no quadro.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "probability": {
+            "description": "Probabilidade de fechamento. Int com 4 casas implícitas, a mesma convenção de `discountPercent`: `10000` = 1%, `1000000` = 100%. Só compara DENTRO do mesmo funil — dois funis com modelos de venda diferentes não têm escala comum.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "isWon": {
+            "description": "Estágio de GANHO. É propriedade do estágio e não do funil porque cada funil fecha no seu; e é dado, não rótulo, senão \"Fechado\" e \"Ganho\" viram a mesma coluna com dois nomes.",
+            "type": "boolean"
+          },
+          "isLost": {
+            "description": "Estágio de PERDA. Oportunidade que entra num estágio assim exige `lostReasonId` — sem motivo, a perda não vira análise nenhuma.",
+            "type": "boolean"
+          },
+          "rotDays": {
+            "description": "Apodrecimento: cartão parado mais dias que isto NO ESTÁGIO é sinalizado no quadro. `null` = o estágio não apodrece. Conta a partir de `stageChangedAt`, não da criação — apodrecer é \"parado desde\", não \"velho\".",
+            "type": ["integer", "null"],
+            "format": "int32"
+          }
+        }
+      },
+      "CrmOpportunityDto": {
+        "description": "Proposto. Lead e negócio no MESMO registro — converter é mudar de estágio, não cadastrar de novo. Os campos `*Name` vêm resolvidos pelo servidor: o cartão do quadro mostra três palavras e não pode carregar lista de apoio para traduzir id.",
+        "required": [
+          "id",
+          "name",
+          "pipelineId",
+          "pipelineName",
+          "stageId",
+          "stageName",
+          "order",
+          "stageChangedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "description": "Título do negócio. Existe separado do parceiro porque o cartão precisa escrever algo quando `partnerId` é nulo — e porque a mesma empresa dá origem a vários negócios.",
+            "type": "string"
+          },
+          "pipelineId": {
+            "description": "Funil em que a oportunidade está.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "pipelineName": {
+            "description": "Nome do funil, resolvido pelo servidor.",
+            "type": "string"
+          },
+          "stageId": {
+            "description": "Estágio atual — sempre do MESMO funil (FK composta no banco).",
+            "type": "string",
+            "format": "uuid"
+          },
+          "stageName": {
+            "description": "Nome do estágio, resolvido pelo servidor.",
+            "type": "string"
+          },
+          "order": {
+            "description": "Posição DENTRO do estágio, crescente. Quem atribui é o servidor — ver `PATCH /api/crm/opportunities/{id}/stage`. O cliente nunca calcula posição: índice é posição numa lista que pode estar filtrada.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "partnerId": {
+            "description": "Cliente/prospect já cadastrado (`PartnerDto.id`). `null` = lead ainda sem cadastro, e aí o contato vive nos três campos `contact*`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "partnerName": {
+            "description": "Nome do parceiro, resolvido pelo servidor.",
+            "type": ["string", "null"]
+          },
+          "contactName": {
+            "description": "Nome do contato do lead sem cadastro.",
+            "type": ["string", "null"]
+          },
+          "contactEmail": {
+            "description": "E-mail do contato do lead sem cadastro.",
+            "type": ["string", "null"]
+          },
+          "contactPhone": {
+            "description": "Telefone do contato do lead sem cadastro.",
+            "type": ["string", "null"]
+          },
+          "ownerEmployeeId": {
+            "description": "Responsável pela oportunidade (`EmployeeDto.id`). `null` = lead que entrou por formulário e ainda não tem dono.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "ownerName": {
+            "description": "Nome do responsável, resolvido pelo servidor.",
+            "type": ["string", "null"]
+          },
+          "expectedValueCents": {
+            "description": "Valor previsto do negócio, em centavos. `null` = ainda não estimado, que é diferente de zero.",
+            "type": ["integer", "null"],
+            "format": "int64"
+          },
+          "expectedCloseDate": {
+            "description": "Data prevista de fechamento.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "source": {
+            "description": "Origem do lead (indicação, feira, site).",
+            "type": ["string", "null"]
+          },
+          "stageChangedAt": {
+            "description": "Instante da última mudança de estágio. É a base do `rotDays` do estágio: sem ele o apodrecimento não calcula nada.",
+            "type": "string",
+            "format": "date-time"
+          },
+          "lostReasonId": {
+            "description": "Motivo da perda (`CrmLostReasonDto.id`). Só faz sentido em estágio `isLost`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "lostReasonName": {
+            "description": "Nome do motivo de perda, resolvido pelo servidor.",
+            "type": ["string", "null"]
+          },
+          "quoteId": {
+            "description": "Orçamento gerado a partir da oportunidade (`QuoteDto.id`). A oportunidade NÃO congela preço: quem congela é o orçamento.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "closedAt": {
+            "description": "Instante do fechamento (ganho ou perda). Escrito pelo SERVIDOR quando a oportunidade entra num estágio `isWon`/`isLost`, e limpo quando ela volta a um estágio aberto.",
+            "type": ["string", "null"],
+            "format": "date-time"
+          }
+        }
+      },
+      "CrmOpportunityWriteRequest": {
+        "description": "Proposto. Corpo de criação e de alteração. `PUT` substitui o registro INTEIRO: campo ausente é campo apagado. Sem os `*Name` (o servidor resolve), sem `order`, sem `stageChangedAt` e sem `closedAt` — os três são consequência do movimento, e deixar o cliente escrevê-los permitiria um cartão dizer que está parado há um mês desde ontem.",
+        "required": ["name"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Título do negócio. Existe separado do parceiro porque o cartão precisa escrever algo quando `partnerId` é nulo — e porque a mesma empresa dá origem a vários negócios.",
+            "type": "string"
+          },
+          "pipelineId": {
+            "description": "Funil. Ausente ou `null` na criação = o funil `isDefault` da empresa.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "stageId": {
+            "description": "Estágio. Ausente ou `null` na criação = o primeiro estágio do funil. Trocar o estágio por aqui manda o cartão para o FIM da coluna nova e reinicia `stageChangedAt` — posicionar é o `PATCH .../stage`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "partnerId": {
+            "description": "Cliente/prospect já cadastrado (`PartnerDto.id`). `null` = lead ainda sem cadastro, e aí o contato vive nos três campos `contact*`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "contactName": {
+            "description": "Nome do contato do lead sem cadastro.",
+            "type": ["string", "null"]
+          },
+          "contactEmail": {
+            "description": "E-mail do contato do lead sem cadastro.",
+            "type": ["string", "null"]
+          },
+          "contactPhone": {
+            "description": "Telefone do contato do lead sem cadastro.",
+            "type": ["string", "null"]
+          },
+          "ownerEmployeeId": {
+            "description": "Responsável pela oportunidade (`EmployeeDto.id`). `null` = lead que entrou por formulário e ainda não tem dono.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "expectedValueCents": {
+            "description": "Valor previsto do negócio, em centavos. `null` = ainda não estimado, que é diferente de zero.",
+            "type": ["integer", "null"],
+            "format": "int64"
+          },
+          "expectedCloseDate": {
+            "description": "Data prevista de fechamento.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "source": {
+            "description": "Origem do lead (indicação, feira, site).",
+            "type": ["string", "null"]
+          },
+          "lostReasonId": {
+            "description": "Motivo da perda (`CrmLostReasonDto.id`). Só faz sentido em estágio `isLost`.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "quoteId": {
+            "description": "Orçamento gerado a partir da oportunidade (`QuoteDto.id`). A oportunidade NÃO congela preço: quem congela é o orçamento.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          }
+        }
+      },
+      "CrmOpportunityStagePatchRequest": {
+        "description": "Proposto. O destino de UM movimento do quadro. Só o que muda viaja — ausente NÃO é `null`: `precedeId` ausente é \"sem preferência de posição\" (fim da coluna), e é por isso que ele é nulável em vez de obrigatório.",
+        "required": ["stageId"],
+        "type": "object",
+        "properties": {
+          "stageId": {
+            "description": "Estágio de destino. De outro funil é 400 — mover de FUNIL é `PUT`, e reseta a posição.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "precedeId": {
+            "description": "Id do cartão na frente do qual a oportunidade fica; `null` = fim da coluna. É referência a VIZINHO, não índice: índice é posição numa lista que pode estar filtrada, vizinho é um fato sobre dois registros que o servidor confere. Cartão que não está no estágio de destino é 400.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "lostReasonId": {
+            "description": "Motivo da perda. **Obrigatório quando o estágio de destino tem `isLost`** — sem ele a resposta é 400, porque perda sem motivo não vira análise. Ignorado nos demais estágios.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          }
+        }
+      },
+      "PagedResultOfCrmOpportunityDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrmOpportunityDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CrmLostReasonCountDto": {
+        "description": "Proposto. Uma linha do relatório de perdas: o motivo e quantas vezes ele apareceu no período.",
+        "required": ["lostReasonId", "lostReasonName", "count"],
+        "type": "object",
+        "properties": {
+          "lostReasonId": {
+            "description": "`null` só em registro MIGRADO: o `PATCH …/stage` exige o motivo, então perda sem motivo não nasce aqui. O legado tem, e omitir a linha faria a soma do relatório não bater com o total — erro que ninguém consegue explicar olhando a tela.",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "lostReasonName": {
+            "description": "Nome resolvido pelo servidor. Na linha sem motivo, o texto que o servidor escolheu para ela.",
+            "type": "string"
+          },
+          "count": {
+            "description": "Oportunidades perdidas por este motivo no período.",
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CrmLostReasonsReportDto": {
+        "description": "Proposto. O relatório inteiro. `total` vem do servidor e NÃO é a soma das linhas feita pelo cliente: as duas têm de bater, e é justamente a divergência entre elas que denuncia perda sem motivo escapando do agrupamento.",
+        "required": ["from", "to", "total", "rows"],
+        "type": "object",
+        "properties": {
+          "from": {
+            "description": "O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.",
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "description": "Oportunidades perdidas no período, com motivo ou sem.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrmLostReasonCountDto"
+            }
+          }
+        }
+      },
+      "CrmLostReasonDto": {
+        "description": "Proposto. Motivo de perda catalogado — vira análise, não texto livre.",
+        "required": ["id", "name", "active"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "description": "Motivo da perda, como entra no relatório.",
+            "type": "string"
+          },
+          "active": {
+            "description": "Desativação lógica: motivo aposentado some da escolha, mas continua legível nas oportunidades antigas.",
+            "type": "boolean"
+          }
+        }
+      },
+      "CrmLostReasonWriteRequest": {
+        "description": "Proposto. Corpo de criação e de alteração do motivo de perda.",
+        "required": ["name", "active"],
+        "type": "object",
+        "properties": {
+          "name": {
+            "description": "Motivo da perda, como entra no relatório.",
+            "type": "string"
+          },
+          "active": {
+            "description": "Desativação lógica: motivo aposentado some da escolha, mas continua legível nas oportunidades antigas.",
+            "type": "boolean"
+          }
+        }
+      },
+      "PagedResultOfCrmLostReasonDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CrmLostReasonDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ActivityDto": {
+        "description": "Proposto. Uma atividade agendada sobre qualquer registro — a linha do painel Atividades.",
+        "required": ["id", "entityType", "entityId", "kind", "title"],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityType": {
+            "description": "Tabela do registro dono. Conjunto fechado — é o CHECK de `entity_type` no banco, e a razão de a tabela não ter FK para o alvo.",
+            "type": "string",
+            "enum": ["opportunity", "partner", "quote", "purchaseOrder"]
+          },
+          "entityId": {
+            "description": "Id do registro dono, dentro de `entityType`.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "O que a atividade É — e o que dá o ícone e o rótulo no painel. Conjunto fechado. A lista é PROPOSTA do front: a transcrição do SoftLux não cobre atividade e o schema (#66) guarda `kind varchar` sem fixar valores — cresce por PR aqui, junto com o CHECK do banco.",
+            "type": "string",
+            "enum": ["call", "meeting", "email", "task"]
+          },
+          "title": {
+            "description": "O que precisa ser feito, em uma linha — é o que a linha do painel mostra.",
+            "type": "string"
+          },
+          "dueDate": {
+            "description": "Prazo (data, sem hora). Nulo = sem prazo: a atividade existe e não cobra dia.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "assigneeEmployeeId": {
+            "description": "Colaborador responsável (`GET /api/employees`). Nulo = ninguém assumiu ainda.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "assigneeName": {
+            "description": "Nome do responsável, resolvido pelo servidor — o painel mostra gente, não uuid, e uma consulta a mais por linha para traduzir id seria a listagem inteira de colaboradores por painel aberto.",
+            "type": ["string", "null"]
+          },
+          "doneAt": {
+            "description": "Quando foi concluída; nulo = ainda pendente. Escrito pelo SERVIDOR em `POST /api/activities/{id}/done` — o relógio do cliente não carimba histórico.",
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "notes": {
+            "description": "Observação livre. NÃO é histórico do registro — histórico é Auditoria e Notificações.",
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "ActivityWriteRequest": {
+        "description": "Proposto. Corpo de criação e de alteração da atividade. `doneAt` não entra: quem conclui é `POST /api/activities/{id}/done`, e aceitar a data aqui deixaria o cliente carimbar histórico.",
+        "required": ["entityType", "entityId", "kind", "title"],
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "description": "Tabela do registro dono. Conjunto fechado — é o CHECK de `entity_type` no banco, e a razão de a tabela não ter FK para o alvo.",
+            "type": "string",
+            "enum": ["opportunity", "partner", "quote", "purchaseOrder"]
+          },
+          "entityId": {
+            "description": "Id do registro dono. Na alteração precisa ser o MESMO do registro — mudar de alvo é 400.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "description": "O que a atividade É — e o que dá o ícone e o rótulo no painel. Conjunto fechado. A lista é PROPOSTA do front: a transcrição do SoftLux não cobre atividade e o schema (#66) guarda `kind varchar` sem fixar valores — cresce por PR aqui, junto com o CHECK do banco.",
+            "type": "string",
+            "enum": ["call", "meeting", "email", "task"]
+          },
+          "title": {
+            "description": "O que precisa ser feito, em uma linha — é o que a linha do painel mostra.",
+            "type": "string"
+          },
+          "dueDate": {
+            "description": "Prazo (data, sem hora). Nulo = sem prazo: a atividade existe e não cobra dia.",
+            "type": ["string", "null"],
+            "format": "date"
+          },
+          "assigneeEmployeeId": {
+            "description": "Colaborador responsável (`GET /api/employees`). Nulo = ninguém assumiu ainda.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "notes": {
+            "description": "Observação livre. NÃO é histórico do registro — histórico é Auditoria e Notificações.",
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "PagedResultOfActivityDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "health"
+    },
+    {
+      "name": "catalogo"
+    },
+    {
+      "name": "parceiros"
+    },
+    {
+      "name": "estoque"
+    },
+    {
+      "name": "auth"
+    },
+    {
+      "name": "dashboard"
+    },
+    {
+      "name": "planner"
+    },
+    {
+      "name": "vendas"
+    },
+    {
+      "name": "cadastros"
+    },
+    {
+      "name": "crm"
+    },
+    {
+      "name": "tarefas"
+    }
+  ]
+}
