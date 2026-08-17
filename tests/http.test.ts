@@ -338,10 +338,14 @@ describe('6. o contrato é a fronteira', () => {
     // 404 diria "esse caminho não existe". Existe — o backend é que ainda não
     // chegou nele, e o front precisa distinguir as duas coisas.
     const cookie = await entrar(pessoas.operador.email)
-    const r = await app.inject({ method: 'GET', url: '/api/partners', headers: { cookie } })
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/catalog-lookups',
+      headers: { cookie },
+    })
     expect(r.statusCode).toBe(501)
     expect(r.json()).toMatchObject({ status: 501, type: 'urn:cabinet:erro:nao-implementado' })
-    expect(r.json().detail).toContain('ListPartners')
+    expect(r.json().detail).toContain('ListCatalogLookups')
   })
 
   it('validação do schema do contrato responde 400 sem handler escrever nada', async () => {

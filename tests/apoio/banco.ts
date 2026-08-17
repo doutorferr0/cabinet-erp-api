@@ -65,6 +65,10 @@ export type Cenario = {
   produtoUva: string
   varianteAbacaxi: string
   varianteUva: string
+  /** Cadastro de parceiro vinculado SÓ à abacaxi. */
+  parceiroAbacaxi: string
+  /** Cadastro de parceiro vinculado SÓ à uva. */
+  parceiroUva: string
 }
 
 export type Banco = {
@@ -187,7 +191,15 @@ async function semear(dono: Pool): Promise<Cenario> {
   )
   const [produtoUva, varianteUva] = await semearEmpresa(dono, uva, funcionario, codigoUva)
 
+  // Parceiro tem DOIS níveis: o cadastro é do grupo (sem RLS) e o vínculo é da
+  // empresa (com RLS). Semear um de cada lado é o que permite provar as duas
+  // metades: o cadastro é compartilhado de propósito, o vínculo não atravessa.
+  const parceiroAbacaxi = await semearParceiro(dono, abacaxi, `Parceiro ABA ${sufixo}`)
+  const parceiroUva = await semearParceiro(dono, uva, `Parceiro UVA ${sufixo}`)
+
   return {
+    parceiroAbacaxi,
+    parceiroUva,
     abacaxi,
     uva,
     funcionario,
@@ -198,6 +210,21 @@ async function semear(dono: Pool): Promise<Cenario> {
     varianteAbacaxi,
     varianteUva,
   }
+}
+
+async function semearParceiro(dono: Pool, empresa: string, nome: string): Promise<string> {
+  const { rows } = await dono.query<{ id: string }>(
+    `INSERT INTO partners (legal_name, is_supplier) VALUES ($1, true) RETURNING id`,
+    [nome],
+  )
+  const id = obrigatorio(rows[0]?.id, 'partner')
+  await comEmpresa(dono, empresa, async (cliente) => {
+    await cliente.query(
+      'INSERT INTO partner_tenant (tenant_id, partner_id, code) VALUES ($1, $2, $3)',
+      [empresa, id, nome.slice(0, 20)],
+    )
+  })
+  return id
 }
 
 async function semearEmpresa(

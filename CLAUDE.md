@@ -57,15 +57,18 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
 4. **Declarar não é autorizar.** O RLS confia no GUC; o GUC não pode confiar no cliente. A
    borda (`src/core/http/borda.ts`) confere, nesta ordem, antes de qualquer query de negócio:
    sem sessão → **401** (no `onRequest`, antes da validação de schema) · `mustChangePassword`
-   em rota de domínio → **403** · sem empresa ativa → **lista vazia** na LEITURA e **400** na
-   ESCRITA · empresa sem vínculo → **403**.
-   **Leitura sem empresa é `{rows:[],total:0}`, não erro** — semântica do contrato, e a única
-   parte desta ordem que diverge do escopo original (que previa 400 sempre). Motivo: aqui a
-   empresa vem da SESSÃO, não de um cabeçalho, então "sem empresa" não é erro do cliente —
-   é o operador recém-criado, ainda sem vínculo.
-   **O discriminador de erro viaja em `type` (URN), nunca num campo extra.** `ProblemDetails`
-   do contrato tem shape fechado e o serializador do Fastify apaga o resto **em silêncio** —
-   um `code` sairia do handler e não chegaria ao cliente. Ver `src/core/http/problema.ts`.
+   em rota de domínio → **403** · sem empresa ativa → **lista vazia** na LEITURA DE LISTA e
+   **409** na escrita e no detalhe por id · empresa sem vínculo → **403**.
+   **Leitura de LISTA sem empresa é `{rows:[],total:0}`, não erro** — semântica do contrato, e
+   a única parte desta ordem que diverge do escopo original (que previa 400 sempre). Motivo:
+   aqui a empresa vem da SESSÃO, não de um cabeçalho, então "sem empresa" não é erro do
+   cliente — é o operador recém-criado, ainda sem vínculo. Detalhe por id e escrita são
+   **409**, o código que o contrato reserva para "este recurso exige empresa".
+   **O discriminador de erro viaja em `type` (URN), nunca num campo extra.** O serializador do
+   Fastify apaga **em silêncio** o que não está no `ProblemDetails` — um `code` sairia do
+   handler e não chegaria ao cliente. As duas extensões que PASSAM são as declaradas no
+   contrato: `fields[]` (400 de validação) e `existingPartnerId` (409 de documento repetido).
+   Ver `src/core/http/problema.ts`.
 5. **A bateria tem de saber ficar VERMELHA.** `pnpm test:prova-negativa` desliga o RLS em
    dois modos (`rls-off`, `sem-force`) e exige reprovação nos dois. É job próprio no CI.
    Teste de isolamento que passa contra banco sabotado não mede nada.
@@ -110,6 +113,21 @@ migração cria `cabinet_app`, que é NOLOGIN). O servidor sobe, responde `/heal
 **Rota nova = handler novo no mapa de `src/core/http/servidor.ts`.** O glue registra TODA
 operação do contrato; a que não tem handler responde **501**. Não existe passo de "declarar a
 rota" — existe passo de implementá-la.
+
+**Listagem nova COMPÕE `src/core/listagem/`, não reimplementa.** Página, teto, `sortBy`, `q` e
+`filters` são regra de FRONTEIRA, e fronteira em duas cópias vira duas fronteiras: o dia em que
+`filters` recusar num recurso e for ignorado no outro, o defeito aparece como lista larga demais
+numa tela só. O recurso declara a whitelist COM O TIPO de cada campo (`MapaDeCampos`) — o
+contrato não carrega tipo, e sem ele `eq` num booleano viraria comparação de texto.
+
+**Três coisas são 400 na listagem, e nenhuma pode virar silêncio:** campo fora da whitelist ·
+operador fora do vocabulário · `pageSize` acima de 100. Aparar em silêncio faz quem pediu 500 e
+recebeu 100 concluir que só existem 100 registros.
+
+**`unaccent` é criada no passo de superusuário** (`scripts/preparar-banco.sql`), não em
+migração: extensão é objeto do BANCO e o papel de migração é dono do SCHEMA. Função usada em
+índice leva `SET search_path` e nome qualificado — índice cujo significado dependa do caminho de
+busca de quem consulta responde diferente por sessão.
 
 ## FECHAMENTO — obrigatório antes de encerrar QUALQUER sessão
 1. `pnpm check` → zero erros. 2. `pnpm check-types` → zero erros. 3. `pnpm test` → verde.

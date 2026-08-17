@@ -193,6 +193,35 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.message.toLowerCase()).toContain('row-level security')
   })
 
+  it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
+    // Parceiro é a primeira tabela de DOIS níveis, e os dois têm de valer ao
+    // mesmo tempo: `partner_tenant` recorta (tem `tenant_id`), `partners` não
+    // (é da organização). Se alguém "consertar" o cadastro pondo `tenant_id`
+    // nele, `POST /api/partners/{id}/link` perde o sentido — a segunda empresa
+    // passaria a precisar de um segundo cadastro com o mesmo CNPJ.
+    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
+
+    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ partner_id: string }>(
+        'SELECT partner_id FROM partner_tenant',
+      )
+      return rows.map((r) => r.partner_id)
+    })
+
+    expect(vistosPelaAbacaxi).toContain(parceiroAbacaxi)
+    expect(vistosPelaAbacaxi).not.toContain(parceiroUva)
+
+    // O cadastro do grupo, por outro lado, é visível dos dois lados de propósito.
+    const cadastros = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        'SELECT id FROM partners WHERE id = ANY($1)',
+        [[parceiroAbacaxi, parceiroUva]],
+      )
+      return rows.map((r) => r.id)
+    })
+    expect(cadastros.sort()).toEqual([parceiroAbacaxi, parceiroUva].sort())
+  })
+
   it('FK composta recusa ligar dado de uma empresa a dado de outra', async () => {
     // Esta metade não depende de RLS nenhum: é a chave estrangeira
     // `(tenant_id, variant_id)` não encontrando linha. Garantia estrutural, sem
