@@ -44,3 +44,19 @@ export async function garantirUsuarioRuntime(
 function literal(valor: string): string {
   return `'${valor.replaceAll("'", "''")}'`
 }
+
+// CLI: `pnpm db:runtime`. Usuário e senha saem da PRÓPRIA URL de runtime, e não
+// de mais duas variáveis — assim é impossível criar o papel com senha diferente
+// da que a aplicação usa, que é o modo silencioso de errar isto.
+//
+// Este passo existe porque `pnpm migrate` sozinho deixa o banco de dev sem o
+// papel de LOGIN: a migração cria `cabinet_app`, que é NOLOGIN. Sem ele o
+// servidor sobe e responde `/health`, mas devolve 500 na primeira consulta e
+// `down` em `/health/db`. Medido, não previsto.
+if (process.argv[1] === import.meta.filename) {
+  const { urlDoBanco } = await import('./ambiente.ts')
+  const alvo = new URL(urlDoBanco('runtime'))
+  const usuario = decodeURIComponent(alvo.username)
+  await garantirUsuarioRuntime(urlDoBanco('migracao'), usuario, decodeURIComponent(alvo.password))
+  console.log(`✓ papel de runtime \`${usuario}\` pronto`)
+}

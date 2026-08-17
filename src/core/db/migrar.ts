@@ -81,18 +81,35 @@ export async function migrar(url: string): Promise<MigracaoAplicada[]> {
   }
 }
 
+/**
+ * Qualquer coisa que saiba consultar — `Pool`, `Client` ou o cliente da
+ * transação. Existe para que `/health/db` conte pendências pelo pool de RUNTIME,
+ * sem abrir conexão de dono dentro do processo que serve request.
+ */
+export type Consultavel = {
+  query: <L extends Record<string, unknown>>(
+    sql: string,
+    valores?: unknown[],
+  ) => Promise<{ rows: L[] }>
+}
+
 /** Quantas migrações do diretório ainda não estão no banco. Alimenta `/health/db`. */
+export async function contarPendentes(banco: Consultavel): Promise<number> {
+  const existe = await banco.query<{ existe: boolean }>(
+    "SELECT to_regclass('public.schema_migrations') IS NOT NULL AS existe",
+  )
+  const todas = await lerMigracoes()
+  if (!existe.rows[0]?.existe) return todas.length
+  const { rows } = await banco.query<{ versao: string }>('SELECT versao FROM schema_migrations')
+  const aplicadas = new Set(rows.map((r) => r.versao))
+  return todas.filter((m) => !aplicadas.has(m.versao)).length
+}
+
 export async function migracoesPendentes(url: string): Promise<number> {
   const cliente = new Client({ connectionString: url })
   await cliente.connect()
   try {
-    const existe = await cliente.query<{ existe: boolean }>(
-      "SELECT to_regclass('public.schema_migrations') IS NOT NULL AS existe",
-    )
-    if (!existe.rows[0]?.existe) return (await lerMigracoes()).length
-    const { rows } = await cliente.query<{ versao: string }>('SELECT versao FROM schema_migrations')
-    const aplicadas = new Set(rows.map((r) => r.versao))
-    return (await lerMigracoes()).filter((m) => !aplicadas.has(m.versao)).length
+    return await contarPendentes(cliente as unknown as Consultavel)
   } finally {
     await cliente.end()
   }

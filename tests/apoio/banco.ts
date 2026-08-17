@@ -18,6 +18,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { Client, Pool } from 'pg'
+import { protegerSenha } from '../../src/core/auth/senha.ts'
 import { migrar } from '../../src/core/db/migrar.ts'
 import { garantirUsuarioRuntime } from '../../src/core/db/runtime.ts'
 import { comEmpresa } from '../../src/core/tenancy/contexto.ts'
@@ -153,12 +154,18 @@ async function aplicarSabotagem(dono: Pool, sabotagem: Sabotagem): Promise<void>
  */
 async function semear(dono: Pool): Promise<Cenario> {
   const sufixo = randomUUID().slice(0, 8)
+  const { rows: orgs } = await dono.query<{ id: string }>('SELECT id FROM organizations')
+  const organizacao = obrigatorio(orgs[0]?.id, 'organization')
+
+  // `features` são os recursos CONTRATADOS pela empresa (não permissão de
+  // usuário). Diferentes de propósito nas duas: é o que prova que o vínculo
+  // devolve o conjunto da empresa certa, e que empresa sem nada devolve `[]`.
   const empresas = await dono.query<{ id: string }>(
-    `INSERT INTO tenants (code, name, cnpj) VALUES
-       ($1, 'Abacaxi Iluminação', '11111111000191'),
-       ($2, 'Uva Iluminação',     '22222222000191')
+    `INSERT INTO tenants (organization_id, code, name, cnpj, features) VALUES
+       ($1, $2, 'Abacaxi Iluminação', '11111111000191', ARRAY['suppliers','professionals']),
+       ($1, $3, 'Uva Iluminação',     '22222222000191', ARRAY[]::text[])
      RETURNING id`,
-    [`ABA-${sufixo}`, `UVA-${sufixo}`],
+    [organizacao, `ABA-${sufixo}`, `UVA-${sufixo}`],
   )
   const abacaxi = obrigatorio(empresas.rows[0]?.id, 'tenant abacaxi')
   const uva = obrigatorio(empresas.rows[1]?.id, 'tenant uva')
@@ -227,4 +234,57 @@ async function semearEmpresa(
 function obrigatorio<T>(valor: T | undefined, nome: string): T {
   if (valor === undefined) throw new Error(`seed não devolveu ${nome}`)
   return valor
+}
+
+// --- pessoas com senha de verdade, só para os testes de HTTP ------------------
+
+export type Pessoas = {
+  senha: string
+  /** Vinculada às DUAS empresas. É o operador do caminho feliz. */
+  operador: { id: string; email: string }
+  /** Cadastrada e sem vínculo nenhum — estado legítimo, não erro. */
+  semVinculo: { id: string; email: string }
+  /** `must_change_password`, para provar o 403 que não pode ser 401. */
+  trocaSenha: { id: string; email: string }
+}
+
+/**
+ * Hash argon2 custa ~50ms por senha, de propósito. Por isso isto não vive no
+ * `semear` geral: a bateria de isolamento não precisa de senha nenhuma e não tem
+ * por que pagar por ela.
+ */
+export async function semearPessoas(banco: Banco): Promise<Pessoas> {
+  const senha = 'senha-de-teste-123'
+  const hash = await protegerSenha(senha)
+  const sufixo = randomUUID().slice(0, 8)
+
+  const criar = async (rotulo: string, trocaSenha: boolean) => {
+    const { rows } = await banco.dono.query<{ id: string; email: string }>(
+      `INSERT INTO employees (email, name, password_hash, must_change_password)
+       VALUES ($1, $2, $3, $4) RETURNING id, email`,
+      [`${rotulo}-${sufixo}@cabinet.test`, `Pessoa ${rotulo}`, hash, trocaSenha],
+    )
+    return obrigatorio(rows[0], `employee ${rotulo}`)
+  }
+
+  const operador = await criar('operador', false)
+  const semVinculo = await criar('sem-vinculo', false)
+  const trocaSenha = await criar('troca-senha', true)
+
+  for (const empresa of [banco.cenario.abacaxi, banco.cenario.uva]) {
+    await comEmpresa(banco.dono, empresa, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'operator-full')`,
+        [empresa, operador.id],
+      )
+    })
+  }
+  await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
+    await cliente.query(
+      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
+      [banco.cenario.abacaxi, trocaSenha.id],
+    )
+  })
+
+  return { senha, operador, semVinculo, trocaSenha }
 }

@@ -65,3 +65,46 @@ export async function comEmpresa<T>(
     cliente.release()
   }
 }
+
+/**
+ * Leitura que atravessa as empresas do grupo, uma de cada vez.
+ *
+ * É o `groupScoped` do desenho: read-only, e nunca uma consulta "sem empresa".
+ * Existe por um caso concreto — `/auth/tenants` precisa dizer em quais empresas
+ * a pessoa trabalha, e `employee_company` é tabela POR EMPRESA. Consultá-la sem
+ * declarar empresa devolveria zero linhas, que é o comportamento correto do RLS
+ * e a resposta errada para essa pergunta.
+ *
+ * Redeclarar o GUC dentro da mesma transação é permitido e imediato: `is_local`
+ * vale até o COMMIT, não até o próximo comando. Uma transação só, N declarações,
+ * e em nenhum instante uma consulta roda com a empresa indefinida.
+ *
+ * A alternativa seria uma política mais frouxa em `employee_company` — e essa
+ * seria a decisão errada: o predicado deixaria de ser um só, e a exceção viraria
+ * a porta pela qual a próxima consulta passa.
+ */
+export async function emCadaEmpresa<T>(
+  pool: Pool,
+  empresas: readonly string[],
+  trabalho: (cliente: PoolClient, empresaId: string) => Promise<T>,
+): Promise<Array<{ empresaId: string; resultado: T }>> {
+  if (empresas.length === 0) return []
+  const cliente = await pool.connect()
+  try {
+    await cliente.query('BEGIN READ ONLY')
+    try {
+      const saida: Array<{ empresaId: string; resultado: T }> = []
+      for (const empresaId of empresas) {
+        await declararEmpresa(cliente, empresaId)
+        saida.push({ empresaId, resultado: await trabalho(cliente, empresaId) })
+      }
+      await cliente.query('COMMIT')
+      return saida
+    } catch (erro) {
+      await cliente.query('ROLLBACK')
+      throw erro
+    }
+  } finally {
+    cliente.release()
+  }
+}
