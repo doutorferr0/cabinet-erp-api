@@ -31,6 +31,8 @@ export const TABELAS_POR_EMPRESA = [
   'quote_items',
   'tasks',
   'todos',
+  'crm_pipelines',
+  'crm_stages',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
