@@ -146,6 +146,43 @@ describe('1. recorte entre empresas', () => {
     })
     expect(cadastros.sort()).toEqual([parceiroAbacaxi, parceiroUva].sort())
   })
+
+  it('o DOCUMENTO não atravessa — cabeçalho, ambiente e item, os três', async () => {
+    // Orçamento é o primeiro agregado do schema, e por isso o caso confere as
+    // TRÊS tabelas. Recortar só o cabeçalho deixaria a grade de itens de uma
+    // empresa legível pela outra por uma consulta que nem cita `quotes`.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await orcamentoDeTeste(abacaxi, 'Obra da Abacaxi')
+    const daUva = await orcamentoDeTeste(uva, 'Obra da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const documentos = await cliente.query<{ id: string }>('SELECT id FROM quotes')
+        const ambientes = await cliente.query<{ quote_id: string }>(
+          'SELECT quote_id FROM quote_environments',
+        )
+        const itens = await cliente.query<{ quote_id: string }>('SELECT quote_id FROM quote_items')
+        return {
+          documentos: documentos.rows.map((r) => r.id),
+          ambientes: ambientes.rows.map((r) => r.quote_id),
+          itens: itens.rows.map((r) => r.quote_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê o seu, nas três tabelas.
+    expect(naAbacaxi.documentos).toContain(daAbacaxi)
+    expect(naAbacaxi.ambientes).toContain(daAbacaxi)
+    expect(naAbacaxi.itens).toContain(daAbacaxi)
+    // Negativo: e nada da outra.
+    expect(naAbacaxi.documentos).not.toContain(daUva)
+    expect(naAbacaxi.ambientes).not.toContain(daUva)
+    expect(naAbacaxi.itens).not.toContain(daUva)
+    expect(naUva.documentos).not.toContain(daAbacaxi)
+    expect(naUva.itens).not.toContain(daAbacaxi)
+  })
 })
 
 // --- 2. sem empresa declarada: zero linhas, sem erro --------------------------
@@ -269,6 +306,32 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_product_tenant_variant')
+  })
+
+  it('item NÃO pende do orçamento de outra empresa — a FK composta voltou', async () => {
+    // A `0005` deixou o schema sem nenhuma FK composta e avisou que a primeira
+    // tabela por empresa apontando para outra teria de trazê-la de volta. É esta.
+    //
+    // O ataque que ela barra: a empresa uva grava um item apontando para o
+    // orçamento da abacaxi. O `tenant_id` da linha é o dela — então o `WITH
+    // CHECK` da política APROVA, porque a linha é legitimamente sua. Quem recusa
+    // é a chave composta, que não encontra `(uva, orçamento-da-abacaxi)` em
+    // `quotes`. Sem ela, a grade de um documento teria linhas de duas empresas.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await orcamentoDeTeste(abacaxi, 'Alvo do vizinho')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO quote_items (tenant_id, quote_id, line_number, description,
+                                    quantity, unit_price_cents)
+           VALUES ($1, $2, 1, 'Item intruso', 1, 100)`,
+          [uva, daAbacaxi],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_quote_items_quote')
   })
 })
 
@@ -432,6 +495,39 @@ async function varianteNova(produto: string): Promise<string> {
     [produto, Math.random().toString(36).slice(2, 8)],
   )
   return rows[0]?.id as string
+}
+
+/**
+ * Um orçamento completo — cabeçalho, um ambiente e um item — semeado pelo DONO e
+ * ainda assim dentro de `comEmpresa`: com `FORCE` valendo, nem o dono escapa da
+ * política, e o próprio seed é a primeira prova de que o `WITH CHECK` está no
+ * lugar. Devolve o id do documento.
+ *
+ * O cliente sai de `partners`, que é cadastro do GRUPO — a FK aponta para lá e
+ * não para nada recortado, então serve às duas empresas.
+ */
+async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO quotes (tenant_id, customer_id, customer_name, project_name, total_cents)
+       VALUES ($1, $2, 'Cliente de Teste', $3, 10000) RETURNING id`,
+      [empresa, banco.cenario.parceiroAbacaxi, obra],
+    )
+    const id = rows[0]?.id as string
+    const ambiente = '11111111-1111-4111-8111-111111111111'
+    await cliente.query(
+      `INSERT INTO quote_environments (tenant_id, quote_id, code, name, sort_order)
+       VALUES ($1, $2, $3, 'Sala', 1)`,
+      [empresa, id, ambiente],
+    )
+    await cliente.query(
+      `INSERT INTO quote_items (tenant_id, quote_id, line_number, environment_code,
+                                description, quantity, unit_price_cents, total_cents)
+       VALUES ($1, $2, 1, $3, 'Pendente de teste', 2, 5000, 10000)`,
+      [empresa, id, ambiente],
+    )
+    return id
+  })
 }
 
 async function capturar(fn: () => Promise<unknown>): Promise<Error & { code?: string }> {
