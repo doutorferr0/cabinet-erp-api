@@ -12,17 +12,23 @@
  * forma de `partners`. Por empresa ficou só o que de fato varia entre elas:
  * preço, estoque e mínimo, em `product_tenant`.
  *
- * **Nenhuma destas quatro referencia outra:** todas apontam para cadastro global
- * (`employees`, `product_variants`, `partners`, `tenants`). Por isso o schema não
- * tem mais chave estrangeira composta, e a garantia que resta é o RLS. Tabela
- * nova por empresa que referencie OUTRA tabela por empresa traz a chave composta
- * de volta — é o que impede ligar dado de uma empresa a dado de outra.
+ * **O orçamento trouxe a chave composta de volta.** Até a `0005` nenhuma tabela
+ * por empresa referenciava outra — todas apontavam para cadastro global
+ * (`employees`, `product_variants`, `partners`, `tenants`) — e a regra da FK
+ * composta valia por vacuidade. A `0007` acabou com isso: `quote_environments` e
+ * `quote_items` apontam para `quotes`, e o item aponta para o ambiente do mesmo
+ * documento, os três levando `tenant_id` na FK. É o que impede o item da empresa
+ * A pender do orçamento da empresa B — o RLS não pega isso, porque ele filtra
+ * linha e não valida referência.
  */
 export const TABELAS_POR_EMPRESA = [
   'employee_company',
   'product_tenant',
   'partner_tenant',
   'audit_log',
+  'quotes',
+  'quote_environments',
+  'quote_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
