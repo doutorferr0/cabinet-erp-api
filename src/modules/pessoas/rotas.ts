@@ -1,37 +1,79 @@
 /**
- * `GET /api/employees` — os colaboradores da EMPRESA ATIVA.
+ * `/api/employees` — a ficha do colaborador, e os DOIS níveis que ela junta.
  *
  * Pessoa é cadastro da ORGANIZAÇÃO (`employees`, sem RLS): a mesma pessoa entra
  * uma vez e trabalha em quantas empresas do grupo precisar. O que é por empresa é
- * o VÍNCULO (`employee_company`, com RLS + FORCE), e é dele que esta listagem
- * parte — a mesma forma de parceiro, e o oposto do catálogo, que é compartilhado.
+ * o VÍNCULO (`employee_company`, com RLS + FORCE) — papel, cargo, setor, admissão
+ * e demissão. A mesma forma de parceiro, e o oposto do catálogo, que é
+ * compartilhado.
  *
- * A consequência é o que se quer: trocar a empresa ativa MUDA esta lista, sem que
- * nenhuma consulta daqui escreva `WHERE tenant_id`. Quem recorta é a política do
- * Postgres, sobre a empresa que a borda declarou na transação deste request.
+ * **É por isso que as escritas são TRÊS e não uma.** `PUT /api/employees/{id}`
+ * grava só o nível organização; cargo, setor e papel mudam por `/link`. Juntar as
+ * duas coisas num corpo só faria gravar a ficha numa empresa reescrever em
+ * silêncio o cargo que a pessoa tem na outra — decisão do user (2026-08-18), e o
+ * `EmployeeWriteRequest` a documenta campo a campo.
  *
- * Somente leitura neste corte, como o contrato descreve: é daqui que sai o combo
- * de Consultor(a) do orçamento. O formulário de RH (≈30 campos) tem corte próprio.
+ * ## A tabela de recusas, e o que cada código significa
+ *
+ * | pedido | resposta | por quê |
+ * |---|---|---|
+ * | listagem sem empresa ativa | `{rows:[],total:0}` | estado legítimo, não erro |
+ * | detalhe/escrita sem empresa ativa | **409** | o recurso EXIGE empresa |
+ * | id que não existe na organização | **404** | |
+ * | id que existe, sem vínculo aqui | **200**, campos do vínculo em `null` | ele existe, só não trabalha aqui |
+ * | e-mail já usado no grupo | **409** | é a credencial, e ela é única sem diferença de caixa |
+ * | `POST /link` com vínculo já existente | **409** | |
+ * | `PUT /link` sem vínculo | **404** | alterar o que não existe não vira criação silenciosa |
+ * | papel fora do conjunto · lookup do `kind` errado | **400** + `fields[]` | |
+ *
+ * **O 200-com-nulos é a divergência deliberada em relação a parceiros**, que
+ * responde 404 no mesmo caso. Lá o cadastro é comercial e confirmar a existência
+ * abriria o parceiro da empresa vizinha; aqui a pessoa é da ORGANIZAÇÃO, o
+ * cadastro já é compartilhado por construção, e o `EmployeeDetailDto` manda a
+ * regra por escrito. É o que permite a tela "vincular alguém que já trabalha no
+ * grupo" existir sem adivinhação.
+ *
+ * Nenhuma consulta daqui escreve `WHERE tenant_id`, e nenhuma abre conexão: quem
+ * recorta é a política do Postgres sobre a empresa que a borda declarou.
  */
 
 import type { RouteHandlerMethod } from 'fastify'
-import { pedidoInvalido, TIPO } from '../../core/http/problema.ts'
+import type { PoolClient } from 'pg'
+import {
+  camposInvalidos,
+  conflito,
+  type ErroDeCampo,
+  naoEncontrado,
+  pedidoInvalido,
+  semEmpresaAtiva,
+  TIPO,
+} from '../../core/http/problema.ts'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
+import {
+  ehLookupDoKind,
+  fichaPorId,
+  KIND_DO_CARGO,
+  KIND_DO_SETOR,
+  type LinhaDaFicha,
+  PAPEIS,
+  porEmail,
+} from './consulta.ts'
 
 /**
  * O que esta listagem publica para ordenar.
  *
- * **`sector` e `jobTitle` ficam de fora, e não é esquecimento:** o contrato os
- * declara no `EmployeeDto`, mas **não existe coluna** para eles em `employees` —
- * nenhuma migração criou. Publicá-los aqui faria o primeiro clique de cabeçalho
- * virar erro de SQL; deixá-los fora faz o mesmo clique virar 400 com a whitelist
- * na mensagem, que é o defeito visível em vez do 500.
+ * `sector` e `jobTitle` entraram agora: até a migração `0014` eles estavam no
+ * `EmployeeDto` e **não tinham coluna**, então publicá-los faria o primeiro
+ * clique de cabeçalho virar erro de SQL e ficavam de fora com 400. Agora são
+ * coluna de verdade, em `employee_company`, e ordenar por eles ordena por dado.
  *
  * `active` é expressão e não coluna crua — ver `ATIVO`.
  */
 const CAMPOS: MapaDeCampos = {
   name: { coluna: 'e.name', variante: 'text' },
+  sector: { coluna: 'setor.name', variante: 'text' },
+  jobTitle: { coluna: 'cargo.name', variante: 'text' },
   active: { coluna: '(e.active AND ec.active)', variante: 'boolean' },
 }
 
@@ -40,8 +82,8 @@ const CAMPOS: MapaDeCampos = {
  *
  * `employees.active` é o cadastro no grupo (pessoa desligada da organização);
  * `employee_company.active` é o vínculo com ESTA empresa. `EmployeeDto` carrega
- * **um** `active` só — diferente de `PartnerDto`, que leva `active` e
- * `registrationActive` separados e por isso pode mostrar os dois.
+ * **um** `active` só — diferente de `EmployeeDetailDto`, que leva `active` e
+ * `linkActive` separados e por isso pode mostrar os dois.
  *
  * Tendo um campo só, ele tem de responder à pergunta que a tela faz: *esta pessoa
  * pode ser escolhida como Consultor(a) deste orçamento?* Quem saiu da organização
@@ -59,10 +101,61 @@ const ATIVO = '(e.active AND ec.active)'
  */
 const BUSCA_EM = ['e.name'] as const
 
-type Linha = {
+/**
+ * Papel de quem nasce por `POST /api/employees`.
+ *
+ * O `EmployeeWriteRequest` **não tem `role`** — papel é do vínculo e muda por
+ * `/link` —, mas `employee_company.role` é `NOT NULL` e o contrato manda criar a
+ * pessoa e o vínculo no mesmo passo. Alguém tem de escolher, e a escolha é o
+ * menor privilégio: `viewer` deixa a pessoa entrar e ver, e o operador sobe o
+ * papel de propósito no `/link`. Herdar `operator-full` seria conceder acesso de
+ * escrita a quem só foi cadastrado, e o erro seria invisível — ninguém revisa a
+ * permissão que já veio certa por padrão.
+ */
+const PAPEL_INICIAL = 'viewer'
+
+/**
+ * Hash que NENHUMA senha satisfaz.
+ *
+ * O contrato cria o colaborador sem senha (não há campo para ela em
+ * `EmployeeWriteRequest`) e `employees.password_hash` é `NOT NULL`. Inventar uma
+ * senha padrão seria abrir uma conta com credencial conhecida; este sentinela não
+ * é hash argon2 válido, então `conferirSenha` devolve `false` para qualquer
+ * tentativa — a mesma convenção de "senha inutilizável" do Django.
+ *
+ * A consequência é honesta e está declarada: **a pessoa é cadastrada e ainda não
+ * consegue entrar.** O caminho que lhe dá uma senha (convite ou reset pelo
+ * administrador) não existe neste corte do contrato, e fingir que existe seria
+ * pior. `must_change_password` fica ligado para que, no dia em que ele existir, a
+ * primeira coisa exigida seja trocar a senha.
+ */
+const SENHA_INUTILIZAVEL = '!'
+
+type CorpoDoCadastro = {
+  name?: string | null
+  document?: string | null
+  email?: string | null
+  phone?: string | null
+  photoUrl?: string | null
+  active?: boolean | null
+}
+
+type CorpoDoVinculo = {
+  role?: string | null
+  sectorId?: string | null
+  jobTitleId?: string | null
+  hiredAt?: string | null
+  dismissedAt?: string | null
+  customerFacing?: boolean | null
+  active?: boolean | null
+}
+
+type LinhaDaLista = {
   id: string
   name: string
   active: boolean
+  sector: string | null
+  job_title: string | null
   total: string
 }
 
@@ -89,11 +182,14 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
 
       const limite = `$${recorte.valores.length + 1}`
       const deslocamento = `$${recorte.valores.length + 2}`
-      const { rows } = await req.db.query<Linha>(
+      const { rows } = await req.db.query<LinhaDaLista>(
         `SELECT count(*) OVER () AS total,
-                e.id, e.name, ${ATIVO} AS active
+                e.id, e.name, ${ATIVO} AS active,
+                setor.name AS sector, cargo.name AS job_title
            FROM employee_company ec
            JOIN employees e ON e.id = ec.employee_id
+           LEFT JOIN catalog_lookups setor ON setor.id = ec.sector_id
+           LEFT JOIN catalog_lookups cargo ON cargo.id = ec.job_title_id
           WHERE ${recorte.onde}
           ORDER BY ${recorte.ordem}
           LIMIT ${limite} OFFSET ${deslocamento}`,
@@ -101,13 +197,190 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
       )
 
       return reply.send({
-        rows: rows.map(paraDto),
+        rows: rows.map((linha) => ({
+          id: linha.id,
+          name: linha.name,
+          active: linha.active,
+          // Nome do lookup, resolvido pelo servidor — a lista mostra "Vendas",
+          // não o uuid do setor. `null` quando o vínculo não tem cargo/setor
+          // preenchido, que é estado legítimo e não falta de dado.
+          sector: linha.sector,
+          jobTitle: linha.job_title,
+        })),
         // `count(*) OVER ()` some quando a página não tem linha nenhuma — e aí
         // o total é zero mesmo, porque o filtro não achou nada.
         total: Number(rows[0]?.total ?? 0),
       })
     },
+
+    GetEmployee: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { id } = req.params as { id: string }
+      return reply.send(paraDto(await exigirFicha(cliente, id)))
+    },
+
+    CreateEmployee: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const corpo = req.body as CorpoDoCadastro
+      const empresa = req.empresaAtiva as string
+
+      conferirCadastro(corpo)
+      const email = texto(corpo.email) as string
+      if ((await porEmail(cliente, email)) !== null) {
+        // 409 e não 400: o pedido está bem formado e o e-mail é a credencial —
+        // "já cadastrado" é fato sobre o estado do grupo, não erro de digitação.
+        // Sem membro de extensão junto: o contrato só declara `fields` e
+        // `existingPartnerId`, e o serializador apaga em silêncio o que inventar.
+        throw conflito('E-mail já cadastrado no grupo.', TIPO.emailJaCadastrado)
+      }
+
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO employees (email, name, password_hash, must_change_password,
+                                document, phone, photo_url, active)
+         VALUES ($1,$2,$3,true,$4,$5,$6,$7) RETURNING id`,
+        [
+          email,
+          texto(corpo.name),
+          SENHA_INUTILIZAVEL,
+          texto(corpo.document),
+          texto(corpo.phone),
+          texto(corpo.photoUrl),
+          // Criar já desativado é estado que a tela não pede, mas o campo é do
+          // contrato: `null` no cadastro vira `true`, como em parceiros.
+          corpo.active ?? true,
+        ],
+      )
+      const id = rows[0]?.id as string
+
+      // O vínculo nasce junto, e o contrato diz por quê: cadastrar alguém que
+      // não trabalha em empresa nenhuma é estado que a tela não sabe mostrar.
+      // `tenant_id` vem da SESSÃO, nunca do corpo — empresa por parâmetro seria
+      // escrever no vizinho, e o `WITH CHECK` da política recusaria de todo jeito.
+      await cliente.query(
+        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,$3)',
+        [empresa, id, PAPEL_INICIAL],
+      )
+      return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
+    },
+
+    UpdateEmployee: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { id } = req.params as { id: string }
+      const corpo = req.body as CorpoDoCadastro
+
+      await exigirFicha(cliente, id)
+      conferirCadastro(corpo)
+      const email = texto(corpo.email) as string
+      const dono = await porEmail(cliente, email)
+      if (dono !== null && dono.id !== id) {
+        throw conflito('E-mail já cadastrado no grupo.', TIPO.emailJaCadastrado)
+      }
+
+      // `PUT` substitui o registro INTEIRO: campo ausente é campo apagado, e é
+      // por isso que o front devolve como veio tudo o que a tela não mostra.
+      // **Não toca em `employee_company`** — cargo, setor e papel são do vínculo
+      // e mudam por `/link`. Gravar a ficha aqui reescreveria o cargo que a
+      // pessoa tem na OUTRA empresa do grupo, que é o defeito que a divisão em
+      // dois corpos existe para impedir.
+      await cliente.query(
+        `UPDATE employees
+            SET email = $2, name = $3, document = $4, phone = $5,
+                photo_url = $6, active = $7, updated_at = now()
+          WHERE id = $1`,
+        [
+          id,
+          email,
+          texto(corpo.name),
+          texto(corpo.document),
+          texto(corpo.phone),
+          texto(corpo.photoUrl),
+          // `?? false` e não `?? true`: no `PUT` a omissão APAGA, e desativar
+          // por omissão é a mesma regra que vale para parceiros.
+          corpo.active ?? false,
+        ],
+      )
+      return reply.send(paraDto(await exigirFicha(cliente, id)))
+    },
+
+    LinkEmployee: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { id } = req.params as { id: string }
+      const corpo = (req.body ?? {}) as CorpoDoVinculo
+      const empresa = req.empresaAtiva as string
+
+      const ficha = await exigirFicha(cliente, id)
+      if (ficha.tem_vinculo) {
+        // Diverge de `LinkPartner`, que REESCREVE o vínculo repetido — e diverge
+        // porque o contrato manda: "vínculo já existente é 409". Faz sentido
+        // aqui e não lá: o vínculo de parceiro carrega código e prazo, o de
+        // colaborador carrega PERMISSÃO, e repetir a criação com um corpo
+        // diferente rebaixaria (ou promoveria) alguém sem que a tela tenha
+        // pedido isso. Quem quer mudar usa `PUT`.
+        throw conflito('Este colaborador já tem vínculo com a empresa ativa.', TIPO.vinculoJaExiste)
+      }
+      await conferirVinculo(cliente, corpo)
+
+      await cliente.query(
+        `INSERT INTO employee_company (tenant_id, employee_id, role, sector_id, job_title_id,
+                                       hired_at, dismissed_at, customer_facing, active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [empresa, id, ...valoresDoVinculo(corpo, true)],
+      )
+      return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
+    },
+
+    UpdateEmployeeLink: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { id } = req.params as { id: string }
+      const corpo = req.body as CorpoDoVinculo
+
+      const ficha = await exigirFicha(cliente, id)
+      if (!ficha.tem_vinculo) {
+        // 404 e não criação silenciosa: o contrato é explícito. `PUT` que cria o
+        // que não existe faria um erro de id virar vínculo novo — alguém ganharia
+        // acesso a uma empresa por causa de um uuid digitado errado.
+        throw naoEncontrado('Este colaborador não tem vínculo com a empresa ativa.')
+      }
+      await conferirVinculo(cliente, corpo)
+
+      // Sem `WHERE tenant_id`: a política do UPDATE já recorta, e ela tem
+      // `WITH CHECK` — a linha não pode nem ser movida para outra empresa.
+      await cliente.query(
+        `UPDATE employee_company
+            SET role = $2, sector_id = $3, job_title_id = $4,
+                hired_at = $5, dismissed_at = $6, customer_facing = $7,
+                active = $8, updated_at = now()
+          WHERE employee_id = $1`,
+        [id, ...valoresDoVinculo(corpo, false)],
+      )
+      return reply.send(paraDto(await exigirFicha(cliente, id)))
+    },
   }
+}
+
+/**
+ * Detalhe e escrita EXIGEM empresa; listagem não.
+ *
+ * `req.db` só é `undefined` em rota de domínio quando a sessão não tem empresa
+ * ativa — a borda não abre transação nesse caso. Aqui isso vira 409.
+ *
+ * Repare que `GetEmployee` não declara 409 no contrato, e ainda assim é o que ele
+ * responde: a regra é da BORDA e vale para todo detalhe por id, e o contrato
+ * omitir um código de erro não é o mesmo que proibi-lo. O alternativo seria
+ * devolver 200 com uma ficha sem vínculo nenhum, que mentiria — os campos do
+ * vínculo viriam `null` como se a pessoa não trabalhasse aqui, quando a verdade é
+ * que ninguém escolheu empresa.
+ */
+function exigirEmpresa(db: PoolClient | undefined): PoolClient {
+  if (db === undefined) throw semEmpresaAtiva()
+  return db
+}
+
+/** A ficha, ou 404. `null` aqui é "não existe na ORGANIZAÇÃO", não "sem vínculo". */
+async function exigirFicha(cliente: PoolClient, id: string): Promise<LinhaDaFicha> {
+  const linha = await fichaPorId(cliente, id)
+  if (linha === null) throw naoEncontrado('Colaborador não encontrado.')
+  return linha
 }
 
 /**
@@ -131,17 +404,154 @@ function recusarFiltroNaoPublicado(consulta: PedidoDeLista): void {
   )
 }
 
-function paraDto(linha: Linha): Record<string, unknown> {
+/** O nível ORGANIZAÇÃO. Nome e e-mail são obrigatórios; o e-mail é a credencial. */
+function conferirCadastro(corpo: CorpoDoCadastro): void {
+  const erros: ErroDeCampo[] = []
+  if (!texto(corpo.name)) erros.push({ path: 'name', message: 'Informe o nome.' })
+
+  const email = texto(corpo.email)
+  if (email === null) {
+    // O schema declara `email` anulável, mas `employees.email` é `NOT NULL` e é
+    // por ele que a pessoa entra: colaborador sem e-mail é conta sem porta.
+    erros.push({ path: 'email', message: 'Informe o e-mail — é por ele que a pessoa entra.' })
+  } else if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    erros.push({ path: 'email', message: 'E-mail inválido.' })
+  }
+
+  const documento = texto(corpo.document)
+  if (documento !== null && !/^\d{11}$/.test(documento)) {
+    // CPF, sem máscara. Funcionário não é CNPJ — o legado identifica pessoa por
+    // CPF, e é isso que o `EmployeeDetailDto` diz. Quem tira a pontuação do que
+    // o operador digitou é o front, na saída.
+    erros.push({ path: 'document', message: 'CPF com 11 dígitos, sem pontuação.' })
+  }
+  if (erros.length > 0) throw camposInvalidos(erros)
+}
+
+/**
+ * O nível EMPRESA. Papel fechado, lookups do `kind` certo, datas em ordem.
+ *
+ * Tudo aqui tem contrapartida no banco (CHECK do papel, FK dos lookups, CHECK das
+ * datas) e ainda assim é conferido antes: deixar a violação chegar ao Postgres
+ * devolveria **500**, e o operador precisa saber QUAL campo está errado — isso é
+ * `fields[]`, ao lado do controle. O banco é a rede por baixo, para o que não
+ * passa por aqui.
+ */
+async function conferirVinculo(cliente: PoolClient, corpo: CorpoDoVinculo): Promise<void> {
+  const erros: ErroDeCampo[] = []
+
+  const papel = texto(corpo.role)
+  if (papel === null || !(PAPEIS as readonly string[]).includes(papel)) {
+    erros.push({ path: 'role', message: `Papel inválido. Aceitos: ${PAPEIS.join(', ')}.` })
+  }
+
+  const admissao = conferirData(corpo.hiredAt, 'hiredAt', erros)
+  const demissao = conferirData(corpo.dismissedAt, 'dismissedAt', erros)
+  if (admissao !== null && demissao !== null && demissao < admissao) {
+    erros.push({ path: 'dismissedAt', message: 'A demissão não pode ser antes da admissão.' })
+  }
+
+  // Os dois lookups em paralelo: são duas idas ao banco independentes, e
+  // encadeá-las dobraria a latência da escrita por nada.
+  const [setorOk, cargoOk] = await Promise.all([
+    conferirLookup(cliente, corpo.sectorId, KIND_DO_SETOR),
+    conferirLookup(cliente, corpo.jobTitleId, KIND_DO_CARGO),
+  ])
+  if (!setorOk) erros.push({ path: 'sectorId', message: 'Setor não encontrado.' })
+  if (!cargoOk) erros.push({ path: 'jobTitleId', message: 'Cargo não encontrado.' })
+
+  if (erros.length > 0) throw camposInvalidos(erros)
+}
+
+/** `null` é ausência legítima e passa; id preenchido tem de ser do `kind` certo. */
+async function conferirLookup(
+  cliente: PoolClient,
+  id: string | null | undefined,
+  kind: string,
+): Promise<boolean> {
+  const valor = texto(id)
+  if (valor === null) return true
+  return ehLookupDoKind(cliente, valor, kind)
+}
+
+/**
+ * `YYYY-MM-DD`. Devolve a string quando ela vale, `null` quando não.
+ *
+ * **Quem recusa `"31/12/2026"` é o SCHEMA, não isto:** o contrato declara
+ * `format: date` e o ajv do Fastify valida `format` por padrão, então a data
+ * torta já saiu como 400 antes de o handler existir — do mesmo jeito que todo o
+ * resto da validação de forma neste servidor, que ninguém escreve à mão.
+ *
+ * O que sobra para cá é o que o schema NÃO sabe: a ordem entre as duas datas.
+ * A conferência de forma continua porque é ela que garante a comparação de texto
+ * logo abaixo — `YYYY-MM-DD` ordena em texto igual ao que ordena em data, e só
+ * ordena assim se for mesmo `YYYY-MM-DD`.
+ */
+function conferirData(
+  valor: string | null | undefined,
+  caminho: string,
+  erros: ErroDeCampo[],
+): string | null {
+  const bruto = texto(valor)
+  if (bruto === null) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(bruto) || Number.isNaN(Date.parse(bruto))) {
+    erros.push({ path: caminho, message: 'Data no formato AAAA-MM-DD.' })
+    return null
+  }
+  return bruto
+}
+
+/**
+ * Os valores do vínculo, na ordem das duas consultas.
+ *
+ * `criando` decide só o padrão de `active`: vínculo novo nasce ligado, e no `PUT`
+ * a omissão APAGA — a mesma assimetria de `CreatePartner`/`UpdatePartner`.
+ */
+function valoresDoVinculo(corpo: CorpoDoVinculo, criando: boolean): unknown[] {
+  return [
+    texto(corpo.role),
+    texto(corpo.sectorId),
+    texto(corpo.jobTitleId),
+    texto(corpo.hiredAt),
+    texto(corpo.dismissedAt),
+    corpo.customerFacing ?? false,
+    corpo.active ?? criando,
+  ]
+}
+
+/**
+ * String em branco vira `null`.
+ *
+ * O formulário manda `''` no campo que o operador limpou, e `''` guardado num
+ * `document` faria o CHECK de CPF reprovar com 500 em vez de gravar "não
+ * informado", que é o que o operador quis dizer.
+ */
+function texto(valor: string | null | undefined): string | null {
+  const limpo = valor?.trim()
+  return limpo ? limpo : null
+}
+
+function paraDto(linha: LinhaDaFicha): Record<string, unknown> {
   return {
     id: linha.id,
     name: linha.name,
+    document: linha.document,
+    email: linha.email,
+    phone: linha.phone,
+    photoUrl: linha.photo_url,
+    // Da ORGANIZAÇÃO: desligar aqui tira a pessoa de todas as empresas do grupo.
     active: linha.active,
-    // `sector` (kind `SETOR`) e `jobTitle` (kind `CARGO`) estão no contrato e
-    // NÃO existem no banco: nenhuma migração criou coluna para eles. `null` é o
-    // que o contrato reserva para "não informado", e é a resposta honesta
-    // enquanto a coluna não nasce — inventar aqui seria pior. Vira dado de
-    // verdade no corte do cadastro de colaborador, junto com o POST/PUT.
-    sector: null,
-    jobTitle: null,
+    // Daqui para baixo é o VÍNCULO com a empresa ativa. Tudo `null` junto quando
+    // não há vínculo — e é resposta 200, não 404: a pessoa existe, só não
+    // trabalha aqui. É o que o `EmployeeDetailDto` manda.
+    role: linha.role,
+    sectorId: linha.sector_id,
+    sector: linha.sector_name,
+    jobTitleId: linha.job_title_id,
+    jobTitle: linha.job_title_name,
+    hiredAt: linha.hired_at,
+    dismissedAt: linha.dismissed_at,
+    customerFacing: linha.customer_facing,
+    linkActive: linha.link_active,
   }
 }

@@ -1,12 +1,18 @@
 /**
- * `GET /api/employees` — a lista que MUDA quando a empresa ativa muda.
+ * `/api/employees` — a lista e a ficha que MUDAM quando a empresa ativa muda.
  *
  * É o contraste com o catálogo, e por isso vale um arquivo: produto é da
  * organização e as empresas do grupo veem o mesmo; colaborador é vínculo, mora em
  * `employee_company` sob RLS + FORCE, e quem não trabalha aqui não aparece aqui.
  * A mesma pessoa, o mesmo cadastro, duas listas diferentes.
  *
- * **Falsificado à mão:** trocando `subirBanco('nenhuma')` por `'rls-off'`, os dois
+ * As seis operações do contrato, nos sete blocos abaixo. **O caso que carrega a
+ * modelagem inteira é o 6.2:** gravar a ficha na abacaxi não pode mexer no cargo
+ * que a pessoa tem na uva. Se ele passar a falhar, alguém colapsou os dois níveis
+ * de volta num só — e o defeito apareceria em produção como "mudaram meu cargo"
+ * na empresa que ninguém editou.
+ *
+ * **Falsificado à mão:** trocando `subirBanco('nenhuma')` por `'rls-off'`, os
  * casos de recorte reprovam — a lista da uva passa a mostrar quem só tem vínculo
  * com a abacaxi. Este arquivo não entra na `pnpm test:prova-negativa` de
  * propósito: aquele job roda `isolamento.test.ts` e mede a política, não a borda.
@@ -215,10 +221,11 @@ describe('3. a fronteira da listagem', () => {
     expect(pagina.total).toBe(0)
   })
 
-  it('sortBy fora da whitelist é 400 — inclusive `sector`, que o DTO tem e o banco não', async () => {
-    // `sector` está no `EmployeeDto` e NÃO existe como coluna. 400 com a
-    // whitelist na mensagem é o defeito visível; publicá-lo seria erro de SQL.
-    for (const campo of ['sector', 'jobTitle', 'email']) {
+  it('sortBy fora da whitelist é 400 — `email` está no banco e não no DTO', async () => {
+    // `email` é coluna de `employees` e NÃO viaja no `EmployeeDto`: ordenar por
+    // ele mudaria a lista por um critério que a tela não mostra. Fora da
+    // whitelist é 400 com os aceitos na mensagem, nunca ordenação ignorada.
+    for (const campo of ['email', 'document', 'role']) {
       const r = await app.inject({
         method: 'GET',
         url: `/api/employees?sortBy=${campo}`,
@@ -227,6 +234,20 @@ describe('3. a fronteira da listagem', () => {
       expect(r.statusCode, campo).toBe(400)
       expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:ordenacao-invalida' })
       expect(r.json().detail).toContain('name')
+    }
+  })
+
+  it('`sector` e `jobTitle` ORDENAM desde a 0014 — antes eram 400 por falta de coluna', async () => {
+    // O caso que muda de resposta com a migração. Enquanto não havia coluna, o
+    // clique no cabeçalho de Setor tinha de ser 400 (a alternativa era erro de
+    // SQL); agora é ordenação de verdade, sobre `catalog_lookups`.
+    for (const campo of ['sector', 'jobTitle']) {
+      const r = await app.inject({
+        method: 'GET',
+        url: `/api/employees?sortBy=${campo}&pageSize=100`,
+        headers: { cookie },
+      })
+      expect(r.statusCode, campo).toBe(200)
     }
   })
 
@@ -271,14 +292,15 @@ describe('3. a fronteira da listagem', () => {
     expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:filtro-invalido' })
   })
 
-  it('`sector` e `jobTitle` vêm null — o contrato os tem, o banco ainda não', async () => {
+  it('vínculo sem cargo nem setor devolve os dois `null` — ausência é estado, não falta', async () => {
+    // `criarColaborador` vincula sem preencher cargo/setor, que é o caminho de
+    // quem foi cadastrado antes de a ficha existir. `null` é a resposta honesta;
+    // o contrato o reserva para "não informado".
     await trocarPara(banco.cenario.abacaxi)
-    const pagina = await listar('?pageSize=100')
-    expect(pagina.rows.length).toBeGreaterThan(0)
-    for (const linha of pagina.rows) {
-      expect(linha.sector).toBeNull()
-      expect(linha.jobTitle).toBeNull()
-    }
+    const pessoa = await criarColaborador(banco.cenario.abacaxi, 'Sem Cargo Nenhum')
+    const linha = (await listar('?pageSize=100')).rows.find((l) => l.id === pessoa)
+    expect(linha?.sector).toBeNull()
+    expect(linha?.jobTitle).toBeNull()
   })
 
   it('sem cookie é 401, antes de qualquer consulta', async () => {
@@ -292,5 +314,523 @@ describe('3. a fronteira da listagem', () => {
     const r = await app.inject({ method: 'GET', url: '/api/employees', headers: { cookie: trava } })
     expect(r.statusCode).toBe(403)
     expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:senha-precisa-trocar' })
+  })
+})
+
+// --- a ficha: as cinco operações do cadastro de colaborador -------------------
+
+type Ficha = {
+  id: string
+  name: string
+  document: string | null
+  email: string
+  phone: string | null
+  photoUrl: string | null
+  active: boolean
+  role: string | null
+  sectorId: string | null
+  sector: string | null
+  jobTitleId: string | null
+  jobTitle: string | null
+  hiredAt: string | null
+  dismissedAt: string | null
+  customerFacing: boolean | null
+  linkActive: boolean | null
+}
+
+/**
+ * Lookup do GRUPO — `catalog_lookups` é global, sem `tenant_id` e sem RLS, então
+ * é semeado pelo dono fora de `comEmpresa`. Se um dia ganhar `tenant_id`, este
+ * INSERT quebra na hora, que é o aviso certo.
+ */
+async function criarLookup(kind: string, nome: string): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    'INSERT INTO catalog_lookups (kind, code, name) VALUES ($1,$2,$3) RETURNING id',
+    [kind, `${kind}-${randomUUID().slice(0, 8)}`, nome],
+  )
+  return rows[0]?.id as string
+}
+
+function emailNovo(): string {
+  return `ficha-${randomUUID().slice(0, 8)}@cabinet.test`
+}
+
+/** O corpo mínimo que `EmployeeWriteRequest` exige — os cinco campos requeridos. */
+function cadastro(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    name: 'Pessoa da Ficha',
+    document: null,
+    email: emailNovo(),
+    phone: null,
+    active: true,
+    ...extra,
+  }
+}
+
+/** O corpo mínimo de `EmployeeLinkRequest` — `role` e `active` são requeridos. */
+function vinculo(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { role: 'operator-full', active: true, ...extra }
+}
+
+async function chamar(
+  method: 'POST' | 'PUT' | 'GET',
+  url: string,
+  payload?: unknown,
+  comCookie = cookie,
+) {
+  return app.inject({ method, url, headers: { cookie: comCookie }, payload: payload as never })
+}
+
+/** Cria pela ROTA (não pelo seed) e devolve a ficha — é o caminho que a tela usa. */
+async function criarPelaRota(extra: Record<string, unknown> = {}): Promise<Ficha> {
+  const r = await chamar('POST', '/api/employees', cadastro(extra))
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as Ficha
+}
+
+// --- 4. CreateEmployee --------------------------------------------------------
+
+describe('4. `POST /api/employees` — a pessoa e o vínculo, no mesmo passo', () => {
+  it('cria na ORGANIZAÇÃO e vincula à empresa ATIVA, com o menor privilégio', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const ficha = await criarPelaRota({ name: 'Nasce Vinculada', document: '12345678901' })
+
+    expect(ficha.active).toBe(true)
+    expect(ficha.document).toBe('12345678901')
+    // O `EmployeeWriteRequest` não tem `role` e a coluna é NOT NULL: alguém tem
+    // de escolher, e a escolha é `viewer`. Herdar `operator-full` daria escrita a
+    // quem só foi cadastrado, e ninguém revisa a permissão que já veio por padrão.
+    expect(ficha.role).toBe('viewer')
+    expect(ficha.linkActive).toBe(true)
+    expect(ficha.customerFacing).toBe(false)
+  })
+
+  it('o vínculo é da empresa ATIVA e de mais nenhuma', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const ficha = await criarPelaRota({ name: 'Só na Abacaxi por Rota' })
+
+    expect((await listar('?pageSize=100')).rows.map((l) => l.id)).toContain(ficha.id)
+    await trocarPara(banco.cenario.uva)
+    expect((await listar('?pageSize=100')).rows.map((l) => l.id)).not.toContain(ficha.id)
+  })
+
+  it('e-mail repetido é 409, e a caixa não muda a resposta', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const ficha = await criarPelaRota()
+
+    // `uq_employees_email_lower` é índice FUNCIONAL: `Joao@x` e `joao@x` são a
+    // mesma credencial. Perguntar antes é o que faz isso virar 409 com frase em
+    // vez do 500 da violação de índice.
+    const r = await chamar('POST', '/api/employees', cadastro({ email: ficha.email.toUpperCase() }))
+    expect(r.statusCode, r.body).toBe(409)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:email-ja-cadastrado', status: 409 })
+  })
+
+  it('nome vazio, e-mail torto e CPF curto são 400 com `fields[]` no campo certo', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await chamar(
+      'POST',
+      '/api/employees',
+      cadastro({ name: '   ', email: 'nao-e-email', document: '123' }),
+    )
+    expect(r.statusCode, r.body).toBe(400)
+    const corpo = r.json()
+    expect(corpo.type).toBe('urn:cabinet:erro:campos-invalidos')
+    // `fields[]` é o que leva o erro ao CONTROLE do formulário; frase solta no
+    // topo faria o operador procurar qual dos ~10 campos está errado.
+    expect(corpo.fields.map((f: { path: string }) => f.path).sort()).toEqual([
+      'document',
+      'email',
+      'name',
+    ])
+  })
+
+  it('nasce SEM poder entrar — o cadastro não inventa senha', async () => {
+    // O contrato não tem campo de senha e a coluna é NOT NULL. O sentinela
+    // gravado não é hash argon2 válido, então nenhuma senha o satisfaz. A
+    // consequência é declarada: cadastrar não é dar acesso.
+    await trocarPara(banco.cenario.abacaxi)
+    const ficha = await criarPelaRota()
+    for (const tentativa of ['', '!', 'senha-de-teste-123']) {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/auth/login',
+        payload: { email: ficha.email, password: tentativa },
+      })
+      expect(r.statusCode, `senha "${tentativa}"`).toBe(401)
+    }
+  })
+
+  it('sem empresa ativa a ESCRITA é 409, e a borda para antes do handler', async () => {
+    const semEmpresa = await entrar(pessoas.semVinculo.email)
+    const r = await chamar('POST', '/api/employees', cadastro(), semEmpresa)
+    expect(r.statusCode, r.body).toBe(409)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:sem-empresa-ativa' })
+  })
+})
+
+// --- 5. GetEmployee -----------------------------------------------------------
+
+describe('5. `GET /api/employees/{id}` — a ficha, com o vínculo da empresa ativa', () => {
+  it('devolve os dois níveis, e `active` separado de `linkActive`', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Ficha Completa', phone: '4899990000' })
+
+    const r = await chamar('GET', `/api/employees/${criada.id}`)
+    expect(r.statusCode, r.body).toBe(200)
+    const ficha = r.json() as Ficha
+    expect(ficha).toMatchObject({ name: 'Ficha Completa', phone: '4899990000', active: true })
+    // Duas perguntas diferentes, e por isso dois campos: sair de uma empresa não
+    // é sair do grupo. O `EmployeeDto` da listagem colapsa os dois num `AND`
+    // porque tem um campo só; aqui a tela mostra os dois.
+    expect(ficha.linkActive).toBe(true)
+  })
+
+  it('quem existe no grupo e não trabalha aqui é 200 com o vínculo em `null`', async () => {
+    // **A divergência deliberada em relação a `/api/partners/{id}`**, que responde
+    // 404 no mesmo caso. Lá confirmar a existência abriria o parceiro da vizinha;
+    // aqui a pessoa é da ORGANIZAÇÃO e o `EmployeeDetailDto` manda por escrito —
+    // é o que permite a tela de "vincular quem já trabalha no grupo" existir.
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Existe e Não Trabalha Aqui' })
+
+    await trocarPara(banco.cenario.uva)
+    const r = await chamar('GET', `/api/employees/${criada.id}`)
+    expect(r.statusCode, r.body).toBe(200)
+    const ficha = r.json() as Ficha
+    expect(ficha.id).toBe(criada.id)
+    expect(ficha.active).toBe(true)
+    for (const campo of [
+      ficha.role,
+      ficha.sectorId,
+      ficha.sector,
+      ficha.jobTitleId,
+      ficha.jobTitle,
+      ficha.hiredAt,
+      ficha.dismissedAt,
+      ficha.customerFacing,
+      ficha.linkActive,
+    ]) {
+      expect(campo).toBeNull()
+    }
+  })
+
+  it('id que não existe na organização é 404', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await chamar('GET', `/api/employees/${randomUUID()}`)
+    expect(r.statusCode).toBe(404)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-encontrado' })
+  })
+
+  it('sem empresa ativa o DETALHE é 409 — diferente da lista, que é vazia', async () => {
+    // A regra da borda: leitura de LISTA sem empresa é `{rows:[],total:0}`;
+    // detalhe por id é 409. O contrato de `GetEmployee` não declara o 409, e
+    // ainda assim é o certo — omitir um código de erro não é proibi-lo, e a
+    // alternativa (200 com tudo `null`) mentiria: diria "não trabalha aqui"
+    // quando a verdade é "ninguém escolheu empresa".
+    const semEmpresa = await entrar(pessoas.semVinculo.email)
+    const r = await chamar('GET', `/api/employees/${pessoas.operador.id}`, undefined, semEmpresa)
+    expect(r.statusCode, r.body).toBe(409)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:sem-empresa-ativa' })
+  })
+})
+
+// --- 6. UpdateEmployee --------------------------------------------------------
+
+describe('6. `PUT /api/employees/{id}` — substitui a ORGANIZAÇÃO, não o vínculo', () => {
+  it('substitui o registro inteiro: campo omitido é campo apagado', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ document: '98765432100', phone: '4830000000' })
+
+    const r = await chamar('PUT', `/api/employees/${criada.id}`, {
+      name: 'Nome Trocado',
+      document: null,
+      email: criada.email,
+      phone: null,
+      active: true,
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    const ficha = r.json() as Ficha
+    expect(ficha.name).toBe('Nome Trocado')
+    // `PUT` substitui, não faz merge: o front devolve como veio o que a tela não
+    // mostra, e fazer merge aqui tornaria "limpar o telefone" impossível.
+    expect(ficha.document).toBeNull()
+    expect(ficha.phone).toBeNull()
+  })
+
+  it('NÃO toca no cargo da outra empresa — é o motivo de as escritas serem duas', async () => {
+    // A decisão do user (2026-08-18) posta à prova: a mesma pessoa é uma coisa
+    // na abacaxi e outra na uva. Se cargo morasse em `employees`, gravar a ficha
+    // aqui reescreveria em silêncio o cargo de lá, e ninguém procuraria o defeito
+    // na empresa que não foi editada.
+    const cargoUva = await criarLookup('CARGO', 'Gerente da Uva')
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Dois Cargos' })
+
+    await trocarPara(banco.cenario.uva)
+    expect(
+      (await chamar('POST', `/api/employees/${criada.id}/link`, vinculo({ jobTitleId: cargoUva })))
+        .statusCode,
+    ).toBe(201)
+
+    await trocarPara(banco.cenario.abacaxi)
+    await chamar('PUT', `/api/employees/${criada.id}`, {
+      name: 'Dois Cargos Renomeada',
+      document: null,
+      email: criada.email,
+      phone: null,
+      active: true,
+    })
+
+    await trocarPara(banco.cenario.uva)
+    const naUva = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
+    expect(naUva.name).toBe('Dois Cargos Renomeada')
+    expect(naUva.jobTitle).toBe('Gerente da Uva')
+    expect(naUva.role).toBe('operator-full')
+  })
+
+  it('e-mail de OUTRA pessoa é 409; o próprio e-mail passa', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const um = await criarPelaRota()
+    const outro = await criarPelaRota()
+
+    const conflito = await chamar('PUT', `/api/employees/${outro.id}`, {
+      name: outro.name,
+      document: null,
+      email: um.email,
+      phone: null,
+      active: true,
+    })
+    expect(conflito.statusCode, conflito.body).toBe(409)
+    expect(conflito.json()).toMatchObject({ type: 'urn:cabinet:erro:email-ja-cadastrado' })
+
+    // O próprio e-mail não pode conflitar consigo mesmo — senão gravar a ficha
+    // sem mexer no e-mail seria impossível.
+    const mesmo = await chamar('PUT', `/api/employees/${outro.id}`, {
+      name: 'Mesmo E-mail',
+      document: null,
+      email: outro.email,
+      phone: null,
+      active: true,
+    })
+    expect(mesmo.statusCode, mesmo.body).toBe(200)
+  })
+
+  it('id inexistente é 404, antes de qualquer escrita', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await chamar('PUT', `/api/employees/${randomUUID()}`, cadastro())
+    expect(r.statusCode).toBe(404)
+  })
+})
+
+// --- 7. LinkEmployee / UpdateEmployeeLink ------------------------------------
+
+describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
+  it('`POST` cria o vínculo e resolve cargo e setor por NOME', async () => {
+    const setor = await criarLookup('SETOR', 'Marcenaria')
+    const cargo = await criarLookup('CARGO', 'Projetista')
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Ganha Vínculo na Uva' })
+
+    await trocarPara(banco.cenario.uva)
+    const r = await chamar(
+      'POST',
+      `/api/employees/${criada.id}/link`,
+      vinculo({
+        role: 'operator-sales',
+        sectorId: setor,
+        jobTitleId: cargo,
+        hiredAt: '2026-03-01',
+        customerFacing: true,
+      }),
+    )
+    expect(r.statusCode, r.body).toBe(201)
+    const ficha = r.json() as Ficha
+    expect(ficha).toMatchObject({
+      role: 'operator-sales',
+      sectorId: setor,
+      // O par id+nome que o contrato manda junto: a tela mostra "Marcenaria" sem
+      // carregar a lista de apoio inteira para resolver duas colunas.
+      sector: 'Marcenaria',
+      jobTitleId: cargo,
+      jobTitle: 'Projetista',
+      customerFacing: true,
+      linkActive: true,
+    })
+    // `format: date` — dia sem hora. `date::text` entrega `YYYY-MM-DD`; deixar o
+    // driver converter para `Date` devolveria instante com fuso.
+    expect(ficha.hiredAt).toBe('2026-03-01')
+
+    // E o nome do cargo aparece na LISTAGEM, que é o que a coluna Cargo mostra.
+    const linha = (await listar('?pageSize=100')).rows.find((l) => l.id === criada.id)
+    expect(linha?.jobTitle).toBe('Projetista')
+    expect(linha?.sector).toBe('Marcenaria')
+  })
+
+  it('`POST` sobre vínculo que já existe é 409 — não reescreve a permissão', async () => {
+    // Diverge de `LinkPartner`, que faz upsert, e diverge porque o contrato
+    // manda. O vínculo de colaborador carrega PERMISSÃO: repetir a criação com
+    // outro corpo promoveria ou rebaixaria alguém sem a tela ter pedido.
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Já Vinculada Aqui' })
+
+    const r = await chamar('POST', `/api/employees/${criada.id}/link`, vinculo({ role: 'owner' }))
+    expect(r.statusCode, r.body).toBe(409)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:vinculo-ja-existe' })
+
+    // E o papel continua o que era: o 409 recusou, não gravou pela metade.
+    const depois = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
+    expect(depois.role).toBe('viewer')
+  })
+
+  it('`POST` em id que não existe na organização é 404', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await chamar('POST', `/api/employees/${randomUUID()}/link`, vinculo())
+    expect(r.statusCode).toBe(404)
+  })
+
+  it('`PUT` sem vínculo é 404 — alterar o que não existe não vira criação', async () => {
+    // Um uuid digitado errado não pode virar acesso concedido a uma empresa.
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Sem Vínculo na Uva' })
+
+    await trocarPara(banco.cenario.uva)
+    const r = await chamar('PUT', `/api/employees/${criada.id}/link`, vinculo())
+    expect(r.statusCode, r.body).toBe(404)
+
+    // E nada foi criado: a ficha continua sem vínculo aqui.
+    const ficha = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
+    expect(ficha.role).toBeNull()
+  })
+
+  it('`PUT` substitui o vínculo daqui e não encosta no da outra empresa', async () => {
+    const cargoAbacaxi = await criarLookup('CARGO', 'Vendedor da Abacaxi')
+    const cargoUva = await criarLookup('CARGO', 'Gerente na Uva')
+
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Vendedora Aqui, Gerente Lá' })
+    expect(
+      (
+        await chamar(
+          'PUT',
+          `/api/employees/${criada.id}/link`,
+          vinculo({ role: 'operator-sales', jobTitleId: cargoAbacaxi, customerFacing: true }),
+        )
+      ).statusCode,
+    ).toBe(200)
+
+    await trocarPara(banco.cenario.uva)
+    await chamar(
+      'POST',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: 'admin', jobTitleId: cargoUva }),
+    )
+
+    await trocarPara(banco.cenario.abacaxi)
+    const aqui = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
+    expect(aqui).toMatchObject({ role: 'operator-sales', jobTitle: 'Vendedor da Abacaxi' })
+    await trocarPara(banco.cenario.uva)
+    const la = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
+    expect(la).toMatchObject({ role: 'admin', jobTitle: 'Gerente na Uva' })
+  })
+
+  it('`PUT` substitui o vínculo INTEIRO: omitir apaga cargo, setor e datas', async () => {
+    const setor = await criarLookup('SETOR', 'Expedição')
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Vínculo Substituído' })
+    await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ sectorId: setor, hiredAt: '2026-01-05', customerFacing: true }),
+    )
+
+    const r = await chamar('PUT', `/api/employees/${criada.id}/link`, vinculo({ role: 'viewer' }))
+    expect(r.statusCode, r.body).toBe(200)
+    const ficha = r.json() as Ficha
+    expect(ficha.sectorId).toBeNull()
+    expect(ficha.sector).toBeNull()
+    expect(ficha.hiredAt).toBeNull()
+    expect(ficha.customerFacing).toBe(false)
+  })
+
+  it('vínculo DESLIGADO ainda é vínculo — o `PUT` religa em vez de dar 404', async () => {
+    // `linkActive: false` e "sem vínculo" são estados diferentes, e colapsá-los
+    // faria o religamento responder 404 justamente para quem precisa dele.
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Desligada e Religada' })
+    await chamar('PUT', `/api/employees/${criada.id}/link`, vinculo({ active: false }))
+    expect(((await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha).linkActive).toBe(
+      false,
+    )
+
+    const r = await chamar('PUT', `/api/employees/${criada.id}/link`, vinculo({ active: true }))
+    expect(r.statusCode, r.body).toBe(200)
+    expect((r.json() as Ficha).linkActive).toBe(true)
+  })
+
+  it('papel fora do conjunto é 400 com `fields[]`, nunca 500 do CHECK', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Papel Inventado' })
+    for (const papel of ['super-admin', 'gerente', '']) {
+      const r = await chamar('PUT', `/api/employees/${criada.id}/link`, {
+        role: papel,
+        active: true,
+      })
+      expect(r.statusCode, `papel "${papel}"`).toBe(400)
+      const corpo = r.json()
+      expect(corpo.type).toBe('urn:cabinet:erro:campos-invalidos')
+      expect(corpo.fields[0].path).toBe('role')
+      // A mensagem carrega os aceitos: recusar sem dizer o que vale faz o
+      // operador adivinhar.
+      expect(corpo.fields[0].message).toContain('operator-full')
+    }
+  })
+
+  it('lookup do `kind` errado é 400 — a FK só sabe que o uuid existe', async () => {
+    // O CARGO passado como setor tem FK válida: `catalog_lookups` é uma tabela
+    // só. Sem esta conferência, a ficha exibiria "Projetista" no campo Setor.
+    const cargo = await criarLookup('CARGO', 'Cargo no Lugar do Setor')
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Kind Trocado' })
+
+    const r = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ sectorId: cargo, jobTitleId: randomUUID() }),
+    )
+    expect(r.statusCode, r.body).toBe(400)
+    expect(
+      r
+        .json()
+        .fields.map((f: { path: string }) => f.path)
+        .sort(),
+    ).toEqual(['jobTitleId', 'sectorId'])
+  })
+
+  it('demissão antes da admissão é 400, e a data torta também', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Datas Fora de Ordem' })
+
+    const invertida = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ hiredAt: '2026-06-01', dismissedAt: '2026-01-01' }),
+    )
+    expect(invertida.statusCode, invertida.body).toBe(400)
+    expect(invertida.json().fields[0].path).toBe('dismissedAt')
+
+    // A data TORTA é 400 do SCHEMA, não do handler: o contrato declara
+    // `format: date` e o ajv do Fastify valida `format` por padrão — o pedido
+    // nem chega ao handler, então não há `fields[]`. Vale registrar a diferença:
+    // forma é do contrato, ORDEM entre as duas datas é regra de negócio e é a
+    // única das duas que este servidor escreve.
+    const torta = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ hiredAt: '31/12/2026' }),
+    )
+    expect(torta.statusCode, torta.body).toBe(400)
+    expect(torta.json().fields).toBeUndefined()
+    expect(torta.json().detail).toContain('hiredAt')
   })
 })
