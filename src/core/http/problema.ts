@@ -35,6 +35,17 @@ export const TIPO = {
   papelInvalido: 'urn:cabinet:erro:papel-invalido',
   camposInvalidos: 'urn:cabinet:erro:campos-invalidos',
   documentoJaCadastrado: 'urn:cabinet:erro:documento-ja-cadastrado',
+  /**
+   * E-mail de colaborador repetido no grupo. Separado do documento porque a
+   * consequência é outra: e-mail é a CREDENCIAL (`uq_employees_email_lower`), e o
+   * 409 dele não oferece "vincular ao cadastro existente" — duas pessoas não
+   * compartilham login. Sem membro de extensão junto, e não por esquecimento: o
+   * contrato só declara `fields` e `existingPartnerId`, e o serializador do
+   * Fastify apaga em silêncio qualquer outro.
+   */
+  emailJaCadastrado: 'urn:cabinet:erro:email-ja-cadastrado',
+  /** `POST /api/employees/{id}/link` sobre vínculo que já existe. Muda com `PUT`. */
+  vinculoJaExiste: 'urn:cabinet:erro:vinculo-ja-existe',
   hierarquiaEmLaco: 'urn:cabinet:erro:hierarquia-em-laco',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
