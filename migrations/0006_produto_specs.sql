@@ -1,0 +1,20 @@
+-- A ficha técnica vira coluna de verdade.
+--
+-- `ProductSpecs` (a aba `Outros Dados`, §6.2 do contrato) sempre foi desenhada
+-- como `products.specs jsonb` — é a VERTICAL do cadastro: iluminação tem lúmen,
+-- ângulo e temperatura de cor, outro ramo do mesmo ERP teria outra lista, e um
+-- dia esta ficha muda sem que o cadastro de produto mude. Mas nenhuma migração
+-- tinha criado a coluna, e `GetProduct` devolvia `specs: null` fixo — honesto
+-- enquanto não havia onde guardar, dívida a partir de agora.
+--
+-- Nullable, sem default: `null` é o que o contrato reserva para "produto sem
+-- nenhuma medida cadastrada", e é o estado de todo produto já existente.
+-- Objeto vazio não é `null` — quem não tem ficha não tem o objeto.
+--
+-- Coluna nova em tabela existente, então a procedência é da COLUNA e fica aqui
+-- em cima: a guarda (`pnpm check:procedencia`) só olha `CREATE TABLE`.
+--
+-- fonte: propria — aba `Outros Dados` das telas do legado (§6.2), 17 campos livres
+-- tomado: nenhum
+-- divergido: nenhum
+ALTER TABLE products ADD COLUMN specs jsonb;
