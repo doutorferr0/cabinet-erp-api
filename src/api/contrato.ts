@@ -423,7 +423,8 @@ export interface paths {
         /** @description Proposto. Colaboradores da empresa ativa. Somente leitura neste corte — é daqui que sai o combo de Consultor(a) do orçamento. */
         get: operations["ListEmployees"];
         put?: never;
-        post?: never;
+        /** @description Proposto. Cria o colaborador na ORGANIZAÇÃO e o vincula à empresa ativa em um passo — cadastrar alguém que não trabalha em empresa nenhuma é estado que a tela não sabe mostrar. E-mail já usado no grupo é 409. */
+        post: operations["CreateEmployee"];
         delete?: never;
         options?: never;
         head?: never;
@@ -736,6 +737,112 @@ export interface paths {
         put?: never;
         /** @description Proposto. Conclui a atividade: quem carimba `doneAt` é o servidor, com a hora dele. Verbo próprio, e não `PUT` com `doneAt` preenchido, pela mesma razão do `PATCH` do quadro de tarefas — o painel mostra a LINHA, não o registro inteiro, e um `PUT` montado a partir dela apagaria prazo, responsável e observação. Concluir a já concluída é 409: repetir o carimbo reescreveria a data do que já é histórico. **Não há como desconcluir** — atividade concluída é registro do que aconteceu; o que se refaz é uma atividade nova. */
         post: operations["CompleteActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/employees/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. A ficha, com os campos do vínculo resolvidos pela empresa ativa. */
+        get: operations["GetEmployee"];
+        /** @description Proposto. Substitui os dados de ORGANIZAÇÃO. Não toca no vínculo: cargo, setor e papel mudam por `/link`. */
+        put: operations["UpdateEmployee"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/employees/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Proposto. Substitui o vínculo com a empresa ativa — é por aqui que cargo e setor mudam. Colaborador sem vínculo aqui é 404: alterar o que não existe não vira criação silenciosa. */
+        put: operations["UpdateEmployeeLink"];
+        /** @description Proposto. Vincula à empresa ATIVA da sessão — nunca a uma empresa passada no corpo, que seria escrever no vizinho por parâmetro. Vínculo já existente é 409. */
+        post: operations["LinkEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. Pedidos de venda da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `customerName` e `projectName`; fora da lista é 400. */
+        get: operations["ListOrders"];
+        put?: never;
+        /** @description Proposto. Cria pedido direto, sem orçamento de origem. O número é atribuído aqui, na mesma sequência global do grupo. */
+        post: operations["CreateOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. O documento inteiro, com ambientes e itens. */
+        get: operations["GetOrder"];
+        /** @description Proposto. Substitui o documento INTEIRO. Pedido cancelado não aceita alteração — é 409, não 400. */
+        put: operations["UpdateOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Proposto. Cancela o pedido (`status: cancelled`). Documento não se apaga: a listagem continua mostrando, com a situação. Cancelar duas vezes é 409. */
+        post: operations["CancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quotes/{id}/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Proposto. Converte o orçamento em pedido de venda. No legado a conversão era troca de `Ven_Tipo` no mesmo registro; aqui são dois agregados, então converter é COPIAR — cabeçalho, ambientes e itens, com o preço congelado no momento da conversão. O orçamento fica intacto e rastreável por `OrderDto.quoteId`. Orçamento cancelado é 409, e converter duas vezes também: pedido em duplicata é o erro que o operador não vê até a compra sair dobrada. */
+        post: operations["CreateOrderFromQuote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1993,6 +2100,360 @@ export interface components {
         };
         PagedResultOfActivityDto: {
             rows: components["schemas"]["ActivityDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. A ficha do colaborador — o cadastro que o legado tem em `Funcionario` e que a listagem só arranhava. Os campos vêm de DOIS níveis e o corpo os junta de propósito: nome, documento e contato são da ORGANIZAÇÃO (a mesma pessoa nas duas empresas do grupo), enquanto papel, cargo, setor e as datas de vínculo são da EMPRESA ATIVA — o mesmo colaborador pode ser vendedor numa e gerente na outra (decisão do user, 2026-08-18). Colaborador sem vínculo na empresa ativa devolve os campos do vínculo em `null`, e não 404: ele existe, só não trabalha aqui. */
+        EmployeeDetailDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description CPF. O legado identifica funcionário por ele, e é por isso que não existe código humano nesta ficha. */
+            document?: string | null;
+            /** @description Também é a credencial de acesso: `employees` guarda o hash da senha e o e-mail é único, sem diferença de caixa. Trocar aqui troca o login. */
+            email?: string | null;
+            phone?: string | null;
+            photoUrl?: string | null;
+            /** @description Ativo na ORGANIZAÇÃO. Desligar aqui tira a pessoa de todas as empresas do grupo. */
+            active: boolean;
+            /** @description Papel de PERMISSÃO na empresa ativa (`employee_company.role`) — não é cargo. `null` quando não há vínculo. */
+            role?: string | null;
+            /**
+             * Format: uuid
+             * @description Setor na empresa ativa — `CatalogLookupDto.id`, kind `SETOR`.
+             */
+            sectorId?: string | null;
+            /** @description Nome do setor, resolvido pelo servidor. */
+            sector?: string | null;
+            /**
+             * Format: uuid
+             * @description Cargo na empresa ativa — `CatalogLookupDto.id`, kind `CARGO`.
+             */
+            jobTitleId?: string | null;
+            /** @description Nome do cargo, resolvido pelo servidor. */
+            jobTitle?: string | null;
+            /**
+             * Format: date
+             * @description Admissão NESTA empresa.
+             */
+            hiredAt?: string | null;
+            /**
+             * Format: date
+             * @description Demissão NESTA empresa. Preenchida = vínculo encerrado aqui, sem apagar a pessoa da organização.
+             */
+            dismissedAt?: string | null;
+            /** @description `Atendimento ao cliente` do legado — é quem aparece no combo de Consultor(a) do orçamento. `null` quando não há vínculo. */
+            customerFacing?: boolean | null;
+            /** @description Vínculo ativo NESTA empresa. Separado de `active` porque as duas perguntas são diferentes: sair de uma empresa não é sair do grupo. */
+            linkActive?: boolean | null;
+        };
+        /** @description Proposto. Só o nível ORGANIZAÇÃO. Cargo, setor e papel não entram aqui — moram no vínculo e mudam por `/link`, senão gravar a ficha numa empresa reescreveria em silêncio o cargo que a pessoa tem na outra. **Salário e o resto do bloco de RH ficam fora deste corte**: a pergunta de LGPD sobre dado sensível de funcionário segue sem resposta, e campo sem regra de acesso é pior que campo ausente. `PUT` substitui o registro inteiro: omitir apaga. */
+        EmployeeWriteRequest: {
+            name: string;
+            document: string | null;
+            /** @description Único no produto inteiro, sem diferença de caixa — é a credencial. E-mail repetido é 409, não 400. */
+            email: string | null;
+            phone: string | null;
+            photoUrl?: string | null;
+            active: null | boolean;
+        };
+        /** @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404). */
+        EmployeeLinkRequest: {
+            /** @description Papel de permissão. Conjunto validado pelo servidor; valor fora dele é 400. */
+            role: string;
+            /**
+             * Format: uuid
+             * @description `CatalogLookupDto.id`, kind `SETOR`.
+             */
+            sectorId?: string | null;
+            /**
+             * Format: uuid
+             * @description `CatalogLookupDto.id`, kind `CARGO`.
+             */
+            jobTitleId?: string | null;
+            /** Format: date */
+            hiredAt?: string | null;
+            /** Format: date */
+            dismissedAt?: string | null;
+            customerFacing?: null | boolean;
+            active: null | boolean;
+        };
+        /** @description Proposto. Ambiente da obra dentro do PEDIDO. Mesma forma do ambiente do orçamento e schema próprio de propósito: os dois documentos são agregados distintos (decisão de 2026-08-10), e compartilhar o tipo faria uma mudança no orçamento chegar ao pedido sem ninguém pedir. O nome continua CONGELADO na emissão. */
+        OrderEnvironmentDto: {
+            /**
+             * Format: uuid
+             * @description Id do ambiente no catálogo (`CatalogLookupDto.id`, kind `AMBIENTE`).
+             */
+            code: string;
+            /** @description Nome congelado na emissão. */
+            name: string;
+            /**
+             * Format: int32
+             * @description Ordem de exibição. O PDF do orçamento agrupa por ambiente e vai para o cliente, então a ordem é dado, não apresentação. NÃO vem do legado — `VendaAmbiente` não tem coluna de ordem.
+             */
+            order: number;
+        };
+        /** @description Proposto. Linha do pedido. Snapshot da CONVERSÃO, não do orçamento: o pedido nasce com cópia de descrição, acabamento, tamanho e preço, e repreçar o orçamento depois não move o pedido. */
+        OrderItemDto: {
+            /**
+             * Format: int32
+             * @description Coluna `Item`.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description Ambiente a que o item pertence. `null` = item fora de ambiente, que o legado permite (`VendaProduto.CodAmbiente` é nulável).
+             */
+            environmentCode?: string | null;
+            /**
+             * Format: uuid
+             * @description Variante do catálogo (produto × acabamento × tamanho). `null` quando a linha não veio do catálogo.
+             */
+            variantId?: string | null;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /** @description Acabamento congelado. */
+            finish?: string | null;
+            /** @description Tamanho congelado. */
+            size?: string | null;
+            /**
+             * Format: double
+             * @description Até 3 casas.
+             */
+            quantity: number;
+            unit?: string | null;
+            /**
+             * Format: int64
+             * @description Valor unitário congelado, em centavos.
+             */
+            unitPriceCents: number;
+            /**
+             * Format: int32
+             * @description Desconto do item. Int com 4 casas implícitas: `10000` = 1%.
+             */
+            discountPercent: number;
+            /**
+             * Format: uuid
+             * @description Fornecedor da linha (`PartnerDto.id`).
+             */
+            supplierId?: string | null;
+            supplierName?: string | null;
+            /** @description Código do produto NO fornecedor — a língua em que o item é pedido. */
+            supplierCode?: string | null;
+            supplierDescription?: string | null;
+            /** @description Grupo de produto. */
+            productGroup?: string | null;
+            /** @description Tipo da peça — kind `TIPO_PECA`. */
+            pieceType?: string | null;
+            /**
+             * Format: int64
+             * @description Valor do item. Calculado pelo servidor — a escrita não manda.
+             */
+            totalCents: number;
+        };
+        /** @description Proposto. Linha do pedido na escrita. Sem `totalCents`: quem soma é o servidor. */
+        OrderItemWriteRequest: {
+            /**
+             * Format: int32
+             * @description Coluna `Item`.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description Ambiente a que o item pertence. `null` = item fora de ambiente, que o legado permite (`VendaProduto.CodAmbiente` é nulável).
+             */
+            environmentCode?: string | null;
+            /**
+             * Format: uuid
+             * @description Variante do catálogo (produto × acabamento × tamanho). `null` quando a linha não veio do catálogo.
+             */
+            variantId?: string | null;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /** @description Acabamento congelado. */
+            finish?: string | null;
+            /** @description Tamanho congelado. */
+            size?: string | null;
+            /**
+             * Format: double
+             * @description Até 3 casas.
+             */
+            quantity: number;
+            unit?: string | null;
+            /**
+             * Format: int64
+             * @description Valor unitário congelado, em centavos.
+             */
+            unitPriceCents: number;
+            /**
+             * Format: int32
+             * @description Desconto do item. Int com 4 casas implícitas: `10000` = 1%.
+             */
+            discountPercent: number;
+            /**
+             * Format: uuid
+             * @description Fornecedor da linha (`PartnerDto.id`).
+             */
+            supplierId?: string | null;
+            supplierName?: string | null;
+            /** @description Código do produto NO fornecedor — a língua em que o item é pedido. */
+            supplierCode?: string | null;
+            supplierDescription?: string | null;
+            /** @description Grupo de produto. */
+            productGroup?: string | null;
+            /** @description Tipo da peça — kind `TIPO_PECA`. */
+            pieceType?: string | null;
+        };
+        /** @description Proposto. Pedido de venda na listagem. É a metade que faltava da cadeia do legado (Pedido de Venda → Pedido de Compra → Ordem de Compra): sem pedido, Compras não tem de onde puxar. */
+        OrderDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Número do documento. Sequência GLOBAL do grupo, atribuída pelo servidor — por isso não existe na escrita. No legado `Ven_CodigoPre` já é única entre as empresas, e cliente que escolhe número colide entre elas. */
+            number: string;
+            /** @description Série do documento. */
+            series?: string | null;
+            /**
+             * Format: date
+             * @description Data de emissão.
+             */
+            issuedAt?: string | null;
+            /** Format: uuid */
+            customerId: string;
+            /** @description Nome do cliente na emissão. */
+            customerName: string;
+            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            projectName?: string | null;
+            /**
+             * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
+             * @enum {string}
+             */
+            status: "active" | "cancelled";
+            /**
+             * Format: int64
+             * @description Total do orçamento, em centavos. Calculado pelo servidor.
+             */
+            totalCents: number;
+            /**
+             * Format: uuid
+             * @description Orçamento de origem. `null` quando o pedido foi lançado direto, que o legado permite.
+             */
+            quoteId?: string | null;
+        };
+        /** @description Proposto. O pedido inteiro: cabeçalho, ambientes e itens numa resposta só, pela mesma razão do orçamento — item não tem identidade fora do documento e gravar em N requisições deixaria metade da grade salva. */
+        OrderDetailDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Número do documento. Sequência GLOBAL do grupo, atribuída pelo servidor — por isso não existe na escrita. No legado `Ven_CodigoPre` já é única entre as empresas, e cliente que escolhe número colide entre elas. */
+            number: string;
+            /** @description Série do documento. */
+            series?: string | null;
+            /**
+             * Format: date
+             * @description Data de emissão.
+             */
+            issuedAt?: string | null;
+            /** Format: uuid */
+            customerId: string;
+            /** @description Nome do cliente na emissão. */
+            customerName: string;
+            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            projectName?: string | null;
+            /**
+             * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
+             * @enum {string}
+             */
+            status: "active" | "cancelled";
+            /**
+             * Format: int64
+             * @description Total do orçamento, em centavos. Calculado pelo servidor.
+             */
+            totalCents: number;
+            /** @description `Nº Pasta`. */
+            folderNumber?: string | null;
+            /**
+             * Format: date
+             * @description Data de fechamento.
+             */
+            closedAt?: string | null;
+            /**
+             * Format: uuid
+             * @description Consultor(a) que atende — `EmployeeDto.id`.
+             */
+            salespersonId?: string | null;
+            salespersonName?: string | null;
+            /**
+             * Format: uuid
+             * @description Profissional Externo (arquiteto/especificador) — é `PartnerDto.id` com papel `professional`, não cadastro à parte.
+             */
+            professionalId?: string | null;
+            professionalName?: string | null;
+            /**
+             * @description Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).
+             * @enum {string}
+             */
+            discountMode: "product" | "general";
+            /**
+             * Format: int32
+             * @description Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.
+             */
+            discountPercent: number;
+            /** @description Ambientes do documento, na ordem de exibição. */
+            environments: components["schemas"]["OrderEnvironmentDto"][];
+            items: components["schemas"]["OrderItemDto"][];
+            /**
+             * Format: uuid
+             * @description Orçamento de origem, quando houve conversão.
+             */
+            quoteId?: string | null;
+            /** @description Número do orçamento de origem, resolvido pelo servidor — a tela mostra 'veio do orçamento 1234' sem uma segunda consulta. */
+            quoteNumber?: string | null;
+        };
+        /** @description Proposto. Corpo de criação e de alteração do pedido. `PUT` substitui o documento INTEIRO, itens e ambientes junto. Sem `number` (o servidor atribui), sem `status` (muda por `/cancel`) e sem `quoteId`: a origem se estabelece na conversão e não se reescreve, senão um `PUT` mudaria de qual orçamento o pedido nasceu. */
+        OrderWriteRequest: {
+            /** @description Série do documento. */
+            series?: string | null;
+            /**
+             * Format: date
+             * @description Data de emissão.
+             */
+            issuedAt?: string | null;
+            /** Format: uuid */
+            customerId: string;
+            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            projectName?: string | null;
+            /** @description `Nº Pasta`. */
+            folderNumber?: string | null;
+            /**
+             * Format: date
+             * @description Data de fechamento.
+             */
+            closedAt?: string | null;
+            /**
+             * Format: uuid
+             * @description Consultor(a) que atende — `EmployeeDto.id`.
+             */
+            salespersonId?: string | null;
+            /**
+             * Format: uuid
+             * @description Profissional Externo (arquiteto/especificador) — é `PartnerDto.id` com papel `professional`, não cadastro à parte.
+             */
+            professionalId?: string | null;
+            /**
+             * @description Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).
+             * @enum {string}
+             */
+            discountMode: "product" | "general";
+            /**
+             * Format: int32
+             * @description Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.
+             */
+            discountPercent: number;
+            /** @description Ambientes do documento, na ordem de exibição. */
+            environments: components["schemas"]["OrderEnvironmentDto"][];
+            items: components["schemas"]["OrderItemWriteRequest"][];
+        };
+        PagedResultOfOrderDto: {
+            rows: components["schemas"]["OrderDto"][];
             /** Format: int32 */
             total: number;
         };
@@ -3292,6 +3753,50 @@ export interface operations {
             403: components["responses"]["SemPermissao"];
         };
     };
+    CreateEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListQuotes: {
         parameters: {
             query?: {
@@ -4425,6 +4930,452 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActivityDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateEmployeeLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    LinkEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListOrders: {
+        parameters: {
+            query?: {
+                q?: string;
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Proposto. Mesma mecânica do orçamento: array JSON url-encoded, somado ao `q` com AND. Whitelist deste recurso: `number`, `customerName`, `projectName`, `issuedAt`. Campo fora dela é 400. */
+                filters?: string;
+                /** @description Proposto. Como as condições de `filters` se somam. Padrão `and`. */
+                joinOperator?: components["schemas"]["ListFilterJoin"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateOrderFromQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
                 };
             };
             401: components["responses"]["NaoAutenticado"];
