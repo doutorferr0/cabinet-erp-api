@@ -170,7 +170,14 @@ busca de quem consulta responde diferente por sessão.
 5. Mexeu no contrato? Foi por PR no front — `pnpm sync:contract` + `pnpm codegen`, os dois
 commitados juntos. 6. Commit Conventional ≤50 char, foco no "porquê", **`git add` por
 CAMINHO, nunca `git add -A`**. 7. Push → CI verde (`gh run watch`). CI vermelho = sessão não
-terminou. 8. Registrar progresso em `next-task.md` da memória (protocolo abaixo).
+terminou. 8. **CI verde = mergear a própria PR**, não deixar na fila: `gh pr merge --squash
+--delete-branch`. O merge é seu porque o CI é a guarda — PR verde parada não protege nada,
+só atrasa quem vem depois (11 PRs verdes empilhadas em 18/08). **Vermelho não mergeia, e
+`--admin` para forçar é proibido.** GitHub recusou por divergência (`main` andou)? Rebase na
+`main`, push, esperar o CI de novo, repetir — **uma vez**. Recusou de novo, ou deu conflito
+que não é seu: parar e registrar blocker. Merge é serial: se outro agente entrou na sua
+frente, quem rebase é você. 9. Registrar progresso em `next-task.md` da memória (protocolo
+abaixo).
 
 ## MEMÓRIA — protocolo (repo projetos-claude)
 
