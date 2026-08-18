@@ -19,6 +19,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import openapiGlue from 'fastify-openapi-glue'
 import type { Pool } from 'pg'
 import { rotasDeAtividades } from '../../modules/atividades/rotas.ts'
+import { rotasDeLookups } from '../../modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../../modules/catalogo/rotas.ts'
 import { rotasDeCrm } from '../../modules/crm/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
@@ -92,6 +93,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeSaude(pool),
     ...rotasDeAutenticacao(pool),
     ...rotasDeCatalogo(),
+    ...rotasDeLookups(),
     ...rotasDeParceiros(),
     ...rotasDeOrcamento(),
     ...rotasDeTarefas(),

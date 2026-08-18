@@ -355,12 +355,12 @@ describe('6. o contrato é a fronteira', () => {
     const cookie = await entrar(pessoas.operador.email)
     const r = await app.inject({
       method: 'GET',
-      url: '/api/catalog-lookups',
+      url: '/api/dashboard/summary',
       headers: { cookie },
     })
     expect(r.statusCode).toBe(501)
     expect(r.json()).toMatchObject({ status: 501, type: 'urn:cabinet:erro:nao-implementado' })
-    expect(r.json().detail).toContain('ListCatalogLookups')
+    expect(r.json().detail).toContain('GetDashboardSummary')
   })
 
   it('validação do schema do contrato responde 400 sem handler escrever nada', async () => {
