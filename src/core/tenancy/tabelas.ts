@@ -29,6 +29,8 @@ export const TABELAS_POR_EMPRESA = [
   'quotes',
   'quote_environments',
   'quote_items',
+  'tasks',
+  'todos',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

@@ -23,6 +23,7 @@ import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
 import { rotasDeParceiros } from '../../modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../../modules/pessoas/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
+import { rotasDeTarefas } from '../../modules/tarefas/rotas.ts'
 import { ArmazemDeSessaoPostgres } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
 import { borda } from './borda.ts'
@@ -89,6 +90,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeCatalogo(),
     ...rotasDeParceiros(),
     ...rotasDeOrcamento(),
+    ...rotasDeTarefas(),
     ...rotasDePessoas(),
   }
 
