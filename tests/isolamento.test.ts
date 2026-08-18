@@ -147,6 +147,54 @@ describe('1. recorte entre empresas', () => {
     expect(cadastros.sort()).toEqual([parceiroAbacaxi, parceiroUva].sort())
   })
 
+  it('a MESMA pessoa tem cargo diferente em cada empresa, e nenhuma vê o da outra', async () => {
+    // A forma mais direta de mostrar que o recorte é por LINHA, igual ao caso do
+    // preço da mesma variante: um cadastro só, dois vínculos, e o dado de um
+    // invisível para o outro.
+    //
+    // É também a decisão de modelagem de 2026-08-18 posta à prova no BANCO, e não
+    // só na borda: cargo, setor e datas moram em `employee_company` desde a
+    // `0014` justamente para que a pessoa possa ser vendedora aqui e gerente lá.
+    // Se alguém mover essas colunas para `employees` "para simplificar", este
+    // caso reprova — e reprova antes de a ficha da vizinha aparecer numa tela.
+    const { abacaxi, uva } = banco.cenario
+    const pessoa = await pessoaDeTeste('Dois Cargos, Um Cadastro')
+    const naAbacaxi = await cargoDeTeste('Vendedora na Abacaxi')
+    const naUva = await cargoDeTeste('Gerente na Uva')
+    await vincularComCargo(abacaxi, pessoa, naAbacaxi, '2026-01-05')
+    await vincularComCargo(uva, pessoa, naUva, '2026-07-20')
+
+    const vinculosVistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ job_title_id: string; hired_at: string }>(
+          `SELECT job_title_id, hired_at::text AS hired_at
+             FROM employee_company WHERE employee_id = $1`,
+          [pessoa],
+        )
+        return rows
+      })
+
+    // Positivo primeiro: cada empresa vê UM vínculo, o seu, com o cargo e a
+    // admissão dela. `toEqual` sobre a lista inteira é de propósito — um
+    // `toContainEqual` passaria mesmo com as duas linhas visíveis, que é
+    // exatamente o vazamento que este caso existe para pegar.
+    expect(await vinculosVistos(abacaxi)).toEqual([
+      { job_title_id: naAbacaxi, hired_at: '2026-01-05' },
+    ])
+    expect(await vinculosVistos(uva)).toEqual([{ job_title_id: naUva, hired_at: '2026-07-20' }])
+
+    // E o CADASTRO é compartilhado, como em parceiro: a pessoa é uma só. As duas
+    // metades têm de valer ao mesmo tempo, senão o caso passaria também contra um
+    // schema que duplica pessoa por empresa — o oposto do desenho.
+    for (const empresa of [abacaxi, uva]) {
+      const achados = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query('SELECT id FROM employees WHERE id = $1', [pessoa])
+        return rows.length
+      })
+      expect(achados, `cadastro visto pela empresa ${empresa}`).toBe(1)
+    }
+  })
+
   it('o DOCUMENTO não atravessa — cabeçalho, ambiente e item, os três', async () => {
     // Orçamento é o primeiro agregado do schema, e por isso o caso confere as
     // TRÊS tabelas. Recortar só o cabeçalho deixaria a grade de itens de uma
@@ -400,6 +448,26 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.message.toLowerCase()).toContain('row-level security')
   })
 
+  it('não dá para MOVER um vínculo de colaborador para a outra empresa', async () => {
+    // O mesmo `WITH CHECK` do caso acima, agora sobre a tabela onde ele decide
+    // PERMISSÃO e não preço. Sem ele, quem já opera a abacaxi se muda para a uva
+    // com um UPDATE de uma coluna — e chega lá com o papel que tem aqui, sem que
+    // ninguém da uva tenha concedido nada.
+    const { abacaxi, uva } = banco.cenario
+    const pessoa = await pessoaDeTeste('Tenta Se Mudar Sozinha')
+    await vincularComCargo(abacaxi, pessoa, null, null)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query('UPDATE employee_company SET tenant_id = $1 WHERE employee_id = $2', [
+          uva,
+          pessoa,
+        ])
+      }),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
   it('preço só existe para variante que existe — a FK segue valendo', async () => {
     // Depois da `0005` esta FK é SIMPLES, e não composta: a variante não pertence
     // a empresa nenhuma, então não há cruzamento a proibir. O que ela ainda
@@ -636,6 +704,45 @@ async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> 
       [empresa, id, ambiente],
     )
     return id
+  })
+}
+
+/** Pessoa no cadastro da ORGANIZAÇÃO — fora de `comEmpresa`, porque não há empresa a declarar. */
+async function pessoaDeTeste(nome: string): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO employees (email, name, password_hash)
+     VALUES ($1, $2, 'nao-e-hash-de-verdade') RETURNING id`,
+    [`${Math.random().toString(36).slice(2, 10)}@cabinet.test`, nome],
+  )
+  return rows[0]?.id as string
+}
+
+/** Um cargo em `catalog_lookups`, que também é da ORGANIZAÇÃO e vale para as duas. */
+async function cargoDeTeste(nome: string): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name) VALUES ('CARGO', $1, $2) RETURNING id`,
+    [`CARGO-${Math.random().toString(36).slice(2, 10)}`, nome],
+  )
+  return rows[0]?.id as string
+}
+
+/**
+ * O vínculo com a empresa — a parte que NÃO é compartilhada. Semeado pelo DONO e
+ * ainda assim dentro de `comEmpresa`: com `FORCE` valendo, nem o dono escapa da
+ * política, e o próprio seed é a primeira prova de que o `WITH CHECK` está lá.
+ */
+async function vincularComCargo(
+  empresa: string,
+  pessoa: string,
+  cargo: string | null,
+  admissao: string | null,
+): Promise<void> {
+  await comEmpresa(banco.dono, empresa, async (cliente) => {
+    await cliente.query(
+      `INSERT INTO employee_company (tenant_id, employee_id, role, job_title_id, hired_at)
+       VALUES ($1, $2, 'operator-full', $3, $4)`,
+      [empresa, pessoa, cargo, admissao],
+    )
   })
 }
 
