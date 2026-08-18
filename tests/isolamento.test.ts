@@ -122,6 +122,39 @@ describe('1. recorte entre empresas', () => {
     expect(sobrou).toBe(1)
   })
 
+  it('movimento de estoque é da empresa que o fez, e só dela', async () => {
+    // O kardex é por empresa desde a `0008`: a variante é do grupo, o movimento
+    // não. É o caso de recorte da tabela nova — sem ele, `stock_movements`
+    // entraria na prova negativa sem nunca ter ficado vermelha por si.
+    const { abacaxi, uva, varianteUva } = banco.cenario
+
+    await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO stock_movements (tenant_id, variant_id, delta, balance_after, reason)
+         VALUES ($1, $2, 5, 15, 'caso de isolamento')`,
+        [abacaxi, varianteUva],
+      )
+    })
+
+    const daAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM stock_movements WHERE variant_id = $1',
+        [varianteUva],
+      )
+      return rows[0]?.n
+    })
+    const daUva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM stock_movements WHERE variant_id = $1',
+        [varianteUva],
+      )
+      return rows[0]?.n
+    })
+
+    expect(daAbacaxi).toBe(1)
+    expect(daUva).toBe(0)
+  })
+
   it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
     // Parceiro tem a mesma forma de produto — cadastro no grupo, vínculo na
     // empresa — e as duas metades têm de valer ao mesmo tempo.
@@ -686,22 +719,24 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
     }
   })
 
-  it.each(["UPDATE audit_log SET action = 'x'", 'DELETE FROM audit_log'])(
-    'audit_log é append-only: %s',
-    async (comando) => {
-      // Não é promessa do código: é o `GRANT SELECT, INSERT` da migração. Nem um
-      // bug de serviço, nem uma credencial de runtime vazada apaga o rastro.
-      const cliente = await banco.runtime.connect()
-      try {
-        await cliente.query('BEGIN')
-        const erro = await capturar(() => cliente.query(comando))
-        expect(erro.message.toLowerCase()).toContain('permission denied')
-      } finally {
-        await cliente.query('ROLLBACK').catch(() => {})
-        cliente.release()
-      }
-    },
-  )
+  it.each([
+    "UPDATE audit_log SET action = 'x'",
+    'DELETE FROM audit_log',
+    "UPDATE stock_movements SET reason = 'x'",
+    'DELETE FROM stock_movements',
+  ])('append-only por GRANT: %s', async (comando) => {
+    // Não é promessa do código: é o `GRANT SELECT, INSERT` da migração. Nem um
+    // bug de serviço, nem uma credencial de runtime vazada apaga o rastro.
+    const cliente = await banco.runtime.connect()
+    try {
+      await cliente.query('BEGIN')
+      const erro = await capturar(() => cliente.query(comando))
+      expect(erro.message.toLowerCase()).toContain('permission denied')
+    } finally {
+      await cliente.query('ROLLBACK').catch(() => {})
+      cliente.release()
+    }
+  })
 })
 
 // --- 5. o catálogo, não o comportamento ---------------------------------------
