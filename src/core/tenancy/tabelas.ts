@@ -34,6 +34,8 @@ export const TABELAS_POR_EMPRESA = [
   'todos',
   'crm_pipelines',
   'crm_stages',
+  'crm_lost_reasons',
+  'crm_opportunities',
   // O Planner traz a FK composta em DOIS degraus (`plan_phases` → `projects`,
   // `plan_items` → `plan_phases`). É a mesma razão do orçamento: o RLS filtra
   // LINHA e não valida REFERÊNCIA, então sem `tenant_id` na chave estrangeira a

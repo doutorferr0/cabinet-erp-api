@@ -461,6 +461,55 @@ describe('1. recorte entre empresas', () => {
     expect(status).toBe('todo')
   })
 
+  it('oportunidade e motivo de perda não atravessam', async () => {
+    // As duas tabelas da `0012`. A oportunidade é o registro mais sensível do
+    // CRM: carrega valor previsto e contato do cliente, e é o que a concorrente
+    // do grupo não pode ler.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await oportunidadeDeTeste(abacaxi, 'Negócio da abacaxi')
+    const daUva = await oportunidadeDeTeste(uva, 'Negócio da uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const negocios = await cliente.query<{ id: string }>('SELECT id FROM crm_opportunities')
+        const motivos = await cliente.query<{ id: string }>('SELECT id FROM crm_lost_reasons')
+        return {
+          negocios: negocios.rows.map((r) => r.id),
+          motivos: motivos.rows.map((r) => r.id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    expect(naAbacaxi.negocios).toContain(daAbacaxi.oportunidade)
+    expect(naAbacaxi.motivos).toContain(daAbacaxi.motivo)
+    expect(naAbacaxi.negocios).not.toContain(daUva.oportunidade)
+    expect(naAbacaxi.motivos).not.toContain(daUva.motivo)
+    expect(naUva.negocios).not.toContain(daAbacaxi.oportunidade)
+  })
+
+  it('cartão NÃO pende de estágio de outro funil — a FK leva o funil junto', async () => {
+    // A garantia que o contrato pede pelo nome ("sempre do MESMO funil, FK
+    // composta no banco"). O ataque: apontar o cartão para uma coluna que existe,
+    // é da MESMA empresa, e pertence a outro quadro. A política aprova — a linha
+    // é legitimamente da empresa —, e quem recusa é a chave composta.
+    const { abacaxi } = banco.cenario
+    const primeiro = await oportunidadeDeTeste(abacaxi, 'No funil A')
+    const segundo = await oportunidadeDeTeste(abacaxi, 'No funil B')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query('UPDATE crm_opportunities SET stage_id = $2 WHERE id = $1', [
+          primeiro.oportunidade,
+          segundo.estagio,
+        ])
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_crm_opportunities_estagio')
+  })
+
   it('o funil PADRÃO é único por empresa — e as duas podem ter o seu', async () => {
     // O índice único parcial `(tenant_id) WHERE is_default` tem de ser POR
     // EMPRESA. Um índice global sobre `is_default` deixaria a segunda empresa do
@@ -1057,6 +1106,40 @@ async function atividadeDeTeste(empresa: string, alvo: string, titulo: string): 
       [empresa, alvo, titulo],
     )
     return rows[0]?.id as string
+  })
+}
+
+/** Um funil com estágio, um motivo de perda e uma oportunidade dentro. */
+async function oportunidadeDeTeste(
+  empresa: string,
+  titulo: string,
+): Promise<{ oportunidade: string; motivo: string; estagio: string }> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const funil = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_pipelines (tenant_id, name) VALUES ($1,$2) RETURNING id`,
+      [empresa, `Funil de ${titulo}`],
+    )
+    const funilId = funil.rows[0]?.id as string
+    const estagio = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_stages (tenant_id, pipeline_id, name, sort) VALUES ($1,$2,'Contato',1)
+       RETURNING id`,
+      [empresa, funilId],
+    )
+    const estagioId = estagio.rows[0]?.id as string
+    const motivo = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_lost_reasons (tenant_id, name) VALUES ($1,$2) RETURNING id`,
+      [empresa, `Motivo de ${titulo}`],
+    )
+    const negocio = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_opportunities (tenant_id, name, pipeline_id, stage_id)
+       VALUES ($1,$2,$3,$4) RETURNING id`,
+      [empresa, titulo, funilId, estagioId],
+    )
+    return {
+      oportunidade: negocio.rows[0]?.id as string,
+      motivo: motivo.rows[0]?.id as string,
+      estagio: estagioId,
+    }
   })
 }
 

@@ -21,6 +21,8 @@ import type { Pool } from 'pg'
 import { rotasDeAtividades } from '../../modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../../modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../../modules/catalogo/rotas.ts'
+import { rotasDeOportunidades } from '../../modules/crm/oportunidades.ts'
+import { rotasDePerdas } from '../../modules/crm/perdas.ts'
 import { rotasDeCrm } from '../../modules/crm/rotas.ts'
 import { rotasDeEstoque } from '../../modules/estoque/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
@@ -100,6 +102,8 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeOrcamento(),
     ...rotasDeTarefas(),
     ...rotasDeCrm(),
+    ...rotasDeOportunidades(),
+    ...rotasDePerdas(),
     ...rotasDePessoas(),
     ...rotasDePlanner(),
     ...rotasDeVendas(),
