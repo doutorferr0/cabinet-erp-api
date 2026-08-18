@@ -195,6 +195,44 @@ describe('1. recorte entre empresas', () => {
     }
   })
 
+  it('o PLANO não atravessa — projeto, fase e barra, os três degraus', async () => {
+    // O Planner é o segundo agregado do schema e o primeiro com TRÊS degraus
+    // encadeados. Recortar só o projeto deixaria as barras de uma empresa
+    // legíveis pela outra por uma consulta que nem cita `projects` — e o gantt
+    // não precisa do projeto para desenhar a linha, só da fase.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await planoDeTeste(abacaxi, 'Obra da Abacaxi')
+    const daUva = await planoDeTeste(uva, 'Obra da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const projetos = await cliente.query<{ id: string }>('SELECT id FROM projects')
+        const fases = await cliente.query<{ id: string }>('SELECT id FROM plan_phases')
+        const barras = await cliente.query<{ id: string }>('SELECT id FROM plan_items')
+        return {
+          projetos: projetos.rows.map((r) => r.id),
+          fases: fases.rows.map((r) => r.id),
+          barras: barras.rows.map((r) => r.id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê o seu, nos três degraus.
+    expect(naAbacaxi.projetos).toContain(daAbacaxi.projeto)
+    expect(naAbacaxi.fases).toContain(daAbacaxi.fase)
+    expect(naAbacaxi.barras).toContain(daAbacaxi.barra)
+
+    // Negativo: e só isso. As três asserções são separadas de propósito — uma
+    // política esquecida em `plan_items` passaria despercebida se o caso olhasse
+    // só o projeto, que é o degrau que a rota consulta primeiro.
+    expect(naAbacaxi.projetos).not.toContain(daUva.projeto)
+    expect(naAbacaxi.fases).not.toContain(daUva.fase)
+    expect(naAbacaxi.barras).not.toContain(daUva.barra)
+    expect(naUva.barras).not.toContain(daAbacaxi.barra)
+  })
+
   it('o DOCUMENTO não atravessa — cabeçalho, ambiente e item, os três', async () => {
     // Orçamento é o primeiro agregado do schema, e por isso o caso confere as
     // TRÊS tabelas. Recortar só o cabeçalho deixaria a grade de itens de uma
@@ -510,6 +548,31 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_quote_items_quote')
   })
+
+  it('barra NÃO pende da fase de outra empresa — a FK composta, no segundo degrau', async () => {
+    // O mesmo ataque do item de orçamento, agora com um degrau a mais: a uva
+    // grava uma barra apontando para a FASE da abacaxi. O `tenant_id` da linha é
+    // o dela, então o `WITH CHECK` da política APROVA — a linha é legitimamente
+    // sua. Quem recusa é a chave composta, que não encontra
+    // `(uva, fase-da-abacaxi)` em `plan_phases`.
+    //
+    // Sem ela, o gantt de um projeto teria barras de duas empresas na mesma
+    // faixa, e nenhuma consulta do módulo perceberia: ele lê os itens PELA fase.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await planoDeTeste(abacaxi, 'Faixa alvo do vizinho')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO plan_items (tenant_id, phase_id, label, kind, starts_on, ends_on)
+           VALUES ($1, $2, 'Barra intrusa', 'task', '2026-01-01', '2026-01-02')`,
+          [uva, daAbacaxi.fase],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_plan_items_phase')
+  })
 })
 
 // --- 4. a aplicação não desliga nem burla a política --------------------------
@@ -743,6 +806,36 @@ async function vincularComCargo(
        VALUES ($1, $2, 'operator-full', $3, $4)`,
       [empresa, pessoa, cargo, admissao],
     )
+  })
+}
+
+/**
+ * Um plano inteiro — projeto, uma fase e uma barra dentro dela. Os TRÊS degraus,
+ * porque é o encadeamento que o caso mede: fase e barra semeadas soltas não
+ * provariam que a FK composta liga cada degrau ao anterior DA MESMA empresa.
+ */
+async function planoDeTeste(
+  empresa: string,
+  nome: string,
+): Promise<{ projeto: string; fase: string; barra: string }> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const projeto = await cliente.query<{ id: string }>(
+      "INSERT INTO projects (tenant_id, name, status) VALUES ($1,$2,'active') RETURNING id",
+      [empresa, nome],
+    )
+    const projetoId = projeto.rows[0]?.id as string
+    const fase = await cliente.query<{ id: string }>(
+      `INSERT INTO plan_phases (tenant_id, project_id, name, starts_on, ends_on)
+       VALUES ($1, $2, 'Fase de teste', '2026-01-01', '2026-01-31') RETURNING id`,
+      [empresa, projetoId],
+    )
+    const faseId = fase.rows[0]?.id as string
+    const barra = await cliente.query<{ id: string }>(
+      `INSERT INTO plan_items (tenant_id, phase_id, label, kind, starts_on, ends_on)
+       VALUES ($1, $2, 'Barra de teste', 'task', '2026-01-05', '2026-01-09') RETURNING id`,
+      [empresa, faseId],
+    )
+    return { projeto: projetoId, fase: faseId, barra: barra.rows[0]?.id as string }
   })
 }
 
