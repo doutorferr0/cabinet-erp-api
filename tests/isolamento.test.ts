@@ -183,6 +183,62 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.documentos).not.toContain(daAbacaxi)
     expect(naUva.itens).not.toContain(daAbacaxi)
   })
+
+  it('quadro de tarefas e lista "A fazer" não atravessam', async () => {
+    // As duas tabelas da `0009`. O quadro é a tela mais compartilhada do produto
+    // — todo mundo abre —, e é exatamente o tipo de recurso em que "aparecer um
+    // cartão a mais" não levanta suspeita nenhuma de quem olha.
+    const { abacaxi, uva } = banco.cenario
+    const cartaoAbacaxi = await tarefaDeTeste(abacaxi, 'Cartão da abacaxi')
+    const cartaoUva = await tarefaDeTeste(uva, 'Cartão da uva')
+    const lembreteAbacaxi = await lembreteDeTeste(abacaxi, 'Lembrete da abacaxi')
+    const lembreteUva = await lembreteDeTeste(uva, 'Lembrete da uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const cartoes = await cliente.query<{ id: string }>('SELECT id FROM tasks')
+        const lembretes = await cliente.query<{ id: string }>('SELECT id FROM todos')
+        return {
+          cartoes: cartoes.rows.map((r) => r.id),
+          lembretes: lembretes.rows.map((r) => r.id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    expect(naAbacaxi.cartoes).toContain(cartaoAbacaxi)
+    expect(naAbacaxi.lembretes).toContain(lembreteAbacaxi)
+    expect(naAbacaxi.cartoes).not.toContain(cartaoUva)
+    expect(naAbacaxi.lembretes).not.toContain(lembreteUva)
+    expect(naUva.cartoes).not.toContain(cartaoAbacaxi)
+    expect(naUva.lembretes).not.toContain(lembreteAbacaxi)
+  })
+
+  it('UPDATE de tarefa não alcança o cartão da outra empresa', async () => {
+    // Mover cartão de coluna é a operação mais frequente do quadro, e é `UPDATE`
+    // sem `WHERE tenant_id` — o `USING` da política é quem impede que ela pegue
+    // o cartão da vizinha. Sem ele, arrastar um cartão mudaria o quadro alheio.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await tarefaDeTeste(abacaxi, 'Alvo do vizinho')
+
+    const alcancadas = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rowCount } = await cliente.query(`UPDATE tasks SET status = 'done' WHERE id = $1`, [
+        daAbacaxi,
+      ])
+      return rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const status = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ status: string }>(
+        'SELECT status FROM tasks WHERE id = $1',
+        [daAbacaxi],
+      )
+      return rows[0]?.status
+    })
+    expect(status).toBe('todo')
+  })
 })
 
 // --- 2. sem empresa declarada: zero linhas, sem erro --------------------------
@@ -527,6 +583,29 @@ async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> 
       [empresa, id, ambiente],
     )
     return id
+  })
+}
+
+/** Um cartão do quadro, semeado pelo DONO e ainda assim sob a política. */
+async function tarefaDeTeste(empresa: string, titulo: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO tasks (tenant_id, title, status, priority) VALUES ($1,$2,'todo','medium')
+       RETURNING id`,
+      [empresa, titulo],
+    )
+    return rows[0]?.id as string
+  })
+}
+
+/** Um item da lista "A fazer". */
+async function lembreteDeTeste(empresa: string, titulo: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      'INSERT INTO todos (tenant_id, title) VALUES ($1,$2) RETURNING id',
+      [empresa, titulo],
+    )
+    return rows[0]?.id as string
   })
 }
 
