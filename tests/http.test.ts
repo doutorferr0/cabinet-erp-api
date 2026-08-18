@@ -179,8 +179,8 @@ describe('3. listagem de produtos', () => {
     //
     // **O que É por empresa continua sendo — só não aparece AQUI.** Preço,
     // estoque e mínimo vivem em `product_tenant` e saem em `ProductVariantDto`,
-    // via `GET /api/products/{id}`, que ainda não está implementado. Quem prova o
-    // recorte deles hoje é a bateria de isolamento.
+    // via `GET /api/products/{id}` — que já está de pé, e cujo recorte
+    // `catalogo.test.ts` prova com a MESMA variante custando dois preços.
     const cookie = await entrar(pessoas.operador.email)
     const naAbacaxi = await app.inject({ method: 'GET', url: '/api/products', headers: { cookie } })
 
