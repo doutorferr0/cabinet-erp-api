@@ -215,6 +215,33 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.lembretes).not.toContain(lembreteAbacaxi)
   })
 
+  it('funil e estágio do CRM não atravessam', async () => {
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await funilDeTeste(abacaxi, 'Funil da abacaxi')
+    const daUva = await funilDeTeste(uva, 'Funil da uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const funis = await cliente.query<{ id: string }>('SELECT id FROM crm_pipelines')
+        const estagios = await cliente.query<{ pipeline_id: string }>(
+          'SELECT pipeline_id FROM crm_stages',
+        )
+        return {
+          funis: funis.rows.map((r) => r.id),
+          estagios: estagios.rows.map((r) => r.pipeline_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    expect(naAbacaxi.funis).toContain(daAbacaxi)
+    expect(naAbacaxi.estagios).toContain(daAbacaxi)
+    expect(naAbacaxi.funis).not.toContain(daUva)
+    expect(naAbacaxi.estagios).not.toContain(daUva)
+    expect(naUva.funis).not.toContain(daAbacaxi)
+  })
+
   it('UPDATE de tarefa não alcança o cartão da outra empresa', async () => {
     // Mover cartão de coluna é a operação mais frequente do quadro, e é `UPDATE`
     // sem `WHERE tenant_id` — o `USING` da política é quem impede que ela pegue
@@ -238,6 +265,32 @@ describe('1. recorte entre empresas', () => {
       return rows[0]?.status
     })
     expect(status).toBe('todo')
+  })
+
+  it('o funil PADRÃO é único por empresa — e as duas podem ter o seu', async () => {
+    // O índice único parcial `(tenant_id) WHERE is_default` tem de ser POR
+    // EMPRESA. Um índice global sobre `is_default` deixaria a segunda empresa do
+    // grupo sem poder marcar o padrão dela — e o sintoma seria "erro ao salvar"
+    // numa tela que funciona na outra empresa.
+    const { abacaxi, uva } = banco.cenario
+    await funilDeTeste(abacaxi, 'Padrão da abacaxi', true)
+    await funilDeTeste(uva, 'Padrão da uva', true)
+
+    for (const empresa of [abacaxi, uva]) {
+      const padroes = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM crm_pipelines WHERE is_default',
+        )
+        return rows[0]?.n
+      })
+      expect(padroes).toBe(1)
+    }
+
+    // E a segunda marcação na MESMA empresa é recusada pelo banco, não pelo
+    // código: é isso que faz a promessa do servidor ser verificável.
+    const erro = await capturar(() => funilDeTeste(abacaxi, 'Segundo padrão', true))
+    expect(erro.code).toBe('23505')
+    expect(erro.message).toContain('uq_crm_pipelines_padrao')
   })
 })
 
@@ -606,6 +659,22 @@ async function lembreteDeTeste(empresa: string, titulo: string): Promise<string>
       [empresa, titulo],
     )
     return rows[0]?.id as string
+  })
+}
+
+/** Um funil com um estágio dentro, semeado pelo DONO e ainda assim sob a política. */
+async function funilDeTeste(empresa: string, nome: string, padrao = false): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_pipelines (tenant_id, name, is_default) VALUES ($1,$2,$3) RETURNING id`,
+      [empresa, nome, padrao],
+    )
+    const id = rows[0]?.id as string
+    await cliente.query(
+      `INSERT INTO crm_stages (tenant_id, pipeline_id, name, sort) VALUES ($1,$2,'Contato',1)`,
+      [empresa, id],
+    )
+    return id
   })
 }
 
