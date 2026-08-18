@@ -13,6 +13,13 @@
  * E a bateria inteira é falsificável: `pnpm test:prova-negativa` desliga o RLS de
  * propósito e exige que ela fique VERMELHA. Bateria verde que não sabe ficar
  * vermelha não mede nada.
+ *
+ * **O sujeito mudou na migração `0005` e vale saber por quê.** Antes os casos
+ * usavam `products`, que era por empresa. Hoje o catálogo é da ORGANIZAÇÃO e o
+ * que varia entre empresas é `product_tenant` — preço, estoque, mínimo. Os casos
+ * seguem os mesmos; o que eles recortam é que passou a ser o dado que de fato é
+ * de uma empresa só. Testar isolamento sobre dado compartilhado provaria o
+ * contrário do desenho.
  */
 
 import { Pool } from 'pg'
@@ -34,44 +41,69 @@ afterAll(async () => {
 // --- 1. uma empresa não enxerga a outra ---------------------------------------
 
 describe('1. recorte entre empresas', () => {
-  it('listagem sem WHERE no código só vê a empresa declarada', async () => {
-    const { abacaxi, uva, codigoAbacaxi, codigoUva } = banco.cenario
+  it('consulta sem WHERE no código só vê a empresa declarada', async () => {
+    const { abacaxi, uva, varianteAbacaxi, varianteUva } = banco.cenario
 
     // Repare que a consulta NÃO tem `WHERE tenant_id`. Quem recorta é o banco.
-    const daAbacaxi = await codigos(abacaxi)
-    const daUva = await codigos(uva)
+    const daAbacaxi = await precos(abacaxi)
+    const daUva = await precos(uva)
 
     // Positivo: cada uma vê o que é dela.
-    expect(daAbacaxi).toContain(codigoAbacaxi)
-    expect(daUva).toContain(codigoUva)
-    // Negativo: e só isso.
-    expect(daAbacaxi).not.toContain(codigoUva)
-    expect(daUva).not.toContain(codigoAbacaxi)
+    expect(daAbacaxi).toContainEqual({ variante: varianteAbacaxi, preco: '49900' })
+    expect(daUva).toContainEqual({ variante: varianteUva, preco: '39900' })
+    // Negativo: e só isso. A MESMA variante tem preço diferente nas duas, e
+    // nenhuma enxerga o preço da outra — que é a forma mais direta de mostrar
+    // que o recorte é por linha, não por tabela.
+    expect(daAbacaxi).toContainEqual({ variante: varianteUva, preco: '51900' })
+    expect(daUva).not.toContainEqual({ variante: varianteUva, preco: '51900' })
+    expect(daUva.map((p) => p.variante)).not.toContain(varianteAbacaxi)
+  })
+
+  it('o CATÁLOGO, ao contrário, é compartilhado — e isso é o desenho', async () => {
+    // Produto e variante são da ORGANIZAÇÃO desde a `0005`: o contrato não tem
+    // campo de empresa em `ProductWriteRequest`, e `POST /api/partners/{id}/link`
+    // não tem equivalente em produto porque não é preciso. Se alguém "consertar"
+    // isto pondo `tenant_id` de volta, as duas empresas do grupo passam a digitar
+    // o mesmo catálogo duas vezes — e este teste avisa.
+    const { abacaxi, uva, produtoAbacaxi, produtoUva } = banco.cenario
+
+    for (const empresa of [abacaxi, uva]) {
+      const vistos = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ id: string }>(
+          'SELECT id FROM products WHERE id = ANY($1)',
+          [[produtoAbacaxi, produtoUva]],
+        )
+        return rows.map((r) => r.id).sort()
+      })
+      expect(vistos).toEqual([produtoAbacaxi, produtoUva].sort())
+    }
   })
 
   it('UPDATE não alcança linha de outra empresa', async () => {
-    const { abacaxi, codigoAbacaxi, codigoUva } = banco.cenario
+    const { abacaxi, uva, varianteUva } = banco.cenario
 
     // Não dá erro: simplesmente não encontra linha. Testar separado do SELECT
     // importa porque uma política `FOR SELECT` sozinha deixaria a escrita passar.
     const { proprio, alheio } = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-      const p = await cliente.query('UPDATE products SET description = $1 WHERE code = $2', [
-        'renomeado pelo dono legítimo',
-        codigoAbacaxi,
-      ])
-      const a = await cliente.query('UPDATE products SET description = $1 WHERE code = $2', [
-        'não deveria acontecer',
-        codigoUva,
-      ])
+      const p = await cliente.query(
+        'UPDATE product_tenant SET stock_qty = 7 WHERE variant_id = $1',
+        [varianteUva],
+      )
+      const a = await cliente.query(
+        'UPDATE product_tenant SET stock_qty = 99 WHERE tenant_id = $1 AND variant_id = $2',
+        [uva, varianteUva],
+      )
       return { proprio: p.rowCount, alheio: a.rowCount }
     })
 
+    // A linha da ABACAXI para essa variante existe e foi alcançada; a da UVA,
+    // pedida pelo id da empresa dela, não — a política some com ela antes.
     expect(proprio).toBe(1)
     expect(alheio).toBe(0)
   })
 
   it('DELETE não alcança linha de outra empresa', async () => {
-    const { abacaxi, uva, codigoUva } = banco.cenario
+    const { abacaxi, uva, varianteUva } = banco.cenario
 
     const removidas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
       const r = await cliente.query('DELETE FROM product_tenant WHERE tenant_id = $1', [uva])
@@ -81,11 +113,38 @@ describe('1. recorte entre empresas', () => {
 
     // Positivo, e ao mesmo tempo a prova de que a linha da UVA continua lá.
     const sobrou = await comEmpresa(banco.runtime, uva, async (cliente) => {
-      const r = await cliente.query('SELECT count(*)::int AS n FROM product_tenant')
-      return r.rows[0]?.n as number
+      const r = await cliente.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM product_tenant WHERE variant_id = $1',
+        [varianteUva],
+      )
+      return r.rows[0]?.n
     })
     expect(sobrou).toBe(1)
-    expect(await codigos(uva)).toContain(codigoUva)
+  })
+
+  it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
+    // Parceiro tem a mesma forma de produto — cadastro no grupo, vínculo na
+    // empresa — e as duas metades têm de valer ao mesmo tempo.
+    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
+
+    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ partner_id: string }>(
+        'SELECT partner_id FROM partner_tenant',
+      )
+      return rows.map((r) => r.partner_id)
+    })
+
+    expect(vistosPelaAbacaxi).toContain(parceiroAbacaxi)
+    expect(vistosPelaAbacaxi).not.toContain(parceiroUva)
+
+    const cadastros = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        'SELECT id FROM partners WHERE id = ANY($1)',
+        [[parceiroAbacaxi, parceiroUva]],
+      )
+      return rows.map((r) => r.id)
+    })
+    expect(cadastros.sort()).toEqual([parceiroAbacaxi, parceiroUva].sort())
   })
 })
 
@@ -97,11 +156,11 @@ describe('2. omissão devolve vazio, nunca dado alheio', () => {
 
     // Positivo: com empresa, vem coisa. Sem esta metade o teste passaria contra
     // um banco vazio, contra uma tabela inexistente, contra qualquer coisa.
-    expect((await codigos(abacaxi)).length).toBeGreaterThan(0)
+    expect((await precos(abacaxi)).length).toBeGreaterThan(0)
 
     const cliente = await banco.runtime.connect()
     try {
-      const { rows } = await cliente.query('SELECT code FROM products')
+      const { rows } = await cliente.query('SELECT variant_id FROM product_tenant')
       expect(rows).toEqual([])
     } finally {
       cliente.release()
@@ -117,7 +176,7 @@ describe('2. omissão devolve vazio, nunca dado alheio', () => {
     try {
       await cliente.query('BEGIN')
       await declararEmpresa(cliente, '')
-      const { rows } = await cliente.query('SELECT code FROM products')
+      const { rows } = await cliente.query('SELECT variant_id FROM product_tenant')
       await cliente.query('COMMIT')
       expect(rows).toEqual([])
     } finally {
@@ -133,14 +192,16 @@ describe('2. omissão devolve vazio, nunca dado alheio', () => {
     const pool = new Pool({ connectionString: banco.urlRuntime, max: 1 })
     try {
       const comEmpresaDeclarada = await comEmpresa(pool, banco.cenario.abacaxi, async (c) => {
-        const r = await c.query('SELECT count(*)::int AS n FROM products')
+        const r = await c.query<{ n: number }>('SELECT count(*)::int AS n FROM product_tenant')
         return r.rows[0]?.n as number
       })
       expect(comEmpresaDeclarada).toBeGreaterThan(0)
 
       const cliente = await pool.connect()
       try {
-        const { rows } = await cliente.query('SELECT count(*)::int AS n FROM products')
+        const { rows } = await cliente.query<{ n: number }>(
+          'SELECT count(*)::int AS n FROM product_tenant',
+        )
         expect(rows[0]?.n).toBe(0)
       } finally {
         cliente.release()
@@ -155,22 +216,22 @@ describe('2. omissão devolve vazio, nunca dado alheio', () => {
 
 describe('3. escrita não atravessa a fronteira', () => {
   it('INSERT com tenant_id de outra empresa é recusado pelo WITH CHECK', async () => {
-    const { abacaxi, uva } = banco.cenario
+    const { abacaxi, uva, produtoAbacaxi } = banco.cenario
+    const nova = await varianteNova(produtoAbacaxi)
 
     // Positivo: o mesmo INSERT, na própria empresa, funciona.
     await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-      await cliente.query('INSERT INTO products (tenant_id, code, description) VALUES ($1,$2,$3)', [
-        abacaxi,
-        `LEGITIMO-${sufixo()}`,
-        'produto da própria empresa',
-      ])
+      await cliente.query(
+        'INSERT INTO product_tenant (tenant_id, variant_id, price_cents) VALUES ($1,$2,1000)',
+        [abacaxi, nova],
+      )
     })
 
     const erro = await capturar(() =>
       comEmpresa(banco.runtime, abacaxi, async (cliente) => {
         await cliente.query(
-          'INSERT INTO products (tenant_id, code, description) VALUES ($1,$2,$3)',
-          [uva, `CONTRABANDO-${sufixo()}`, 'gravado em nome da outra empresa'],
+          'INSERT INTO product_tenant (tenant_id, variant_id, price_cents) VALUES ($1,$2,1000)',
+          [uva, nova],
         )
       }),
     )
@@ -180,77 +241,29 @@ describe('3. escrita não atravessa a fronteira', () => {
   it('UPDATE não consegue MOVER a linha para outra empresa', async () => {
     // O `WITH CHECK` da política de UPDATE, isolado: sem ele, `USING` deixaria
     // ler e alterar a própria linha — inclusive trocando o dono dela.
-    const { abacaxi, uva, codigoAbacaxi } = banco.cenario
+    const { abacaxi, uva, varianteAbacaxi } = banco.cenario
 
     const erro = await capturar(() =>
       comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-        await cliente.query('UPDATE products SET tenant_id = $1 WHERE code = $2', [
+        await cliente.query('UPDATE product_tenant SET tenant_id = $1 WHERE variant_id = $2', [
           uva,
-          codigoAbacaxi,
+          varianteAbacaxi,
         ])
       }),
     )
     expect(erro.message.toLowerCase()).toContain('row-level security')
   })
 
-  it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
-    // Parceiro é a primeira tabela de DOIS níveis, e os dois têm de valer ao
-    // mesmo tempo: `partner_tenant` recorta (tem `tenant_id`), `partners` não
-    // (é da organização). Se alguém "consertar" o cadastro pondo `tenant_id`
-    // nele, `POST /api/partners/{id}/link` perde o sentido — a segunda empresa
-    // passaria a precisar de um segundo cadastro com o mesmo CNPJ.
-    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
-
-    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-      const { rows } = await cliente.query<{ partner_id: string }>(
-        'SELECT partner_id FROM partner_tenant',
-      )
-      return rows.map((r) => r.partner_id)
-    })
-
-    expect(vistosPelaAbacaxi).toContain(parceiroAbacaxi)
-    expect(vistosPelaAbacaxi).not.toContain(parceiroUva)
-
-    // O cadastro do grupo, por outro lado, é visível dos dois lados de propósito.
-    const cadastros = await comEmpresa(banco.runtime, uva, async (cliente) => {
-      const { rows } = await cliente.query<{ id: string }>(
-        'SELECT id FROM partners WHERE id = ANY($1)',
-        [[parceiroAbacaxi, parceiroUva]],
-      )
-      return rows.map((r) => r.id)
-    })
-    expect(cadastros.sort()).toEqual([parceiroAbacaxi, parceiroUva].sort())
-  })
-
-  it('FK composta recusa ligar dado de uma empresa a dado de outra', async () => {
-    // Esta metade não depende de RLS nenhum: é a chave estrangeira
-    // `(tenant_id, variant_id)` não encontrando linha. Garantia estrutural, sem
-    // estado de runtime — vale até com o RLS desligado.
-    const { abacaxi, produtoAbacaxi, varianteUva } = banco.cenario
-
-    const novaVariante = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-      const r = await cliente.query<{ id: string }>(
-        `INSERT INTO product_variants (tenant_id, product_id, finish, size)
-         VALUES ($1, $2, 'Branco', $3) RETURNING id`,
-        [abacaxi, produtoAbacaxi, sufixo()],
-      )
-      return r.rows[0]?.id as string
-    })
-
-    // Positivo: preço na variante certa entra.
-    await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-      await cliente.query(
-        'INSERT INTO product_tenant (tenant_id, variant_id, price_cents) VALUES ($1,$2,9990)',
-        [abacaxi, novaVariante],
-      )
-    })
-
-    // Negativo: preço da ABACAXI apontando para variante da UVA.
+  it('preço só existe para variante que existe — a FK segue valendo', async () => {
+    // Depois da `0005` esta FK é SIMPLES, e não composta: a variante não pertence
+    // a empresa nenhuma, então não há cruzamento a proibir. O que ela ainda
+    // impede é preço órfão, e isso continua sendo garantia do banco.
+    const { abacaxi } = banco.cenario
     const erro = await capturar(() =>
       comEmpresa(banco.runtime, abacaxi, async (cliente) => {
         await cliente.query(
           'INSERT INTO product_tenant (tenant_id, variant_id, price_cents) VALUES ($1,$2,100)',
-          [abacaxi, varianteUva],
+          [abacaxi, '00000000-0000-4000-8000-000000000000'],
         )
       }),
     )
@@ -285,10 +298,10 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
   })
 
   it.each([
-    'ALTER TABLE products DISABLE ROW LEVEL SECURITY',
-    'ALTER TABLE products NO FORCE ROW LEVEL SECURITY',
-    'DROP POLICY products_sel ON products',
-    'CREATE POLICY tudo_liberado ON products FOR SELECT USING (true)',
+    'ALTER TABLE product_tenant DISABLE ROW LEVEL SECURITY',
+    'ALTER TABLE product_tenant NO FORCE ROW LEVEL SECURITY',
+    'DROP POLICY product_tenant_sel ON product_tenant',
+    'CREATE POLICY tudo_liberado ON product_tenant FOR SELECT USING (true)',
   ])('não consegue executar: %s', async (comando) => {
     const cliente = await banco.runtime.connect()
     try {
@@ -324,9 +337,9 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
 describe('5. cobertura conferida no catálogo do Postgres', () => {
   it('toda tabela com tenant_id tem RLS habilitado, forçado e 4 políticas', async () => {
     // Confere no catálogo e DESCOBRE a lista em vez de repeti-la: um teste de
-    // comportamento em `products` não diz nada sobre `employee_company`, e uma
-    // lista escrita à mão aqui protegeria só as tabelas de que alguém lembrou.
-    // É o que pega a tabela nova que nasce por empresa e sai sem RLS.
+    // comportamento em `product_tenant` não diz nada sobre `employee_company`, e
+    // uma lista escrita à mão aqui protegeria só as tabelas de que alguém
+    // lembrou. É o que pega a tabela nova que nasce por empresa e sai sem RLS.
     const comTenant = await banco.runtime.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.columns
         WHERE table_schema = 'public' AND column_name = 'tenant_id'`,
@@ -377,15 +390,48 @@ describe('5. cobertura conferida no catálogo do Postgres', () => {
       expect(linha.primeira, `${linha.tabela}: PK não começa por tenant_id`).toBe('tenant_id')
     }
   })
+
+  it('nenhuma tabela por empresa aponta para OUTRA sem levar o tenant junto', async () => {
+    // Hoje isto passa por vacuidade — as quatro apontam só para cadastro global.
+    // O teste existe para o dia em que deixar de ser: FK entre tabelas por
+    // empresa sem `tenant_id` nas duas pontas é exatamente o que deixa a variante
+    // de uma empresa pender do produto de outra, e o RLS não pega isso.
+    const { rows } = await banco.runtime.query<{ origem: string; destino: string; cols: string[] }>(
+      `SELECT c.conrelid::regclass::text AS origem,
+              c.confrelid::regclass::text AS destino,
+              array_agg(a.attname ORDER BY a.attname) AS cols
+         FROM pg_constraint c
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+        WHERE c.contype = 'f'
+          AND c.conrelid::regclass::text = ANY($1)
+          AND c.confrelid::regclass::text = ANY($1)
+        GROUP BY c.oid, c.conrelid, c.confrelid`,
+      [[...TABELAS_POR_EMPRESA]],
+    )
+    const frouxas = rows.filter((r) => !r.cols.includes('tenant_id'))
+    expect(frouxas).toEqual([])
+  })
 })
 
 // --- apoio ---------------------------------------------------------------------
 
-async function codigos(empresa: string): Promise<string[]> {
+async function precos(empresa: string): Promise<Array<{ variante: string; preco: string }>> {
   return comEmpresa(banco.runtime, empresa, async (cliente) => {
-    const { rows } = await cliente.query<{ code: string }>('SELECT code FROM products')
-    return rows.map((r) => r.code)
+    const { rows } = await cliente.query<{ variant_id: string; price_cents: string }>(
+      'SELECT variant_id, price_cents FROM product_tenant',
+    )
+    return rows.map((r) => ({ variante: r.variant_id, preco: r.price_cents }))
   })
+}
+
+/** Variante nova no catálogo da ORG — sem empresa, porque ela não tem uma. */
+async function varianteNova(produto: string): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO product_variants (product_id, finish, size)
+     VALUES ($1, 'Branco', $2) RETURNING id`,
+    [produto, Math.random().toString(36).slice(2, 8)],
+  )
+  return rows[0]?.id as string
 }
 
 async function capturar(fn: () => Promise<unknown>): Promise<Error & { code?: string }> {
@@ -399,8 +445,4 @@ async function capturar(fn: () => Promise<unknown>): Promise<Error & { code?: st
     throw new Error('esperava erro do banco, a operação passou')
   }
   return capturado as Error & { code?: string }
-}
-
-function sufixo(): string {
-  return Math.random().toString(36).slice(2, 8).toUpperCase()
 }

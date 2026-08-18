@@ -150,9 +150,14 @@ async function aplicarSabotagem(dono: Pool, sabotagem: Sabotagem): Promise<void>
 }
 
 /**
- * Duas empresas, um funcionário nas duas, um produto com variante em cada.
+ * Duas empresas, um funcionário nas duas, e o catálogo do GRUPO.
  *
- * Semeado pelo DONO e, ainda assim, empresa por empresa via `comEmpresa`: com
+ * Desde a migração `0005` produto e variante são da ORGANIZAÇÃO: os dois
+ * produtos existem uma vez só e as duas empresas os enxergam. O que separa as
+ * empresas é `product_tenant` — **preço diferente para a MESMA variante**, que é
+ * o que a bateria usa para provar o recorte.
+ *
+ * A parte por empresa é semeada pelo DONO e ainda assim via `comEmpresa`: com
  * `FORCE` valendo, nem o dono escapa da política — o próprio seed é a primeira
  * prova de que `WITH CHECK` está no lugar.
  */
@@ -183,13 +188,19 @@ async function semear(dono: Pool): Promise<Cenario> {
 
   const codigoAbacaxi = `ABA-${sufixo}`
   const codigoUva = `UVA-${sufixo}`
-  const [produtoAbacaxi, varianteAbacaxi] = await semearEmpresa(
-    dono,
-    abacaxi,
-    funcionario,
-    codigoAbacaxi,
-  )
-  const [produtoUva, varianteUva] = await semearEmpresa(dono, uva, funcionario, codigoUva)
+  const [produtoAbacaxi, varianteAbacaxi] = await semearCatalogo(dono, codigoAbacaxi)
+  const [produtoUva, varianteUva] = await semearCatalogo(dono, codigoUva)
+
+  await vincularFuncionario(dono, abacaxi, funcionario)
+  await vincularFuncionario(dono, uva, funcionario)
+
+  // A MESMA variante precificada nas DUAS empresas, com valores diferentes — é o
+  // par que prova o recorte agora que o catálogo deixou de ser separado. E a
+  // `varianteAbacaxi`, precificada só numa: catálogo compartilhado não obriga
+  // toda empresa a trabalhar com todo item.
+  await precificar(dono, abacaxi, varianteAbacaxi, 49_900)
+  await precificar(dono, abacaxi, varianteUva, 51_900)
+  await precificar(dono, uva, varianteUva, 39_900)
 
   // Parceiro tem DOIS níveis: o cadastro é do grupo (sem RLS) e o vínculo é da
   // empresa (com RLS). Semear um de cada lado é o que permite provar as duas
@@ -227,34 +238,54 @@ async function semearParceiro(dono: Pool, empresa: string, nome: string): Promis
   return id
 }
 
-async function semearEmpresa(
+/**
+ * Produto e variante no nível da ORGANIZAÇÃO — fora de qualquer `comEmpresa`,
+ * porque não há empresa a declarar. Se um dia voltarem a ter `tenant_id`, este
+ * INSERT quebra na hora, que é o aviso certo.
+ */
+async function semearCatalogo(
+  dono: Pool,
+  codigo: string,
+): Promise<[produto: string, variante: string]> {
+  const produto = await dono.query<{ id: string }>(
+    'INSERT INTO products (code, description) VALUES ($1, $2) RETURNING id',
+    [codigo, `Pendente ${codigo}`],
+  )
+  const produtoId = obrigatorio(produto.rows[0]?.id, 'product')
+  const variante = await dono.query<{ id: string }>(
+    `INSERT INTO product_variants (product_id, finish, size)
+     VALUES ($1, 'Preto Fosco', 'M') RETURNING id`,
+    [produtoId],
+  )
+  return [produtoId, obrigatorio(variante.rows[0]?.id, 'product_variant')]
+}
+
+async function vincularFuncionario(
   dono: Pool,
   empresa: string,
   funcionario: string,
-  codigo: string,
-): Promise<[produto: string, variante: string]> {
-  return comEmpresa(dono, empresa, async (cliente) => {
+): Promise<void> {
+  await comEmpresa(dono, empresa, async (cliente) => {
     await cliente.query(
       'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
       [empresa, funcionario, 'operator-full'],
     )
-    const produto = await cliente.query<{ id: string }>(
-      `INSERT INTO products (tenant_id, code, description) VALUES ($1, $2, $3) RETURNING id`,
-      [empresa, codigo, `Pendente ${codigo}`],
-    )
-    const produtoId = obrigatorio(produto.rows[0]?.id, 'product')
-    const variante = await cliente.query<{ id: string }>(
-      `INSERT INTO product_variants (tenant_id, product_id, finish, size)
-       VALUES ($1, $2, 'Preto Fosco', 'M') RETURNING id`,
-      [empresa, produtoId],
-    )
-    const varianteId = obrigatorio(variante.rows[0]?.id, 'product_variant')
+  })
+}
+
+/** Preço, estoque e mínimo — o que de fato varia entre empresas do mesmo grupo. */
+async function precificar(
+  dono: Pool,
+  empresa: string,
+  variante: string,
+  precoCents: number,
+): Promise<void> {
+  await comEmpresa(dono, empresa, async (cliente) => {
     await cliente.query(
       `INSERT INTO product_tenant (tenant_id, variant_id, price_cents, stock_qty, min_stock)
-       VALUES ($1, $2, 49900, 10, 2)`,
-      [empresa, varianteId],
+       VALUES ($1, $2, $3, 10, 2)`,
+      [empresa, variante, precoCents],
     )
-    return [produtoId, varianteId]
   })
 }
 

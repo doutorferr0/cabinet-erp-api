@@ -17,6 +17,8 @@ e este repositório é quem tem de implementar o que está escrito lá.
 | 4 | Contexto de empresa em ponto único + borda 401/400/403 + teste de arquitetura | feito |
 | 5 | `/auth/*` (cookie + argon2) e `GET /api/products` servindo o contrato | feito |
 | B | `/api/partners` inteiro — dois níveis, três papéis, hierarquia, filtro estruturado | feito |
+| C | `security` declarado no contrato (PR #206 do front) | feito |
+| D | Produto vira **mestre da organização** — resolve a divergência com `@arquitetura` | feito |
 
 O servidor é montado **a partir do contrato** (`fastify-openapi-glue`): toda operação de
 `contracts/openapi-v1.json` vira rota, e as que ainda não têm handler respondem **501** — não
@@ -26,7 +28,28 @@ Implementado: `/health`, `/health/db`, `/auth/login`, `/auth/logout`, `/auth/me`
 `/auth/tenants`, `PUT /auth/active-tenant`, `/auth/change-password`, `GET /api/products`,
 `GET|POST /api/partners`, `GET|PUT /api/partners/{id}`, `POST /api/partners/{id}/link`.
 
-### Parceiro tem DOIS níveis, e é o que explica quase tudo nele
+### DOIS níveis: cadastro no grupo, vínculo na empresa
+
+**Produto e parceiro têm a MESMA forma**, e o contrato é quem manda: nem
+`ProductWriteRequest` nem os campos de cadastro de `PartnerWriteRequest` têm campo de empresa,
+enquanto `VariantWriteRequest` leva `priceCents`/`minStock` e `PartnerWriteRequest` leva
+`code`/`paymentTerms`/`active` — os dois níveis no mesmo corpo.
+
+| nível | tabelas | o que guarda |
+|---|---|---|
+| ORGANIZAÇÃO (sem RLS) | `products` · `product_variants` · `partners` · `employees` · `catalog_lookups` | o cadastro: código, descrição, acabamento × tamanho, razão social, papéis |
+| EMPRESA (com RLS) | `product_tenant` · `partner_tenant` · `employee_company` · `audit_log` | o que varia entre empresas: preço, estoque, mínimo, código do fornecedor, prazo, `Ativo`, papel |
+
+Duas empresas do mesmo grupo vendem o mesmo pendente por preços diferentes sem digitar o
+catálogo duas vezes. **`GET /api/products` não é recortado por empresa** — o recorte aparece em
+`ProductVariantDto`, que sai de `product_tenant`.
+
+**O custo disso, dito em voz alta:** o schema não tem mais nenhuma chave estrangeira composta.
+As quatro tabelas por empresa apontam só para cadastro global, então não há cruzamento a
+proibir, e a garantia que resta é o RLS. Tabela nova por empresa que referencie OUTRA tabela por
+empresa traz a chave composta de volta — há teste cobrando isso.
+
+### Parceiro: o que o segundo nível dele tem a mais
 
 `partners` é cadastro da **organização** (razão social, documento, papéis, registro
 profissional, conta de comissão, hierarquia). `partner_tenant` é o **vínculo com a empresa**

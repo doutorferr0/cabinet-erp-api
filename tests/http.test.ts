@@ -158,7 +158,7 @@ describe('2. sessão', () => {
 // --- 3. a listagem enxerga só a empresa ativa -----------------------------------
 
 describe('3. listagem de produtos', () => {
-  it('devolve {rows,total} e só o que é da empresa ativa', async () => {
+  it('devolve {rows,total} com o catálogo do GRUPO', async () => {
     const cookie = await entrar(pessoas.operador.email)
     const r = await app.inject({ method: 'GET', url: '/api/products', headers: { cookie } })
 
@@ -166,12 +166,23 @@ describe('3. listagem de produtos', () => {
     const pagina = r.json() as { rows: Array<{ code: string }>; total: number }
     const codigos = pagina.rows.map((l) => l.code)
     expect(codigos).toContain(banco.cenario.codigoAbacaxi)
-    expect(codigos).not.toContain(banco.cenario.codigoUva)
+    expect(codigos).toContain(banco.cenario.codigoUva)
     expect(pagina.total).toBe(codigos.length)
   })
 
-  it('trocar a empresa ativa troca o que a MESMA rota devolve', async () => {
+  it('trocar a empresa ativa NÃO muda o catálogo — e isso é o desenho', async () => {
+    // Até a migração `0005` esta rota era recortada por empresa, e o teste aqui
+    // afirmava o contrário do que afirma agora. A mudança não é de comportamento
+    // acidental: o contrato não tem campo de empresa em `ProductWriteRequest`, e
+    // duas empresas do mesmo grupo compartilham o cadastro em vez de digitá-lo
+    // duas vezes.
+    //
+    // **O que É por empresa continua sendo — só não aparece AQUI.** Preço,
+    // estoque e mínimo vivem em `product_tenant` e saem em `ProductVariantDto`,
+    // via `GET /api/products/{id}`, que ainda não está implementado. Quem prova o
+    // recorte deles hoje é a bateria de isolamento.
     const cookie = await entrar(pessoas.operador.email)
+    const naAbacaxi = await app.inject({ method: 'GET', url: '/api/products', headers: { cookie } })
 
     const troca = await app.inject({
       method: 'PUT',
@@ -181,10 +192,14 @@ describe('3. listagem de produtos', () => {
     })
     expect(troca.statusCode).toBe(204)
 
-    const r = await app.inject({ method: 'GET', url: '/api/products', headers: { cookie } })
-    const codigos = (r.json() as { rows: Array<{ code: string }> }).rows.map((l) => l.code)
-    expect(codigos).toContain(banco.cenario.codigoUva)
-    expect(codigos).not.toContain(banco.cenario.codigoAbacaxi)
+    const naUva = await app.inject({ method: 'GET', url: '/api/products', headers: { cookie } })
+    const codigos = (resposta: typeof naUva) =>
+      (resposta.json() as { rows: Array<{ code: string }> }).rows.map((l) => l.code).sort()
+
+    expect(codigos(naUva)).toEqual(codigos(naAbacaxi))
+    expect(codigos(naUva)).toEqual(
+      expect.arrayContaining([banco.cenario.codigoAbacaxi, banco.cenario.codigoUva]),
+    )
   })
 
   it('sem empresa ativa a leitura é lista VAZIA, não erro', async () => {

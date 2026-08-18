@@ -1,11 +1,17 @@
 /**
- * `GET /api/products` — a primeira listagem real do Cabinet.
+ * `GET /api/products` — o catálogo da ORGANIZAÇÃO.
  *
- * O que a torna diferente de uma listagem qualquer: **ela não escreve
- * `WHERE tenant_id`**. Quem recorta é a política do Postgres, sobre a empresa que
- * a borda declarou na transação deste request. Se alguém acrescentar o `WHERE`
- * por hábito, não muda o resultado — e se alguém esquecer, também não. Esse é o
- * ponto inteiro da Etapa 0.
+ * **Desde a migração `0005` esta listagem NÃO é recortada por empresa**, e é
+ * decisão de modelagem, não descuido: o contrato não tem um único campo de
+ * empresa em `ProductWriteRequest`, e `VariantWriteRequest` leva `priceCents` e
+ * `minStock` — os dois níveis no mesmo corpo. Catálogo é do grupo; preço, estoque
+ * e mínimo são da empresa, e moram em `product_tenant`. Duas empresas do mesmo
+ * grupo vendem o mesmo pendente por preços diferentes sem digitar o cadastro duas
+ * vezes.
+ *
+ * Ela continua sem escrever `WHERE tenant_id` — só que agora porque não há o que
+ * recortar aqui. O recorte reaparece inteiro em `ProductVariantDto`, que sai de
+ * `product_tenant` e é onde a política do Postgres age.
  *
  * As regras de listagem (`{rows,total}`, página 1-based, teto de 100, whitelist
  * de `sortBy`/`filters`) moram em `src/core/listagem/` e são as mesmas de
@@ -56,8 +62,13 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
     ListProducts: async (req, reply) => {
       // Sem empresa ativa a leitura devolve vazio, por decisão do contrato: é o
       // operador recém-criado, sem vínculo nenhum. Erro aqui seria tela quebrada
-      // para quem não fez nada errado. Repare que não há conexão aberta neste
-      // caminho — a borda nem chega a pegar uma.
+      // para quem não fez nada errado.
+      //
+      // Depois da `0005` isto virou POLÍTICA, e não consequência: o catálogo é da
+      // organização e tecnicamente daria para servi-lo sem empresa. Não servimos
+      // — quem não tem empresa não tem contexto de operação, e a semântica do
+      // contrato para listagem sem empresa ativa é lista vazia. Repare que não há
+      // conexão aberta neste caminho: a borda nem chega a pegar uma.
       //
       // O recorte é calculado ANTES, de propósito: `sortBy` inválido é 400 mesmo
       // sem empresa, senão o mesmo pedido errado responderia 400 numa sessão e
