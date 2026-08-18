@@ -33,18 +33,20 @@ export const TABELAS_POR_EMPRESA = [
   'todos',
   'crm_pipelines',
   'crm_stages',
-  // O Planner traz a FK composta em DOIS degraus (`plan_phases` → `projects`,
-  // `plan_items` → `plan_phases`). É a mesma razão do orçamento: o RLS filtra
-  // LINHA e não valida REFERÊNCIA, então sem `tenant_id` na chave estrangeira a
-  // barra de uma empresa poderia morar na faixa da outra.
   // O pedido de venda espelha as três do orçamento — ver a `0016` para por que
   // não é uma coluna de tipo em `quotes`.
   'orders',
   'order_environments',
   'order_items',
+  // O Planner traz a FK composta em DOIS degraus (`plan_phases` → `projects`,
+  // `plan_items` → `plan_phases`). É a mesma razão do orçamento: o RLS filtra
+  // LINHA e não valida REFERÊNCIA, então sem `tenant_id` na chave estrangeira a
+  // barra de uma empresa poderia morar na faixa da outra.
   'projects',
   'plan_phases',
   'plan_items',
+  'crm_lost_reasons',
+  'crm_opportunities',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
