@@ -344,6 +344,38 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.lembretes).not.toContain(lembreteAbacaxi)
   })
 
+  it('atividade não atravessa empresa, nem pelo UPDATE', async () => {
+    // A tabela polimórfica da `0011`. O alvo não tem FK — então o recorte é o
+    // único lugar que impede a atividade da abacaxi de aparecer no painel da
+    // uva, e é exatamente o tipo de linha a mais que ninguém nota num painel.
+    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
+    const daAbacaxi = await atividadeDeTeste(abacaxi, parceiroAbacaxi, 'Atividade da abacaxi')
+    const daUva = await atividadeDeTeste(uva, parceiroUva, 'Atividade da uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ id: string }>('SELECT id FROM activities')
+        return rows.map((r) => r.id)
+      })
+
+    // Positivo primeiro: cada uma vê a sua.
+    expect(await vistos(abacaxi)).toContain(daAbacaxi)
+    expect(await vistos(uva)).toContain(daUva)
+    // Negativo: e nada da outra.
+    expect(await vistos(abacaxi)).not.toContain(daUva)
+    expect(await vistos(uva)).not.toContain(daAbacaxi)
+
+    // E o UPDATE não alcança: concluir a atividade da vizinha afeta zero linhas.
+    const alcancadas = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rowCount } = await cliente.query(
+        'UPDATE activities SET done_at = now() WHERE id = $1',
+        [daAbacaxi],
+      )
+      return rowCount
+    })
+    expect(alcancadas).toBe(0)
+  })
+
   it('funil e estágio do CRM não atravessam', async () => {
     const { abacaxi, uva } = banco.cenario
     const daAbacaxi = await funilDeTeste(abacaxi, 'Funil da abacaxi')
@@ -978,6 +1010,18 @@ async function funilDeTeste(empresa: string, nome: string, padrao = false): Prom
       [empresa, id],
     )
     return id
+  })
+}
+
+/** Uma atividade sobre um parceiro, semeada pelo DONO e ainda assim sob a política. */
+async function atividadeDeTeste(empresa: string, alvo: string, titulo: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO activities (tenant_id, entity_type, entity_id, kind, title)
+       VALUES ($1,'partner',$2,'task',$3) RETURNING id`,
+      [empresa, alvo, titulo],
+    )
+    return rows[0]?.id as string
   })
 }
 
