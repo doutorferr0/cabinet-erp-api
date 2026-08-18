@@ -21,6 +21,7 @@ import type { Pool } from 'pg'
 import { rotasDeCatalogo } from '../../modules/catalogo/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
 import { rotasDeParceiros } from '../../modules/parceiros/rotas.ts'
+import { rotasDePessoas } from '../../modules/pessoas/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
 import { ArmazemDeSessaoPostgres } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
@@ -88,6 +89,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeCatalogo(),
     ...rotasDeParceiros(),
     ...rotasDeOrcamento(),
+    ...rotasDePessoas(),
   }
 
   await app.register(openapiGlue, {
