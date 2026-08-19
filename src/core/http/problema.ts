@@ -55,6 +55,7 @@ export const TIPO = {
    * chama de "o erro que ninguém vê até a compra sair dobrada".
    */
   pedidoJaConvertido: 'urn:cabinet:erro:pedido-ja-convertido',
+  codigoJaCadastrado: 'urn:cabinet:erro:codigo-ja-cadastrado',
   hierarquiaEmLaco: 'urn:cabinet:erro:hierarquia-em-laco',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',

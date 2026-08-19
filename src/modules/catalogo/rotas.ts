@@ -8,15 +8,16 @@
  * da empresa, e moram em `product_tenant`. Duas empresas do mesmo grupo vendem o
  * mesmo pendente por preços diferentes sem digitar o cadastro duas vezes.
  *
- * **O recorte por empresa é `GET /api/products/{id}`**, e não por acaso: é a
- * única rota do contrato que devolve `ProductVariantDto`, o objeto onde preço,
- * estoque e mínimo viajam. A listagem mostra a metade do GRUPO; o detalhe mostra
- * as duas, e a de baixo sai de `product_tenant` — a única das duas tabelas que a
- * política do Postgres recorta.
+ * **O recorte por empresa aparece onde `ProductVariantDto` aparece** — o detalhe
+ * (`GET /api/products/{id}`) e as duas escritas de variante. É o objeto onde
+ * preço, estoque e mínimo viajam, e a metade de baixo sai de `product_tenant`:
+ * a única das três tabelas que a política do Postgres recorta. A listagem
+ * mostra a metade do GRUPO; o detalhe e as escritas mostram as duas.
  *
- * Nenhuma consulta daqui escreve `WHERE tenant_id`: em `products` porque não há o
- * que recortar, em `product_tenant` porque quem recorta é a política, sobre a
- * empresa que a borda declarou na transação deste request.
+ * Nenhuma consulta daqui escreve `WHERE tenant_id`: em `products` porque não há
+ * o que recortar, em `product_tenant` porque quem recorta é a política, sobre a
+ * empresa que a borda declarou na transação deste request — o `WITH CHECK` dela
+ * é também o que garante que a linha GRAVADA pertence à empresa declarada.
  *
  * As regras de listagem (`{rows,total}`, página 1-based, teto de 100, whitelist
  * de `sortBy`/`filters`) moram em `src/core/listagem/` e são as mesmas de
@@ -27,7 +28,14 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
-import { naoEncontrado, semEmpresaAtiva } from '../../core/http/problema.ts'
+import {
+  camposInvalidos,
+  conflito,
+  type ErroDeCampo,
+  naoEncontrado,
+  semEmpresaAtiva,
+  TIPO,
+} from '../../core/http/problema.ts'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 
@@ -45,20 +53,25 @@ const CAMPOS: MapaDeCampos = {
 const BUSCA_EM = ['p.code', 'p.description'] as const
 
 /**
- * As colunas do produto e de onde elas vêm — UMA cópia, usada pela listagem e
- * pelo detalhe. Duas cópias divergiriam no primeiro campo novo, e o defeito
- * apareceria como coluna que existe na lista e some na tela de cadastro.
+ * As colunas do produto e de onde elas vêm — UMA cópia, usada pela listagem,
+ * pelo detalhe e pelas escritas. Duas cópias divergiriam no primeiro campo
+ * novo, e o defeito apareceria como coluna que existe na lista e some na tela
+ * de cadastro.
  *
  * Os três `LEFT JOIN` são o par `id`+`name` que o contrato manda junto: a tela
  * mostra "Marca: Fulana" sem carregar a lista de apoio inteira para resolver três
  * colunas. `LEFT` e não `JOIN`: produto sem marca é produto, não linha sumida.
+ *
+ * `specs` é jsonb e o `pg` já o devolve parseado — a coluna existe desde a
+ * migração `0017`, e antes dela o detalhe devolvia `null` fixo.
  */
 const COLUNAS_DO_PRODUTO = `p.id, p.code, p.description, p.active,
        p.special_code, p.short_code,
        p.unit_in, p.unit_in_qty, p.unit_out, p.unit_out_qty,
        p.product_type_id, tipo.name  AS product_type_name,
        p.brand_id,        marca.name AS brand_name,
-       p.factory_id,      fab.name   AS factory_name`
+       p.factory_id,      fab.name   AS factory_name,
+       p.specs`
 
 const DO_PRODUTO = `FROM products p
        LEFT JOIN catalog_lookups tipo  ON tipo.id  = p.product_type_id
@@ -82,6 +95,7 @@ type LinhaDeProduto = {
   brand_name: string | null
   factory_id: string | null
   factory_name: string | null
+  specs: Record<string, unknown> | null
 }
 
 /**
@@ -101,6 +115,30 @@ type LinhaDeVariante = {
   price_cents: string | null
   stock_qty: string | null
   min_stock: string | null
+}
+
+type CorpoDeProduto = {
+  code?: string | null
+  description?: string | null
+  active?: boolean | null
+  specialCode?: string | null
+  shortCode?: string | null
+  unitIn?: string | null
+  unitInQty?: string | null
+  unitOut?: string | null
+  unitOutQty?: string | null
+  productTypeId?: string | null
+  brandId?: string | null
+  factoryId?: string | null
+  specs?: Record<string, unknown> | null
+}
+
+type CorpoDeVariante = {
+  finish?: string | null
+  size?: string | null
+  active?: boolean | null
+  priceCents?: number | null
+  minStock?: number | null
 }
 
 export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
@@ -146,7 +184,7 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
     },
 
     /**
-     * O detalhe — e a ÚNICA rota que hoje mostra a metade por empresa do
+     * O detalhe — e a rota de LEITURA que mostra a metade por empresa do
      * catálogo.
      *
      * | pedido | resposta | por quê |
@@ -177,23 +215,114 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
       const cliente = exigirEmpresa(req.db)
       const { id } = req.params as { id: string }
 
-      const { rows } = await cliente.query<LinhaDeProduto>(
-        `SELECT ${COLUNAS_DO_PRODUTO} ${DO_PRODUTO} WHERE p.id = $1`,
-        [id],
-      )
-      const produto = rows[0]
-      if (produto === undefined) throw naoEncontrado('Produto não encontrado.')
-
       return reply.send({
-        ...paraDto(produto),
-        // A ficha técnica (`ProductSpecs`) é `products.specs jsonb` no desenho, e
-        // a coluna ainda NÃO existe — nenhuma migração a criou. `null` é a
-        // resposta honesta enquanto isso: o contrato define `null` como "produto
-        // sem nenhuma medida cadastrada", e é literalmente o caso de todo
-        // produto aqui. Vira dado de verdade quando a escrita do produto entrar.
-        specs: null,
+        ...(await produtoPorId(cliente, id)),
         variants: await variantesDe(cliente, id),
       })
+    },
+
+    /**
+     * A escrita do cadastro do GRUPO. Não tem vínculo para criar: diferente de
+     * parceiro, o produto não tem metade por empresa — o que é da empresa
+     * (preço, estoque, mínimo) vive na VARIANTE, não aqui.
+     */
+    CreateProduct: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const corpo = req.body as CorpoDeProduto
+
+      conferirProduto(corpo)
+      const codigo = (corpo.code as string).trim()
+      await conferirCodigoLivre(cliente, codigo, null)
+
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO products (code, description, active,
+                               special_code, short_code,
+                               unit_in, unit_in_qty, unit_out, unit_out_qty,
+                               product_type_id, brand_id, factory_id, specs)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+        valoresDoProduto(corpo, codigo),
+      )
+      return reply.code(201).send(await produtoPorId(cliente, rows[0]?.id as string))
+    },
+
+    UpdateProduct: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { id } = req.params as { id: string }
+      const corpo = req.body as CorpoDeProduto
+
+      if (!(await existeProduto(cliente, id))) throw naoEncontrado('Produto não encontrado.')
+      conferirProduto(corpo)
+      const codigo = (corpo.code as string).trim()
+      await conferirCodigoLivre(cliente, codigo, id)
+
+      // `PUT` substitui o registro INTEIRO: campo ausente é campo apagado, e é
+      // por isso que TODOS os campos entram no `SET` — a mesma regra de
+      // parceiros. Fazer merge aqui transformaria "limpar o código especial"
+      // numa operação impossível.
+      await cliente.query(
+        `UPDATE products
+            SET code = $2, description = $3, active = $4,
+                special_code = $5, short_code = $6,
+                unit_in = $7, unit_in_qty = $8, unit_out = $9, unit_out_qty = $10,
+                product_type_id = $11, brand_id = $12, factory_id = $13, specs = $14,
+                updated_at = now()
+          WHERE id = $1`,
+        [id, ...valoresDoProduto(corpo, codigo)],
+      )
+      return reply.send(await produtoPorId(cliente, id))
+    },
+
+    /**
+     * A variante é do GRUPO; `priceCents`/`minStock` do corpo são da EMPRESA
+     * ATIVA e descem para `product_tenant`. Os dois níveis no mesmo corpo são o
+     * desenho do contrato, não um atalho — ver o cabeçalho do arquivo.
+     */
+    CreateVariant: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const empresa = req.empresaAtiva as string
+      const { productId } = req.params as { productId: string }
+      const corpo = req.body as CorpoDeVariante
+
+      if (!(await existeProduto(cliente, productId))) {
+        throw naoEncontrado('Produto não encontrado.')
+      }
+      conferirVariante(corpo)
+      await conferirVarianteLivre(cliente, productId, corpo, null)
+
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO product_variants (product_id, finish, size, active)
+         VALUES ($1,$2,$3,$4) RETURNING id`,
+        [productId, (corpo.finish as string).trim(), (corpo.size as string).trim(), corpo.active],
+      )
+      const id = rows[0]?.id as string
+      await gravarPrecoDaEmpresa(cliente, empresa, id, corpo)
+      return reply.code(201).send(await variantePorId(cliente, productId, id))
+    },
+
+    UpdateVariant: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const empresa = req.empresaAtiva as string
+      const { productId, id } = req.params as { productId: string; id: string }
+      const corpo = req.body as CorpoDeVariante
+
+      // O par (productId, id) é conferido JUNTO: variante que existe mas
+      // pertence a outro produto é 404, e não 404-de-produto seguido de update
+      // na variante errada — o caminho do pedido é quem diz de qual produto
+      // esta variante pode ser filha.
+      if (!(await existeVariante(cliente, productId, id))) {
+        throw naoEncontrado('Variante não encontrada.')
+      }
+      conferirVariante(corpo)
+      await conferirVarianteLivre(cliente, productId, corpo, id)
+
+      await cliente.query(
+        `UPDATE product_variants
+            SET finish = $2, size = $3, active = $4, updated_at = now()
+          WHERE id = $1`,
+        [id, (corpo.finish as string).trim(), (corpo.size as string).trim(), corpo.active],
+      )
+      await gravarPrecoDaEmpresa(cliente, empresa, id, corpo)
+      return reply.send(await variantePorId(cliente, productId, id))
     },
   }
 }
@@ -229,7 +358,30 @@ async function variantesDe(
       ORDER BY v.finish, v.size`,
     [produtoId],
   )
-  return rows.map((linha) => ({
+  return rows.map(paraDtoDeVariante)
+}
+
+/** A mesma leitura de `variantesDe`, para UMA variante — resposta das escritas. */
+async function variantePorId(
+  cliente: PoolClient,
+  produtoId: string,
+  varianteId: string,
+): Promise<Record<string, unknown>> {
+  const { rows } = await cliente.query<LinhaDeVariante>(
+    `SELECT v.id, v.finish, v.size, v.active,
+            pt.price_cents, pt.stock_qty, pt.min_stock
+       FROM product_variants v
+       LEFT JOIN product_tenant pt ON pt.variant_id = v.id
+      WHERE v.id = $1 AND v.product_id = $2`,
+    [varianteId, produtoId],
+  )
+  const linha = rows[0]
+  if (linha === undefined) throw naoEncontrado('Variante não encontrada.')
+  return paraDtoDeVariante(linha)
+}
+
+function paraDtoDeVariante(linha: LinhaDeVariante): Record<string, unknown> {
+  return {
     id: linha.id,
     finish: linha.finish,
     size: linha.size,
@@ -240,11 +392,195 @@ async function variantesDe(
     priceCents: numeroOuNulo(linha.price_cents),
     stockQty: numeroOuNulo(linha.stock_qty),
     minStock: numeroOuNulo(linha.min_stock),
-  }))
+  }
+}
+
+/**
+ * Preço e mínimo DA EMPRESA ATIVA — e nunca o estoque.
+ *
+ * `stock_qty` não aparece em nenhum dos dois comandos: estoque é escrito por
+ * movimentações (outro módulo), e `VariantWriteRequest` nem tem o campo.
+ *
+ * Sem `tenant_id` em WHERE nem em conflito: quem recorta é a política sobre o
+ * GUC da transação, e o `WITH CHECK` garante que a linha gravada é da empresa
+ * declarada. Escrever o filtro aqui daria a impressão de que é ele que protege.
+ */
+async function gravarPrecoDaEmpresa(
+  cliente: PoolClient,
+  empresa: string,
+  varianteId: string,
+  corpo: CorpoDeVariante,
+): Promise<void> {
+  const preco = corpo.priceCents ?? null
+  const minimo = corpo.minStock ?? null
+  if (preco === null && minimo === null) {
+    // Dois nulos = "esta empresa não precificou". Linha inexistente NÃO nasce:
+    // é a AUSÊNCIA dela que faz o DTO sair com os três nulls no `LEFT JOIN`.
+    // Linha existente perde os dois valores (o `PUT` substitui inteiro) mas
+    // sobrevive — é ela quem carrega o estoque. `min_stock` é `NOT NULL` no
+    // banco, então o null do contrato vira o default 0 quando há linha.
+    await cliente.query(
+      `UPDATE product_tenant SET price_cents = NULL, min_stock = 0, updated_at = now()
+        WHERE variant_id = $1`,
+      [varianteId],
+    )
+    return
+  }
+  await cliente.query(
+    `INSERT INTO product_tenant (tenant_id, variant_id, price_cents, min_stock)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (tenant_id, variant_id) DO UPDATE
+        SET price_cents = EXCLUDED.price_cents,
+            min_stock = EXCLUDED.min_stock,
+            updated_at = now()`,
+    [empresa, varianteId, preco, minimo ?? 0],
+  )
+}
+
+/** O cadastro do GRUPO existe? Produto não tem recorte — a pergunta é esta mesma. */
+async function existeProduto(cliente: PoolClient, id: string): Promise<boolean> {
+  const { rows } = await cliente.query('SELECT 1 FROM products WHERE id = $1', [id])
+  return rows[0] !== undefined
+}
+
+async function existeVariante(
+  cliente: PoolClient,
+  produtoId: string,
+  varianteId: string,
+): Promise<boolean> {
+  const { rows } = await cliente.query(
+    'SELECT 1 FROM product_variants WHERE id = $1 AND product_id = $2',
+    [varianteId, produtoId],
+  )
+  return rows[0] !== undefined
+}
+
+/** O código é único no GRUPO desde a `0005` — o índice existe, o 409 é daqui. */
+async function conferirCodigoLivre(
+  cliente: PoolClient,
+  codigo: string,
+  ignorandoId: string | null,
+): Promise<void> {
+  const { rows } = await cliente.query<{ id: string }>(
+    'SELECT id FROM products WHERE code = $1 AND ($2::uuid IS NULL OR id <> $2)',
+    [codigo, ignorandoId],
+  )
+  if (rows[0] !== undefined) {
+    // Sem membro de extensão: o contrato não declara nenhum para produto, e o
+    // serializador apagaria em silêncio o que não está no `ProblemDetails`.
+    throw conflito('Código de produto já cadastrado no grupo.', TIPO.codigoJaCadastrado)
+  }
+}
+
+/** Acabamento × tamanho é único por produto — o índice existe, o 409 é daqui. */
+async function conferirVarianteLivre(
+  cliente: PoolClient,
+  produtoId: string,
+  corpo: CorpoDeVariante,
+  ignorandoId: string | null,
+): Promise<void> {
+  const { rows } = await cliente.query<{ id: string }>(
+    `SELECT id FROM product_variants
+      WHERE product_id = $1 AND finish = $2 AND size = $3
+        AND ($4::uuid IS NULL OR id <> $4)`,
+    [produtoId, corpo.finish?.trim(), corpo.size?.trim(), ignorandoId],
+  )
+  if (rows[0] !== undefined) {
+    throw conflito('Já existe variante com este acabamento e tamanho neste produto.')
+  }
+}
+
+/** Quantidade em string decimal, 3 casas — o formato que o contrato declara. */
+const QUANTIDADE = /^\d+(\.\d{1,3})?$/
+
+function conferirProduto(corpo: CorpoDeProduto): void {
+  const erros: ErroDeCampo[] = []
+  if (!corpo.code?.trim()) {
+    erros.push({ path: 'code', message: 'Informe o código.' })
+  }
+  if (!corpo.description?.trim()) {
+    erros.push({ path: 'description', message: 'Informe a descrição.' })
+  }
+  // O schema do contrato declara os três obrigatórios como `["null", ...]`:
+  // chave presente, valor anulável. Null num obrigatório de NEGÓCIO é 400 com
+  // `fields[]`, não 500 de violação de `NOT NULL` no banco.
+  if (corpo.active === null || corpo.active === undefined) {
+    erros.push({ path: 'active', message: 'Informe se o produto está ativo.' })
+  }
+  // A coluna é `numeric(18,3)` e recusaria texto com 500 — quem diz QUAL campo
+  // falhou é `fields[]`, e a string validada é gravada como veio: no contrato
+  // ela É o formato, não o transporte.
+  for (const [campo, valor] of [
+    ['unitInQty', corpo.unitInQty],
+    ['unitOutQty', corpo.unitOutQty],
+  ] as const) {
+    const limpo = vazioVira(valor)
+    if (limpo !== null && !QUANTIDADE.test(limpo)) {
+      erros.push({ path: campo, message: 'Quantidade em decimal com até 3 casas.' })
+    }
+  }
+  if (erros.length > 0) throw camposInvalidos(erros)
+}
+
+function conferirVariante(corpo: CorpoDeVariante): void {
+  const erros: ErroDeCampo[] = []
+  if (!corpo.finish?.trim()) {
+    erros.push({ path: 'finish', message: 'Informe o acabamento.' })
+  }
+  if (!corpo.size?.trim()) {
+    erros.push({ path: 'size', message: 'Informe o tamanho.' })
+  }
+  if (corpo.active === null || corpo.active === undefined) {
+    erros.push({ path: 'active', message: 'Informe se a variante está ativa.' })
+  }
+  // `priceCents`/`minStock` nulos são VÁLIDOS: é a empresa dizendo "não
+  // precifiquei". O que não pode é preço negativo — a coluna tem CHECK, e sem
+  // esta linha a violação chegaria ao operador como 500.
+  if (corpo.priceCents !== null && corpo.priceCents !== undefined && corpo.priceCents < 0) {
+    erros.push({ path: 'priceCents', message: 'O preço não pode ser negativo.' })
+  }
+  if (erros.length > 0) throw camposInvalidos(erros)
+}
+
+function valoresDoProduto(corpo: CorpoDeProduto, codigo: string): unknown[] {
+  return [
+    codigo,
+    (corpo.description as string).trim(),
+    corpo.active,
+    vazioVira(corpo.specialCode),
+    vazioVira(corpo.shortCode),
+    vazioVira(corpo.unitIn),
+    vazioVira(corpo.unitInQty),
+    vazioVira(corpo.unitOut),
+    vazioVira(corpo.unitOutQty),
+    corpo.productTypeId ?? null,
+    corpo.brandId ?? null,
+    corpo.factoryId ?? null,
+    // O objeto já foi validado pelo schema do glue; a coluna jsonb guarda o
+    // texto, e o `pg` devolve parseado na leitura.
+    corpo.specs == null ? null : JSON.stringify(corpo.specs),
+  ]
+}
+
+/** String em branco vira `null` — o mesmo motivo de parceiros: `''` guardado
+ *  é lixo que a tela teria de distinguir de "sem valor". */
+function vazioVira(valor: string | null | undefined): string | null {
+  const limpo = valor?.trim()
+  return limpo ? limpo : null
 }
 
 function numeroOuNulo(valor: string | null): number | null {
   return valor === null ? null : Number(valor)
+}
+
+async function produtoPorId(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
+  const { rows } = await cliente.query<LinhaDeProduto>(
+    `SELECT ${COLUNAS_DO_PRODUTO} ${DO_PRODUTO} WHERE p.id = $1`,
+    [id],
+  )
+  const linha = rows[0]
+  if (linha === undefined) throw naoEncontrado('Produto não encontrado.')
+  return paraDto(linha)
 }
 
 /** Recurso que exige empresa e não tem uma na sessão. A borda deixou passar a
@@ -274,5 +610,6 @@ function paraDto(linha: LinhaDeProduto): Record<string, unknown> {
     brandName: linha.brand_name,
     factoryId: linha.factory_id,
     factoryName: linha.factory_name,
+    specs: linha.specs,
   }
 }
