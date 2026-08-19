@@ -46,6 +46,15 @@ export const TIPO = {
   emailJaCadastrado: 'urn:cabinet:erro:email-ja-cadastrado',
   /** `POST /api/employees/{id}/link` sobre vínculo que já existe. Muda com `PUT`. */
   vinculoJaExiste: 'urn:cabinet:erro:vinculo-ja-existe',
+  /**
+   * `POST /api/quotes/{id}/order` sobre orçamento que já virou pedido.
+   *
+   * URN própria, e não o 409 genérico, porque a tela tem uma ação para ele —
+   * abrir o pedido que já existe. Sem discriminador, o operador vê "conflito" e
+   * a única saída é tentar de novo, criando o segundo pedido que o contrato
+   * chama de "o erro que ninguém vê até a compra sair dobrada".
+   */
+  pedidoJaConvertido: 'urn:cabinet:erro:pedido-ja-convertido',
   hierarquiaEmLaco: 'urn:cabinet:erro:hierarquia-em-laco',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',

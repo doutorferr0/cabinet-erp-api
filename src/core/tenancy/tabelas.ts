@@ -37,6 +37,11 @@ export const TABELAS_POR_EMPRESA = [
   // `plan_items` → `plan_phases`). É a mesma razão do orçamento: o RLS filtra
   // LINHA e não valida REFERÊNCIA, então sem `tenant_id` na chave estrangeira a
   // barra de uma empresa poderia morar na faixa da outra.
+  // O pedido de venda espelha as três do orçamento — ver a `0016` para por que
+  // não é uma coluna de tipo em `quotes`.
+  'orders',
+  'order_environments',
+  'order_items',
   'projects',
   'plan_phases',
   'plan_items',

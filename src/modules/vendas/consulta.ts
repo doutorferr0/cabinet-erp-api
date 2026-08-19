@@ -1,0 +1,281 @@
+/**
+ * O SQL de leitura do pedido de venda.
+ *
+ * Nenhuma consulta aqui escreve `WHERE tenant_id`: as três tabelas do documento
+ * estão sob `FORCE ROW LEVEL SECURITY`, e quem recorta é a política, sobre a
+ * empresa que a borda declarou na transação deste request.
+ *
+ * **Datas saem como `::text`.** O contrato declara `format: date` — dia sem hora
+ * —, e o driver devolveria `Date`, que o serializador transformaria em
+ * `2026-08-19T00:00:00.000Z`. Um pedido emitido dia 19 apareceria como 18 para
+ * quem lê em fuso negativo.
+ *
+ * **`number`, `total_cents` e `unit_price_cents` são `bigint`** e chegam do `pg`
+ * em string. `number` fica string, que é o que o contrato pede; os de dinheiro
+ * viram `Number`, que é o que ele declara.
+ */
+
+import type { PoolClient } from 'pg'
+import type { MapaDeCampos } from '../../core/listagem/campos.ts'
+import { type PedidoDeLista, type Recorte, recortar } from '../../core/listagem/consulta.ts'
+
+/**
+ * A whitelist que o contrato PUBLICA, palavra por palavra: "`sortBy` aceita
+ * `number`, `issuedAt`, `customerName` e `projectName`; fora da lista é 400".
+ *
+ * **Um campo a menos que o orçamento**, e é o contrato quem tira: `expiresAt`
+ * não existe no pedido — documento de venda não vence. Copiar a whitelist de lá
+ * publicaria uma ordenação sobre coluna que esta tabela não tem, e o primeiro
+ * clique de cabeçalho viraria erro de SQL.
+ */
+export const CAMPOS: MapaDeCampos = {
+  number: { coluna: 'o.number', variante: 'number' },
+  issuedAt: { coluna: 'o.issued_at', variante: 'date' },
+  customerName: { coluna: 'o.customer_name', variante: 'text' },
+  projectName: { coluna: 'o.project_name', variante: 'text' },
+}
+
+/** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
+const BUSCA_EM = ['o.number', 'o.customer_name', 'o.project_name'] as const
+
+const COLUNAS_DA_GRADE = `o.id, o.number, o.series,
+       o.issued_at::text AS issued_at,
+       o.customer_id, o.customer_name, o.project_name,
+       o.status, o.total_cents, o.quote_id`
+
+const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
+       orc.number AS quote_number,
+       o.folder_number, o.closed_at::text AS closed_at,
+       o.salesperson_id, pessoa.name AS salesperson_name,
+       o.professional_id, prof.legal_name AS professional_name,
+       o.discount_mode, o.discount_percent`
+
+/**
+ * O `LEFT JOIN quotes` existe por um campo só, e o contrato diz por quê:
+ * `quoteNumber` é "resolvido pelo servidor — a tela mostra 'veio do orçamento
+ * 1234' sem uma segunda consulta".
+ *
+ * `LEFT` e não `JOIN`: pedido lançado direto tem `quote_id` nulo, e um join
+ * interno faria sumir da tela exatamente os pedidos que nunca foram orçamento.
+ */
+const DE = `FROM orders o
+       LEFT JOIN quotes    orc    ON orc.id    = o.quote_id
+       LEFT JOIN employees pessoa ON pessoa.id = o.salesperson_id
+       LEFT JOIN partners  prof   ON prof.id   = o.professional_id`
+
+export type LinhaDaGrade = {
+  id: string
+  number: string
+  series: string | null
+  issued_at: string | null
+  customer_id: string
+  customer_name: string
+  project_name: string | null
+  status: string
+  total_cents: string
+  quote_id: string | null
+}
+
+export type LinhaDoDocumento = LinhaDaGrade & {
+  quote_number: string | null
+  folder_number: string | null
+  closed_at: string | null
+  salesperson_id: string | null
+  salesperson_name: string | null
+  professional_id: string | null
+  professional_name: string | null
+  discount_mode: string
+  discount_percent: number
+}
+
+export type LinhaDeAmbiente = { code: string; name: string; sort_order: number }
+
+export type LinhaDeItem = {
+  line_number: number
+  environment_code: string | null
+  variant_id: string | null
+  description: string
+  finish: string | null
+  size: string | null
+  quantity: string
+  unit: string | null
+  unit_price_cents: string
+  discount_percent: number
+  supplier_id: string | null
+  supplier_name: string | null
+  supplier_code: string | null
+  supplier_description: string | null
+  product_group: string | null
+  piece_type: string | null
+  total_cents: string
+}
+
+/**
+ * O recorte do pedido de lista, SEPARADO da consulta de propósito.
+ *
+ * O handler o calcula antes de olhar se há conexão: `sortBy` inválido é 400 mesmo
+ * sem empresa ativa, senão o mesmo pedido errado responderia 400 para quem tem
+ * empresa e 200 vazio para quem não tem — e a tela concluiria que a ordenação
+ * existe.
+ */
+export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
+  return recortar(pedido, { campos: CAMPOS, buscaEm: BUSCA_EM, ordemPadrao: 'number' })
+}
+
+export async function listar(
+  cliente: PoolClient,
+  recorte: Recorte,
+): Promise<{ linhas: LinhaDaGrade[]; total: number }> {
+  const limite = `$${recorte.valores.length + 1}`
+  const deslocamento = `$${recorte.valores.length + 2}`
+  const { rows } = await cliente.query<LinhaDaGrade & { total: string }>(
+    `SELECT count(*) OVER () AS total, ${COLUNAS_DA_GRADE}
+       ${DE}
+      WHERE ${recorte.onde}
+      ORDER BY ${recorte.ordem}
+      LIMIT ${limite} OFFSET ${deslocamento}`,
+    [...recorte.valores, recorte.limite, recorte.deslocamento],
+  )
+  return { linhas: rows, total: Number(rows[0]?.total ?? 0) }
+}
+
+/** `undefined` = não existe NESTA empresa. Documento de outra empresa não é visível. */
+export async function porId(
+  cliente: PoolClient,
+  id: string,
+): Promise<LinhaDoDocumento | undefined> {
+  const { rows } = await cliente.query<LinhaDoDocumento>(
+    `SELECT ${COLUNAS_DO_DOCUMENTO} ${DE} WHERE o.id = $1`,
+    [id],
+  )
+  return rows[0]
+}
+
+/** Só o estado, para decidir 404 × 409 sem carregar o documento inteiro. */
+export async function situacaoDe(
+  cliente: PoolClient,
+  id: string,
+): Promise<{ status: string } | undefined> {
+  const { rows } = await cliente.query<{ status: string }>(
+    'SELECT status FROM orders WHERE id = $1',
+    [id],
+  )
+  return rows[0]
+}
+
+export async function ambientesDe(
+  cliente: PoolClient,
+  orderId: string,
+): Promise<LinhaDeAmbiente[]> {
+  // `sort_order` primeiro e `name` para desempatar: sem ordem explícita o
+  // Postgres devolve na ordem física, e os ambientes trocariam de lugar entre
+  // dois `GET` do mesmo documento — no PDF que vai para o cliente.
+  const { rows } = await cliente.query<LinhaDeAmbiente>(
+    `SELECT code, name, sort_order FROM order_environments
+      WHERE order_id = $1 ORDER BY sort_order, name`,
+    [orderId],
+  )
+  return rows
+}
+
+export async function itensDe(cliente: PoolClient, orderId: string): Promise<LinhaDeItem[]> {
+  const { rows } = await cliente.query<LinhaDeItem>(
+    `SELECT line_number, environment_code, variant_id, description, finish, size,
+            quantity, unit, unit_price_cents, discount_percent,
+            supplier_id, supplier_name, supplier_code, supplier_description,
+            product_group, piece_type, total_cents
+       FROM order_items
+      WHERE order_id = $1 ORDER BY line_number`,
+    [orderId],
+  )
+  return rows
+}
+
+/**
+ * O orçamento de origem, para a CONVERSÃO — cabeçalho, ambientes e itens.
+ *
+ * Lê de `quotes`, que está sob a mesma política: orçamento de outra empresa
+ * simplesmente não existe deste lado, e a conversão responde 404 sem precisar
+ * comparar `tenant_id` em lugar nenhum.
+ *
+ * Devolve as linhas CRUAS do orçamento porque converter é COPIAR com o preço
+ * congelado: nada aqui é recalculado a partir do catálogo de hoje, que é o erro
+ * que faria o pedido sair mais caro que o orçamento aprovado pelo cliente.
+ */
+export async function orcamentoParaConverter(
+  cliente: PoolClient,
+  quoteId: string,
+): Promise<
+  | {
+      cabecalho: {
+        status: string
+        series: string | null
+        issued_at: string | null
+        closed_at: string | null
+        customer_id: string
+        customer_name: string
+        project_name: string | null
+        folder_number: string | null
+        salesperson_id: string | null
+        professional_id: string | null
+        discount_mode: string
+        discount_percent: number
+        total_cents: string
+      }
+      ambientes: LinhaDeAmbiente[]
+      itens: LinhaDeItem[]
+    }
+  | undefined
+> {
+  const { rows } = await cliente.query<{
+    status: string
+    series: string | null
+    issued_at: string | null
+    closed_at: string | null
+    customer_id: string
+    customer_name: string
+    project_name: string | null
+    folder_number: string | null
+    salesperson_id: string | null
+    professional_id: string | null
+    discount_mode: string
+    discount_percent: number
+    total_cents: string
+  }>(
+    `SELECT status, series, issued_at::text AS issued_at, closed_at::text AS closed_at,
+            customer_id, customer_name, project_name, folder_number,
+            salesperson_id, professional_id, discount_mode, discount_percent, total_cents
+       FROM quotes WHERE id = $1`,
+    [quoteId],
+  )
+  const cabecalho = rows[0]
+  if (cabecalho === undefined) return undefined
+
+  const ambientes = await cliente.query<LinhaDeAmbiente>(
+    `SELECT code, name, sort_order FROM quote_environments
+      WHERE quote_id = $1 ORDER BY sort_order, name`,
+    [quoteId],
+  )
+  const itens = await cliente.query<LinhaDeItem>(
+    `SELECT line_number, environment_code, variant_id, description, finish, size,
+            quantity, unit, unit_price_cents, discount_percent,
+            supplier_id, supplier_name, supplier_code, supplier_description,
+            product_group, piece_type, total_cents
+       FROM quote_items
+      WHERE quote_id = $1 ORDER BY line_number`,
+    [quoteId],
+  )
+  return { cabecalho, ambientes: ambientes.rows, itens: itens.rows }
+}
+
+/** O pedido que já nasceu deste orçamento, se houver. É o 409 da conversão repetida. */
+export async function pedidoDoOrcamento(
+  cliente: PoolClient,
+  quoteId: string,
+): Promise<{ id: string } | undefined> {
+  const { rows } = await cliente.query<{ id: string }>(
+    'SELECT id FROM orders WHERE quote_id = $1',
+    [quoteId],
+  )
+  return rows[0]
+}
