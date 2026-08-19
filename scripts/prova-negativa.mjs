@@ -1,6 +1,6 @@
 /**
  * A prova negativa: desliga o RLS de propósito e EXIGE que a bateria fique
- * vermelha.
+ * vermelha — e agora exige QUANTO vermelho.
  *
  * Sem isto, "testes de isolamento verdes" não significa nada. O modo de falha é
  * traiçoeiro justamente porque é silencioso: rodando como dono, ou contra um
@@ -13,40 +13,145 @@
  *   sem-force  política presente e inútil — sem `FORCE`, com a app conectando
  *              como DONO do schema. É assim que a armadilha aparece na vida real.
  *
- * Este script sai 0 quando os DOIS modos reprovam. Verde aqui = a bateria sabe
- * ficar vermelha.
+ * POR QUE UM PISO, E NÃO SÓ "SAIU DIFERENTE DE ZERO": exigir apenas que o
+ * processo reprove faz UMA asserção quebrada bastar. Se a cobertura desabar de
+ * 31 casos para 1 — tabela nova sem caso próprio, `beforeAll` que estoura antes
+ * do resto, arquivo renomeado — o script continua saindo 0 e ninguém fica
+ * sabendo. A bateria estaria medindo a própria existência, não a própria força.
+ *
+ * A contagem sai do reporter JSON do vitest, não de texto colorido: formato de
+ * saída humana muda de versão para versão, e uma expressão que para de casar
+ * conta zero em silêncio — que é exatamente o defeito que este piso existe para
+ * pegar.
+ *
+ * O piso é EXATO, não margem folgada. Cair abaixo reprova por perda de
+ * cobertura; passar por cima também reprova, pedindo o número novo no MESMO
+ * commit. Aviso que não reprova é o defeito de novo, um andar acima: os números
+ * 10 e 17 que a memória guardava ficaram 12 e 14 atrás da realidade justamente
+ * porque nada os cobrava.
+ *
+ * Este script sai 0 quando os DOIS modos reprovam derrubando EXATAMENTE o piso
+ * de asserções. Verde aqui = a bateria sabe ficar vermelha, sabe ficar vermelha
+ * na largura toda, e o repo sabe qual é essa largura.
  */
 
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-const MODOS = ['rls-off', 'sem-force']
+/**
+ * O piso mora aqui, versionado. Números MEDIDOS na `main` `63f224e`
+ * (2026-08-19), com as 22 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
+ * as migrações até a `0020`: `tests/isolamento.test.ts` tem 40 casos, `rls-off`
+ * derruba 22 e `sem-force` derruba 31.
+ *
+ * O piso é o número medido, e a conferência é por IGUALDADE: qualquer caso que
+ * pare de reprovar sob sabotagem é perda de cobertura, e perda de cobertura tem
+ * de aparecer no CI, não numa revisão. Subiu a cobertura? O CI fica vermelho até
+ * o número novo entrar AQUI, no mesmo commit — a mensagem diz qual é.
+ *
+ * Histórico: a memória do projeto guardava 10 (`rls-off`) e 17 (`sem-force`),
+ * medidos ANTES da fila de migrações `0016`–`0020` entrar. Os casos novos de
+ * pedido, ambiente, item, atividade, movimento de estoque e oportunidade
+ * explicam a subida; o modo `sem-force` ainda leva por cima os 9 casos do
+ * bloco 4, que só caem quando a app conecta como dono do schema.
+ */
+const MODOS = [
+  { modo: 'rls-off', piso: 22 },
+  { modo: 'sem-force', piso: 31 },
+]
+
+const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
+const pasta = mkdtempSync(join(tmpdir(), 'prova-negativa-'))
 const resultados = []
 
-for (const modo of MODOS) {
-  console.log(`\n[1m━━ sabotagem: ${modo} ━━[0m`)
-  const execucao = spawnSync(
-    'node',
-    ['node_modules/vitest/vitest.mjs', 'run', 'tests/isolamento.test.ts'],
-    { stdio: 'inherit', env: { ...process.env, CABINET_SABOTAGEM: modo } },
-  )
-  const reprovou = execucao.status !== 0
-  resultados.push({ modo, reprovou })
+try {
+  for (const { modo, piso } of MODOS) {
+    console.log(`\n\x1b[1m━━ sabotagem: ${modo} (piso: ${piso}) ━━\x1b[0m`)
+    const relatorio = join(pasta, `${modo}.json`)
+    spawnSync(
+      'node',
+      [
+        'node_modules/vitest/vitest.mjs',
+        'run',
+        ARQUIVO_DE_TESTE,
+        '--reporter=default',
+        '--reporter=json',
+        `--outputFile.json=${relatorio}`,
+      ],
+      { stdio: 'inherit', env: { ...process.env, CABINET_SABOTAGEM: modo } },
+    )
+    resultados.push({ modo, piso, ...lerRelatorio(relatorio) })
+  }
+} finally {
+  rmSync(pasta, { recursive: true, force: true })
+}
+
+/**
+ * Lê a contagem do relatório JSON.
+ *
+ * Relatório ausente ou ilegível NÃO é "zero falhas": é o vitest tendo morrido
+ * antes de coletar (Docker fora do ar, import quebrado, arquivo renomeado). Sem
+ * este ramo, o modo sairia com falhas=0 e a mensagem culparia a cobertura por um
+ * defeito de ambiente.
+ */
+function lerRelatorio(caminho) {
+  let relatorio
+  try {
+    relatorio = JSON.parse(readFileSync(caminho, 'utf8'))
+  } catch (erro) {
+    return { falhas: 0, total: 0, quebrou: `relatório JSON ilegível: ${erro.message}` }
+  }
+  const casos = (relatorio.testResults ?? []).flatMap((a) => a.assertionResults ?? [])
+  const falhas = casos.filter((c) => c.status === 'failed').length
+  return { falhas, total: casos.length, quebrou: null }
+}
+
+console.log(`\n\x1b[1m━━ prova negativa ━━\x1b[0m`)
+console.log('  modo       | falhas | piso')
+console.log('  -----------+--------+-----')
+for (const { modo, falhas, piso, quebrou } of resultados) {
+  const marca = !quebrou && falhas === piso ? '\x1b[32m✓\x1b[0m' : '\x1b[31m✗\x1b[0m'
   console.log(
-    reprovou
-      ? `[32m✓ ${modo}: a bateria ficou VERMELHA, como tinha de ficar[0m`
-      : `[31m✗ ${modo}: a bateria passou com o RLS sabotado — ela não mede nada[0m`,
+    `${marca} ${modo.padEnd(10)} | ${String(falhas).padStart(6)} | ${String(piso).padStart(4)}`,
   )
 }
 
-const todosReprovaram = resultados.every((r) => r.reprovou)
-console.log(`\n[1m━━ prova negativa ━━[0m`)
-for (const { modo, reprovou } of resultados) {
-  console.log(`  ${reprovou ? '✓' : '✗'} ${modo}`)
-}
-if (!todosReprovaram) {
+const reprovados = resultados.filter((r) => r.quebrou || r.falhas !== r.piso)
+
+for (const { modo, falhas, piso, total, quebrou } of reprovados) {
+  if (quebrou) {
+    console.error(
+      `\n\x1b[31m✗ ${modo}: a bateria não chegou a rodar — ${quebrou}\x1b[0m\n` +
+        '  Isto não é perda de cobertura, é o ambiente: confira o Docker e o caminho ' +
+        `de ${ARQUIVO_DE_TESTE}.`,
+    )
+    continue
+  }
+  if (falhas < piso) {
+    console.error(
+      `\n\x1b[31m✗ ${modo}: ${falhas} asserções caíram, o piso é ${piso} ` +
+        `(de ${total} casos).\x1b[0m\n` +
+        '  A bateria ficou vermelha, mas mais estreita do que era. Ou um caso deixou de ' +
+        'exercitar o isolamento,\n  ou a sabotagem parou de alcançar tabela que ela alcançava. ' +
+        'Abaixar o piso para caber é apagar a medida.',
+    )
+    continue
+  }
   console.error(
-    '\nA bateria de isolamento passou contra um banco sabotado. Enquanto isso for ' +
-      'verdade, os testes verdes do caminho normal não provam isolamento nenhum.',
+    `\n\x1b[31m✗ ${modo}: ${falhas} asserções caíram, acima do piso de ${piso} ` +
+      `(de ${total} casos).\x1b[0m\n` +
+      `  A cobertura subiu e o piso ficou para trás: troque para ${falhas} em MODOS, neste ` +
+      'mesmo commit.\n  Piso velho deixa passar de graça a perda do que acabou de ser ganho — ' +
+      'foi assim que 10 e 17 sobreviveram\n  a cinco migrações valendo 22 e 31.',
   )
 }
-process.exit(todosReprovaram ? 0 : 1)
+
+if (reprovados.length > 0) {
+  console.error(
+    '\nEnquanto a prova negativa não medir o quanto, os testes verdes do caminho normal ' +
+      'não provam isolamento nenhum.',
+  )
+}
+process.exit(reprovados.length > 0 ? 1 : 0)
