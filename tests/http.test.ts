@@ -349,19 +349,11 @@ describe('6. o contrato é a fronteira', () => {
     expect(r.json()).toMatchObject({ status: 404 })
   })
 
-  it('operação do contrato ainda não implementada é 501, não 404', async () => {
-    // 404 diria "esse caminho não existe". Existe — o backend é que ainda não
-    // chegou nele, e o front precisa distinguir as duas coisas.
-    const cookie = await entrar(pessoas.operador.email)
-    const r = await app.inject({
-      method: 'GET',
-      url: '/api/dashboard/summary',
-      headers: { cookie },
-    })
-    expect(r.statusCode).toBe(501)
-    expect(r.json()).toMatchObject({ status: 501, type: 'urn:cabinet:erro:nao-implementado' })
-    expect(r.json().detail).toContain('GetDashboardSummary')
-  })
+  // Não há mais teste de "operação do contrato ainda não implementada é 501":
+  // este PR fecha a ÚLTIMA que faltava — as 69 operações têm handler. A
+  // máquina segue de pé (operationResolver do glue, em servidor.ts) para a
+  // próxima operação que o contrato ganhar; quando isso acontecer, o teste
+  // volta a ter para onde apontar.
 
   it('validação do schema do contrato responde 400 sem handler escrever nada', async () => {
     const cookie = await entrar(pessoas.operador.email)
