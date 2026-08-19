@@ -99,6 +99,10 @@ CREATE TABLE partners (
 - **Fonte externa citada TEM de estar no `NOTICE`** da raiz. Apache-2.0 e BSD-3 exigem
   atribuição: procedência aqui é obrigação de licença, não capricho de documentação.
 - Guarda: `pnpm check:procedencia`, no job `qualidade`. Não julga o texto — exige que exista.
+  **E a guarda é guardada:** `tests/procedencia.test.ts` exercita os quatro modos de reprovar
+  (sem cabeçalho · cabeçalho incompleto · fonte fora do `NOTICE` · bloco cortado por linha em
+  branco) contra migrations de mentira. Guarda de PRESENÇA falha em silêncio — se a expressão
+  parar de casar `CREATE TABLE`, ela não acha tabela nenhuma e sai verde para sempre.
 - **Caminhos verificados em 2026-08-17** (os de toda documentação antiga mudaram de lugar):
   OFBiz → `applications/datamodel/entitydef/{party,product,order,accounting}-entitymodel.xml`
   (`applications/party/entitydef/` **dá 404**) · Saleor → `saleor/warehouse/models.py`,
