@@ -11,6 +11,14 @@
  * inserir. Rodar duas vezes não duplica, e rodar sobre um banco semeado à mão
  * aproveita o que já está lá em vez de brigar com ele.
  *
+ * **Aqui fica a base do GRUPO** — organização, empresas, colaborador, lookups,
+ * catálogo e os cadastros de parceiro. O grafo de cada empresa (orçamento,
+ * pedido, CRM, planner, tarefas, atividades e kardex) mora em
+ * `semear-dev-empresa.ts`, e o motivo da separação é a fronteira: o que está
+ * aqui não tem `tenant_id` e é escrito com o pool direto; o que está lá é todo
+ * por empresa e só existe dentro de `comEmpresa`. Misturar os dois num arquivo
+ * só faria a próxima tabela nascer no lado errado da linha.
+ *
  * Conecta como DONO do schema (`DATABASE_URL_MIGRACAO`), não como runtime: as
  * tabelas por empresa têm `FORCE ROW LEVEL SECURITY`, então nem o dono escapa da
  * política — daí `comEmpresa` também aqui.
@@ -23,6 +31,13 @@ import { Pool } from 'pg'
 import { protegerSenha } from '../auth/senha.ts'
 import { comEmpresa } from '../tenancy/contexto.ts'
 import { urlDoBanco } from './ambiente.ts'
+import {
+  type ParceirosDoGrupo,
+  type Perfil,
+  type ResumoDaEmpresa,
+  semearGrafoDaEmpresa,
+  type VarianteDaEmpresa,
+} from './semear-dev-empresa.ts'
 
 /** A mesma senha que o `ao-vivo.test.ts` do front usa por padrão. */
 const SENHA = process.env.CABINET_SENHA_DEV ?? 'senha-de-desenvolvimento'
@@ -30,11 +45,22 @@ const EMAIL = process.env.CABINET_EMAIL_DEV ?? 'demo@vertz.dev'
 
 type Empresa = { id: string; code: string; nome: string }
 
+/** Uma variante do catálogo do GRUPO, antes de saber o preço de cada empresa. */
+type ProdutoSemeado = {
+  code: string
+  descricao: string
+  variantes: Array<{ id: string; acabamento: string; tamanho: string }>
+  /** Preço por empresa, na ordem de `empresas`. `null` = a empresa não precificou. */
+  precos: Array<number | null>
+}
+
 export type Semeadura = {
   organizacaoId: string
   empresas: Empresa[]
   colaborador: { id: string; email: string; senha: string }
   produtos: number
+  parceiros: number
+  grafo: Array<{ empresa: string; resumo: ResumoDaEmpresa }>
 }
 
 export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
@@ -55,14 +81,58 @@ export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
     await produto(pool, 'LUM-001', 'Pendente Órbita', empresas, [18990, 19990]),
     await produto(pool, 'LUM-002', 'Spot Embutido Cardan', empresas, [8990, 9490]),
     await produto(pool, 'LUM-003', 'Arandela Linear 60cm', empresas, [34900, 36900]),
+    // Precificado só na VIAHF, e lá com estoque ABAIXO do mínimo. Na VERTZ ele
+    // não tem linha em `product_tenant` nenhuma — é a variante que o kardex vai
+    // materializar, e o único jeito de esse caminho existir no banco de dev.
+    await produto(pool, 'LUM-004', 'Trilho Eletrificado 2m', empresas, [null, 12900], {
+      estoque: 1,
+      minimo: 5,
+    }),
   ]
+
+  const parceiros = await parceirosDoGrupo(pool, empresas)
+
+  // O grafo de cada empresa, numa transação por empresa. A VERTZ recebe o
+  // cenário completo com as bordas; a VIAHF recebe um menor e com outros nomes —
+  // duas empresas com o mesmo conteúdo não provariam isolamento nenhum na tela.
+  const grafo: Array<{ empresa: string; resumo: ResumoDaEmpresa }> = []
+  for (const [i, emp] of empresas.entries()) {
+    const perfil: Perfil = emp.code === 'VERTZ' ? 'completo' : 'enxuto'
+    const resumo = await comEmpresa(pool, emp.id, (cliente) =>
+      semearGrafoDaEmpresa(cliente, {
+        empresaId: emp.id,
+        code: emp.code,
+        colaboradorId: colaborador.id,
+        parceiros,
+        variantes: variantesDaEmpresa(produtos, i),
+        perfil,
+      }),
+    )
+    grafo.push({ empresa: emp.code, resumo })
+  }
 
   return {
     organizacaoId,
     empresas,
     colaborador: { ...colaborador, senha: SENHA },
     produtos: produtos.length,
+    parceiros: 4,
+    grafo,
   }
+}
+
+/** O catálogo do grupo visto POR UMA empresa — cada variante com o preço dela. */
+function variantesDaEmpresa(produtos: ProdutoSemeado[], indice: number): VarianteDaEmpresa[] {
+  return produtos.flatMap((p) =>
+    p.variantes.map((v) => ({
+      id: v.id,
+      produtoCode: p.code,
+      descricao: p.descricao,
+      acabamento: v.acabamento,
+      tamanho: v.tamanho,
+      precoCents: p.precos[indice] ?? null,
+    })),
+  )
 }
 
 /** A organização já nasce na migração `0003`. Aqui só se descobre qual é. */
@@ -153,13 +223,96 @@ async function lookups(pool: Pool): Promise<void> {
   }
 }
 
+/**
+ * Os quatro cadastros de parceiro que o grupo inteiro enxerga — o mestre é da
+ * ORGANIZAÇÃO, e quem recorta por empresa é `partner_tenant`.
+ *
+ * A VIAHF recebe só dois deles de propósito: o mesmo CNPJ existir no grupo e
+ * NÃO aparecer numa das empresas é exatamente a diferença que a tela precisa
+ * mostrar, e que um cadastro replicado nas duas esconderia.
+ */
+async function parceirosDoGrupo(pool: Pool, empresas: Empresa[]): Promise<ParceirosDoGrupo> {
+  const cliente = await parceiro(pool, '12345678000199', 'Construtora Horizonte Ltda', {
+    is_customer: true,
+  })
+  const clienteSecundario = await parceiro(pool, '52998224725', 'Marina Aguiar', {
+    is_customer: true,
+  })
+  const fornecedor = await parceiro(pool, '11222333000181', 'Iluminatti Distribuidora', {
+    is_supplier: true,
+  })
+  const profissional = await parceiro(pool, '98765432000155', 'Studio Vetor Arquitetura', {
+    is_professional: true,
+  })
+
+  const porEmpresa: Record<string, Array<[string, string]>> = {
+    VERTZ: [
+      [cliente, 'CLI-001'],
+      [clienteSecundario, 'CLI-002'],
+      [fornecedor, 'FOR-001'],
+      [profissional, 'PRO-001'],
+    ],
+    VIAHF: [
+      [cliente, 'CLI-100'],
+      [fornecedor, 'FOR-100'],
+    ],
+  }
+  for (const emp of empresas) {
+    for (const [parceiroId, codigo] of porEmpresa[emp.code] ?? []) {
+      await comEmpresa(pool, emp.id, async (conexao) => {
+        const { rowCount } = await conexao.query(
+          'SELECT 1 FROM partner_tenant WHERE partner_id = $1',
+          [parceiroId],
+        )
+        if (rowCount) return
+        await conexao.query(
+          `INSERT INTO partner_tenant (tenant_id, partner_id, code, payment_terms)
+           VALUES ($1, $2, $3, '30 dias')`,
+          [emp.id, parceiroId, codigo],
+        )
+      })
+    }
+  }
+
+  return { cliente, clienteSecundario, fornecedor, profissional }
+}
+
+async function parceiro(
+  pool: Pool,
+  documento: string,
+  razao: string,
+  papeis: { is_customer?: boolean; is_supplier?: boolean; is_professional?: boolean },
+): Promise<string> {
+  const achado = await pool.query<{ id: string }>('SELECT id FROM partners WHERE document = $1', [
+    documento,
+  ])
+  const existente = achado.rows[0]?.id
+  if (existente) return existente
+
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO partners (document, legal_name, trade_name, email,
+                           is_customer, is_supplier, is_professional)
+     VALUES ($1, $2, $2, $3, $4, $5, $6) RETURNING id`,
+    [
+      documento,
+      razao,
+      `${razao.split(' ')[0]?.toLowerCase()}@exemplo.dev`,
+      papeis.is_customer === true,
+      papeis.is_supplier === true,
+      papeis.is_professional === true,
+    ],
+  )
+  return obrigatorio(rows[0]?.id, `partner ${documento}`)
+}
+
 async function produto(
   pool: Pool,
   code: string,
   descricao: string,
   empresas: Empresa[],
-  precos: number[],
-): Promise<string> {
+  precos: Array<number | null>,
+  estoque: { estoque: number; minimo: number } = { estoque: 12, minimo: 3 },
+): Promise<ProdutoSemeado> {
   const achado = await pool.query<{ id: string }>('SELECT id FROM products WHERE code = $1', [code])
   let produtoId = achado.rows[0]?.id
   if (!produtoId) {
@@ -170,16 +323,22 @@ async function produto(
     produtoId = obrigatorio(rows[0]?.id, `product ${code}`)
   }
 
+  const variantes: ProdutoSemeado['variantes'] = []
   for (const [acabamento, tamanho] of [
     ['Preto Fosco', 'M'],
     ['Dourado Escovado', 'G'],
   ] as const) {
     const varianteId = await variante(pool, produtoId, acabamento, tamanho)
+    variantes.push({ id: varianteId, acabamento, tamanho })
     for (const [i, emp] of empresas.entries()) {
-      await precificar(pool, emp.id, varianteId, obrigatorio(precos[i], `preço de ${emp.code}`))
+      // Preço `null` NÃO vira linha em `product_tenant`: a variante fica
+      // invisível para a empresa até alguém precificar ou movimentar.
+      const preco = precos[i]
+      if (preco === null || preco === undefined) continue
+      await precificar(pool, emp.id, varianteId, preco, estoque)
     }
   }
-  return produtoId
+  return { code, descricao, variantes, precos }
 }
 
 async function variante(
@@ -213,6 +372,7 @@ async function precificar(
   empresaId: string,
   varianteId: string,
   precoCents: number,
+  estoque: { estoque: number; minimo: number },
 ): Promise<void> {
   await comEmpresa(pool, empresaId, async (cliente) => {
     const { rowCount } = await cliente.query(
@@ -222,8 +382,8 @@ async function precificar(
     if (rowCount) return
     await cliente.query(
       `INSERT INTO product_tenant (tenant_id, variant_id, price_cents, stock_qty, min_stock)
-       VALUES ($1, $2, $3, 12, 3)`,
-      [empresaId, varianteId, precoCents],
+       VALUES ($1, $2, $3, $4, $5)`,
+      [empresaId, varianteId, precoCents, estoque.estoque, estoque.minimo],
     )
   })
 }
@@ -247,7 +407,14 @@ if (process.argv[1] === import.meta.filename) {
         '✓ banco de desenvolvimento semeado',
         `  empresas:    ${s.empresas.map((e) => `${e.code} (${e.nome})`).join(' · ')}`,
         `  colaborador: ${s.colaborador.email} / ${s.colaborador.senha}`,
-        `  produtos:    ${s.produtos} × 2 variantes, com preço próprio em cada empresa`,
+        `  produtos:    ${s.produtos} × 2 variantes · parceiros: ${s.parceiros}`,
+        ...s.grafo.map(
+          ({ empresa, resumo }) =>
+            `  ${empresa.padEnd(11)}${resumo.orcamentos} orçamento(s) · ${resumo.pedidos} pedido(s) · ` +
+            `${resumo.oportunidades} oportunidade(s) · ${resumo.tarefas} tarefa(s) · ` +
+            `${resumo.aFazer} a fazer · ${resumo.itensDePlano} barra(s) · ` +
+            `${resumo.atividades} atividade(s) · ${resumo.movimentos} movimento(s)`,
+        ),
         '',
         '  pnpm dev  →  login real em http://localhost:3000/auth/login',
       ].join('\n'),
