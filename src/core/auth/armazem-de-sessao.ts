@@ -76,3 +76,60 @@ export async function encerrarSessoesDe(pool: Pool, employeeId: string): Promise
   ])
   return rowCount ?? 0
 }
+
+/**
+ * Intervalo da varredura. Uma hora: a sessão dura 12h (ver `servidor.ts`), então
+ * uma linha vencida sobrevive no máximo mais uma hora além do que já viveu, e 24
+ * DELETEs por dia contra um índice não são carga que alguém meça.
+ */
+const INTERVALO_DA_COLHEITA_MS = 60 * 60 * 1000
+
+export type ColheitaAgendada = {
+  /** Exposto para o teste conferir que o timer não segura o processo vivo. */
+  readonly timer: NodeJS.Timeout
+  /** Idempotente — parar duas vezes não é erro. */
+  parar: () => void
+}
+
+/**
+ * Agenda a varredura DENTRO do processo que serve request.
+ *
+ * Por que aqui e não num `pnpm sessions:colher` chamado pelo cron do ambiente: o
+ * defeito que isto conserta é exatamente "a função existe, quem chama não". Um
+ * script depende de alguém provisionar o cron em CADA ambiente, e a falta dele é
+ * silenciosa — o mesmo silêncio de hoje, só que com um script para apontar. Preso
+ * ao ciclo de vida do servidor, todo deploy ganha a varredura por construção.
+ *
+ * **Com duas instâncias, as duas varrem, e está certo assim.** Não há eleição de
+ * líder e não se quer uma: `DELETE ... WHERE expira_em <= now()` é idempotente,
+ * então a segunda apaga o que a primeira ainda não pegou, ou não apaga nada. Uma
+ * linha disputada por duas instâncias é bloqueio de linha resolvido em
+ * milissegundos — as duas varreduras percorrem `ix_sessions_expira_em` na mesma
+ * ordem, então não há ciclo de espera para virar deadlock. Coordenar (advisory
+ * lock, tabela de liderança) custaria mais peça do que economiza trabalho.
+ *
+ * Não varre na largada, só no primeiro intervalo: sessão vencida já não autentica
+ * (`get()` filtra por `expira_em`), então nada urge — e uma query disparada no
+ * boot correria com o `close()` de um processo de vida curta.
+ */
+export function agendarColheitaDeSessoes(
+  pool: Pool,
+  opcoes: {
+    /**
+     * Onde a falha da varredura aparece. Obrigatório de propósito: varredura que
+     * falha calada é este mesmo defeito outra vez, agora com timer.
+     */
+    aoFalhar: (erro: unknown) => void
+    intervaloMs?: number | undefined
+  },
+): ColheitaAgendada {
+  const { aoFalhar, intervaloMs = INTERVALO_DA_COLHEITA_MS } = opcoes
+  const timer = setInterval(() => {
+    colherSessoesVencidas(pool).catch(aoFalhar)
+  }, intervaloMs)
+  // Sem `unref()` o timer é referência viva no event loop: a suíte de testes
+  // trava no fim do arquivo e o container só morre quando o orquestrador
+  // desiste e manda SIGKILL.
+  timer.unref()
+  return { timer, parar: () => clearInterval(timer) }
+}

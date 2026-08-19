@@ -33,7 +33,7 @@ import { rotasDePlanner } from '../../modules/planner/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
 import { rotasDeTarefas } from '../../modules/tarefas/rotas.ts'
 import { rotasDeVendas } from '../../modules/vendas/rotas.ts'
-import { ArmazemDeSessaoPostgres } from '../auth/armazem-de-sessao.ts'
+import { ArmazemDeSessaoPostgres, agendarColheitaDeSessoes } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
 import { borda } from './borda.ts'
 import { corpoDoProblema, ErroHttp, naoImplementado } from './problema.ts'
@@ -50,6 +50,11 @@ export type OpcoesDoServidor = {
   segredoDeSessao: string
   producao?: boolean
   registrarLog?: boolean
+  /**
+   * Intervalo da varredura de sessões vencidas. Existe para o teste conseguir ver
+   * a varredura acontecer sem esperar uma hora — em produção ninguém passa isto.
+   */
+  intervaloDaColheitaMs?: number | undefined
 }
 
 export async function construirServidor(opcoes: OpcoesDoServidor): Promise<FastifyInstance> {
@@ -91,6 +96,17 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
       maxAge: DURACAO_DA_SESSAO_MS,
     },
   })
+  // A varredura de sessões vencidas nasce e morre com o servidor. Ela não é
+  // request nem rota: é a única rotina do processo, e sem ela a tabela
+  // `sessions` só cresce (quem fecha o navegador nunca chama `destroy`).
+  const colheita = agendarColheitaDeSessoes(pool, {
+    intervaloMs: opcoes.intervaloDaColheitaMs,
+    aoFalhar: (erro) => app.log.error({ err: erro }, 'varredura de sessões vencidas falhou'),
+  })
+  app.addHook('onClose', () => {
+    colheita.parar()
+  })
+
   await app.register(borda, { pool })
 
   const manipuladores: Record<string, ReturnType<typeof rotasDeSaude>[string]> = {
