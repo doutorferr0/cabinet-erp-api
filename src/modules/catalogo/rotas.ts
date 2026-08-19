@@ -63,7 +63,7 @@ const BUSCA_EM = ['p.code', 'p.description'] as const
  * colunas. `LEFT` e não `JOIN`: produto sem marca é produto, não linha sumida.
  *
  * `specs` é jsonb e o `pg` já o devolve parseado — a coluna existe desde a
- * migração `0006`, e antes dela o detalhe devolvia `null` fixo.
+ * migração `0017`, e antes dela o detalhe devolvia `null` fixo.
  */
 const COLUNAS_DO_PRODUTO = `p.id, p.code, p.description, p.active,
        p.special_code, p.short_code,

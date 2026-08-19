@@ -158,7 +158,7 @@ describe('1. CreateProduct', () => {
     expect(criado.unitInQty).toBe('4.500')
     expect(criado.specs).toEqual(specs)
 
-    // E o GET mostra os mesmos specs: a coluna existe desde a `0006`, não é
+    // E o GET mostra os mesmos specs: a coluna existe desde a `0017`, não é
     // mais o `null` fixo que o detalhe devolvia enquanto ela não existia.
     const lido = await detalhe(criado.id)
     expect(lido.specs).toEqual(specs)
