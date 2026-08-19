@@ -233,6 +233,49 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.barras).not.toContain(daAbacaxi.barra)
   })
 
+  it('o PEDIDO não atravessa, e a ORIGEM dele também não', async () => {
+    // O pedido é o segundo agregado de três tabelas, e traz um degrau que o
+    // orçamento não tem: `quote_id`. Recortar o cabeçalho e esquecer a origem
+    // deixaria a empresa vizinha descobrir QUAIS orçamentos viraram venda — que
+    // é informação comercial, mesmo sem o conteúdo deles.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await pedidoDeTeste(abacaxi, 'Venda da Abacaxi')
+    const daUva = await pedidoDeTeste(uva, 'Venda da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const docs = await cliente.query<{ id: string; quote_id: string | null }>(
+          'SELECT id, quote_id FROM orders',
+        )
+        const ambientes = await cliente.query<{ order_id: string }>(
+          'SELECT order_id FROM order_environments',
+        )
+        const itens = await cliente.query<{ order_id: string }>('SELECT order_id FROM order_items')
+        return {
+          documentos: docs.rows.map((r) => r.id),
+          origens: docs.rows.map((r) => r.quote_id),
+          ambientes: ambientes.rows.map((r) => r.order_id),
+          itens: itens.rows.map((r) => r.order_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê o seu, nas três tabelas.
+    expect(naAbacaxi.documentos).toContain(daAbacaxi.pedido)
+    expect(naAbacaxi.ambientes).toContain(daAbacaxi.pedido)
+    expect(naAbacaxi.itens).toContain(daAbacaxi.pedido)
+    expect(naAbacaxi.origens).toContain(daAbacaxi.orcamento)
+
+    // Negativo: e só isso — inclusive a origem.
+    expect(naAbacaxi.documentos).not.toContain(daUva.pedido)
+    expect(naAbacaxi.ambientes).not.toContain(daUva.pedido)
+    expect(naAbacaxi.itens).not.toContain(daUva.pedido)
+    expect(naAbacaxi.origens).not.toContain(daUva.orcamento)
+    expect(naUva.itens).not.toContain(daAbacaxi.pedido)
+  })
+
   it('o DOCUMENTO não atravessa — cabeçalho, ambiente e item, os três', async () => {
     // Orçamento é o primeiro agregado do schema, e por isso o caso confere as
     // TRÊS tabelas. Recortar só o cabeçalho deixaria a grade de itens de uma
@@ -504,6 +547,32 @@ describe('3. escrita não atravessa a fronteira', () => {
       }),
     )
     expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('pedido NÃO nasce do orçamento de outra empresa — a FK composta na ORIGEM', async () => {
+    // A variação mais perigosa do ataque, porque o alvo não é uma linha filha: é
+    // a ORIGEM. A uva grava um pedido dela apontando `quote_id` para o orçamento
+    // da abacaxi. O `tenant_id` da linha é o dela, então o `WITH CHECK` APROVA —
+    // o pedido é legitimamente da uva. Quem recusa é a chave composta, que não
+    // encontra `(uva, orçamento-da-abacaxi)` em `quotes`.
+    //
+    // Sem ela, a uva teria um pedido cujo `quoteNumber` resolve para um
+    // documento que ela não pode ler — e a tela mostraria "veio do orçamento
+    // 1234" apontando para o orçamento da vizinha.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await pedidoDeTeste(abacaxi, 'Origem alvo do vizinho')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO orders (tenant_id, quote_id, customer_id, customer_name)
+           VALUES ($1, $2, $3, 'Pedido intruso')`,
+          [uva, daAbacaxi.orcamento, banco.cenario.parceiroUva],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_orders_quote')
   })
 
   it('preço só existe para variante que existe — a FK segue valendo', async () => {
@@ -836,6 +905,40 @@ async function planoDeTeste(
       [empresa, faseId],
     )
     return { projeto: projetoId, fase: faseId, barra: barra.rows[0]?.id as string }
+  })
+}
+
+/**
+ * Um pedido de venda completo, CONVERTIDO de um orçamento — cabeçalho, ambiente,
+ * item e a origem. A conversão é semeada à mão porque o caso mede a política,
+ * não o handler; o que importa é existir `quote_id` preenchido para o recorte
+ * alcançar. Devolve os dois ids.
+ */
+async function pedidoDeTeste(
+  empresa: string,
+  obra: string,
+): Promise<{ pedido: string; orcamento: string }> {
+  const orcamento = await orcamentoDeTeste(empresa, obra)
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO orders (tenant_id, quote_id, customer_id, customer_name, project_name)
+       VALUES ($1, $2, $3, 'Cliente de Teste', $4) RETURNING id`,
+      [empresa, orcamento, banco.cenario.parceiroAbacaxi, obra],
+    )
+    const pedido = rows[0]?.id as string
+    const ambiente = '33333333-3333-4333-8333-333333333333'
+    await cliente.query(
+      `INSERT INTO order_environments (tenant_id, order_id, code, name, sort_order)
+       VALUES ($1, $2, $3, 'Sala', 1)`,
+      [empresa, pedido, ambiente],
+    )
+    await cliente.query(
+      `INSERT INTO order_items (tenant_id, order_id, line_number, environment_code,
+                                description, quantity, unit_price_cents, total_cents)
+       VALUES ($1, $2, 1, $3, 'Pendente de teste', 2, 5000, 10000)`,
+      [empresa, pedido, ambiente],
+    )
+    return { pedido, orcamento }
   })
 }
 

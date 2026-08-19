@@ -1,0 +1,757 @@
+/**
+ * `/api/orders` — o pedido de venda, e a CONVERSÃO que o legado fazia errado.
+ *
+ * O documento é o mesmo agregado do orçamento: cabeçalho, ambientes e itens
+ * nascem e morrem juntos, e por isso viajam numa resposta só — sub-recurso por
+ * linha faria um `Gravar` virar N requisições sem transação entre elas.
+ *
+ * ## O que este módulo COMPÕE, e o que ele repete
+ *
+ * **A aritmética é importada do orçamento** (`../orcamento/calculo.ts`), não
+ * copiada. Os três sub-DTOs do contrato — ambiente, item e item de escrita — são
+ * **idênticos** aos do orçamento, e as regras de desconto são as mesmas do
+ * legado (`Ven_TipoDesc`, `Par_LimitDescCli`): é a MESMA conta, não uma parecida.
+ * Uma segunda cópia divergiria no dia em que o teto de 10% mudasse num lado só, e
+ * o defeito sairia como dois totais diferentes para o mesmo carrinho. Aquela
+ * conta já foi provada por mutação em `tests/calculo-do-orcamento.test.ts`;
+ * reimplementá-la aqui jogaria essa prova fora.
+ *
+ * O SQL, esse, é próprio — as tabelas são outras, e a `0016` explica por que não
+ * são as mesmas com uma coluna de tipo.
+ *
+ * ## A tabela de recusas
+ *
+ * | pedido | resposta | por quê |
+ * |---|---|---|
+ * | listagem sem empresa ativa | `{rows:[],total:0}` | semântica do contrato |
+ * | **detalhe sem empresa ativa** | **404** | `GetOrder` não declara 409 — ver abaixo |
+ * | escrita/cancelamento sem empresa | **409** | a borda para antes do handler |
+ * | id que não existe nesta empresa | **404** | |
+ * | alterar pedido cancelado | **409** | o contrato diz "é 409, não 400" |
+ * | cancelar duas vezes | **409** | |
+ * | converter orçamento cancelado | **409** | |
+ * | converter duas vezes o mesmo orçamento | **409** | e o índice único segura a corrida |
+ * | corpo inválido | **400 + `fields[]`** | erro ao lado do controle |
+ *
+ * **O detalhe sem empresa ativa é 404, não 409**, e é a mesma decisão de
+ * `GetQuote`: as respostas declaradas de `GetOrder` são 200, 401, 403 e 404. Sem
+ * empresa não existe documento visível, e "não encontrado" é a verdade. Servir um
+ * 409 que o contrato não declara faria o cliente gerado cair no ramo genérico.
+ *
+ * ## O que o servidor decide, e a escrita não manda
+ *
+ * `number` (sequência do banco), `customerName` (congelado da emissão),
+ * `totalCents` de cada linha e do documento, `status` (só muda por `/cancel`) e
+ * `quoteId` — que **a escrita não carrega de propósito**: a origem se estabelece
+ * na conversão e não se reescreve, senão um `PUT` mudaria de qual orçamento o
+ * pedido nasceu.
+ */
+
+import type { RouteHandlerMethod } from 'fastify'
+import type { PoolClient } from 'pg'
+import {
+  camposInvalidos,
+  conflito,
+  type ErroDeCampo,
+  naoEncontrado,
+  TIPO,
+} from '../../core/http/problema.ts'
+import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
+import {
+  calcularTotais,
+  DESCONTO_TOTAL,
+  type ItemParaCalculo,
+  type ModoDeDesconto,
+  milesimosDaQuantidade,
+  TETO_DE_DESCONTO,
+} from '../orcamento/calculo.ts'
+import {
+  ambientesDe,
+  itensDe,
+  type LinhaDaGrade,
+  type LinhaDeAmbiente,
+  type LinhaDeItem,
+  type LinhaDoDocumento,
+  listar,
+  orcamentoParaConverter,
+  pedidoDoOrcamento,
+  porId,
+  recorteDaListagem,
+  situacaoDe,
+} from './consulta.ts'
+
+type AmbienteDoCorpo = { code?: string; name?: string; order?: number }
+
+type ItemDoCorpo = {
+  lineNumber?: number
+  environmentCode?: string | null
+  variantId?: string | null
+  description?: string
+  finish?: string | null
+  size?: string | null
+  quantity?: number
+  unit?: string | null
+  unitPriceCents?: number
+  discountPercent?: number
+  supplierId?: string | null
+  supplierName?: string | null
+  supplierCode?: string | null
+  supplierDescription?: string | null
+  productGroup?: string | null
+  pieceType?: string | null
+}
+
+type CorpoDeEscrita = {
+  series?: string | null
+  issuedAt?: string | null
+  customerId?: string
+  projectName?: string | null
+  folderNumber?: string | null
+  closedAt?: string | null
+  salespersonId?: string | null
+  professionalId?: string | null
+  discountMode?: ModoDeDesconto
+  discountPercent?: number
+  environments?: AmbienteDoCorpo[]
+  items?: ItemDoCorpo[]
+}
+
+/** O documento já validado e com tudo que o servidor decidiu, pronto para gravar. */
+type Documento = {
+  series: string | null
+  issuedAt: string | null
+  closedAt: string | null
+  customerId: string
+  customerName: string
+  projectName: string | null
+  folderNumber: string | null
+  salespersonId: string | null
+  professionalId: string | null
+  discountMode: ModoDeDesconto
+  discountPercent: number
+  totalCents: bigint
+  ambientes: Array<{ code: string; name: string; order: number }>
+  itens: Array<{ bruto: ItemDoCorpo; totalCents: bigint }>
+}
+
+export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
+  return {
+    ListOrders: async (req, reply) => {
+      // O recorte vem ANTES de olhar a conexão: `sortBy` fora da whitelist é 400
+      // mesmo sem empresa ativa, senão o mesmo pedido errado responderia 400
+      // numa sessão e 200 vazio na outra.
+      const recorte = recorteDaListagem(req.query as PedidoDeLista)
+
+      // Sem empresa ativa a leitura de LISTA é vazia, semântica do contrato — e
+      // repare que não há conexão aberta neste caminho: a borda nem pegou uma.
+      if (req.db === undefined) return reply.send({ rows: [], total: 0 })
+
+      const { linhas, total } = await listar(req.db, recorte)
+      return reply.send({ rows: linhas.map(paraDtoDaGrade), total })
+    },
+
+    GetOrder: async (req, reply) => {
+      const { id } = req.params as { id: string }
+      // Sem empresa ativa NÃO existe documento visível — e este caminho não
+      // declara 409 no contrato. Ver o cabeçalho do arquivo.
+      if (req.db === undefined) throw naoEncontrado('Pedido não encontrado.')
+      return reply.send(await documentoInteiro(req.db, id))
+    },
+
+    CreateOrder: async (req, reply) => {
+      // A borda já garantiu empresa ativa: escrita sem empresa para nela, com
+      // 409, antes de o handler existir.
+      const cliente = req.db as PoolClient
+      const empresa = req.empresaAtiva as string
+      const documento = await conferir(cliente, req.body as CorpoDeEscrita)
+
+      // Pedido lançado DIRETO: `quote_id` nulo, que o contrato prevê como caso
+      // real ("o legado permite"). Quem tem origem nasce em `CreateOrderFromQuote`.
+      const id = await gravarCabecalho(cliente, empresa, documento, null)
+      await gravarCorpo(cliente, empresa, id, documento)
+      return reply.code(201).send(await documentoInteiro(cliente, id))
+    },
+
+    UpdateOrder: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const empresa = req.empresaAtiva as string
+      const { id } = req.params as { id: string }
+
+      // A ordem importa: existe? está cancelado? só então o corpo. Um corpo
+      // inválido para um documento cancelado tem de sair 409, não 400 — o
+      // documento não aceita alteração nenhuma, boa ou ruim.
+      await exigirAtivo(cliente, id, 'Pedido cancelado não aceita alteração.')
+      const documento = await conferir(cliente, req.body as CorpoDeEscrita)
+
+      // PUT substitui o documento INTEIRO. **`quote_id` fica fora do UPDATE de
+      // propósito** — é o único campo do cabeçalho que a escrita não alcança, e
+      // o contrato diz por quê: a origem se estabelece na conversão e não se
+      // reescreve.
+      await cliente.query(
+        `UPDATE orders SET series = $2, issued_at = $3, closed_at = $4,
+                           customer_id = $5, customer_name = $6, project_name = $7,
+                           folder_number = $8, salesperson_id = $9, professional_id = $10,
+                           discount_mode = $11, discount_percent = $12, total_cents = $13,
+                           updated_at = now()
+          WHERE id = $1`,
+        [id, ...valoresDoCabecalho(empresa, documento).slice(1)],
+      )
+      // Apagar e regravar, e não casar linha a linha: o contrato diz que o PUT
+      // substitui itens e ambientes junto, e casamento parcial ressuscitaria a
+      // linha que o operador apagou na tela.
+      await cliente.query('DELETE FROM order_items WHERE order_id = $1', [id])
+      await cliente.query('DELETE FROM order_environments WHERE order_id = $1', [id])
+      await gravarCorpo(cliente, empresa, id, documento)
+      return reply.send(await documentoInteiro(cliente, id))
+    },
+
+    CancelOrder: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const { id } = req.params as { id: string }
+
+      // Cancelar duas vezes é 409, e não 200 silencioso: o segundo pedido
+      // significa que quem chamou não sabia do primeiro.
+      await exigirAtivo(cliente, id, 'Pedido já está cancelado.')
+      await cliente.query(
+        `UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = $1`,
+        [id],
+      )
+      return reply.send(await documentoInteiro(cliente, id))
+    },
+
+    /**
+     * Converter é COPIAR, e o contrato diz por quê: no legado a conversão era
+     * trocar `Ven_Tipo` no mesmo registro, o que APAGA o orçamento. Aqui são dois
+     * agregados — o orçamento fica intacto e rastreável por `quoteId`.
+     *
+     * **O preço é o CONGELADO no momento da conversão**: cada linha vem como
+     * estava no orçamento, e nada é recalculado a partir do catálogo de hoje. O
+     * total também é copiado, e não recalculado — recalcular faria o pedido sair
+     * diferente do que o cliente aprovou se o teto de desconto tivesse mudado
+     * entre uma coisa e outra.
+     */
+    CreateOrderFromQuote: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const empresa = req.empresaAtiva as string
+      const { id: quoteId } = req.params as { id: string }
+
+      const orcamento = await orcamentoParaConverter(cliente, quoteId)
+      if (orcamento === undefined) throw naoEncontrado('Orçamento não encontrado.')
+      if (orcamento.cabecalho.status === 'cancelled') {
+        throw conflito('Orçamento cancelado não vira pedido.', TIPO.generico)
+      }
+      // Conferido ANTES de gravar, para a resposta ser 409 com frase em vez do
+      // 500 da violação de índice. O índice único parcial da `0016` continua
+      // sendo o que segura dois cliques simultâneos — conferência sem unicidade
+      // é corrida de dois passos.
+      if ((await pedidoDoOrcamento(cliente, quoteId)) !== undefined) {
+        throw conflito('Este orçamento já foi convertido em pedido.', TIPO.pedidoJaConvertido)
+      }
+
+      const { cabecalho, ambientes, itens } = orcamento
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO orders (tenant_id, quote_id, series, issued_at, closed_at,
+                             customer_id, customer_name, project_name, folder_number,
+                             salesperson_id, professional_id,
+                             discount_mode, discount_percent, total_cents)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+        [
+          empresa,
+          quoteId,
+          cabecalho.series,
+          // A emissão do PEDIDO é hoje, não a do orçamento: são dois documentos,
+          // e datar o pedido com a data do orçamento faria um pedido nascer
+          // vencido de dias na primeira conversão de um orçamento antigo.
+          hoje(),
+          cabecalho.closed_at,
+          cabecalho.customer_id,
+          cabecalho.customer_name,
+          cabecalho.project_name,
+          cabecalho.folder_number,
+          cabecalho.salesperson_id,
+          cabecalho.professional_id,
+          cabecalho.discount_mode,
+          cabecalho.discount_percent,
+          cabecalho.total_cents,
+        ],
+      )
+      const id = rows[0]?.id as string
+
+      // Ambientes antes dos itens, como na gravação normal: o item aponta para o
+      // ambiente do mesmo documento, e a ordem inversa faria a FK falhar.
+      for (const ambiente of ambientes) {
+        await cliente.query(
+          `INSERT INTO order_environments (tenant_id, order_id, code, name, sort_order)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [empresa, id, ambiente.code, ambiente.name, ambiente.sort_order],
+        )
+      }
+      for (const item of itens) {
+        await cliente.query(
+          `INSERT INTO order_items (tenant_id, order_id, line_number, environment_code, variant_id,
+                                    description, finish, size, quantity, unit,
+                                    unit_price_cents, discount_percent,
+                                    supplier_id, supplier_name, supplier_code, supplier_description,
+                                    product_group, piece_type, total_cents)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+          [
+            empresa,
+            id,
+            item.line_number,
+            item.environment_code,
+            item.variant_id,
+            item.description,
+            item.finish,
+            item.size,
+            item.quantity,
+            item.unit,
+            item.unit_price_cents,
+            item.discount_percent,
+            item.supplier_id,
+            item.supplier_name,
+            item.supplier_code,
+            item.supplier_description,
+            item.product_group,
+            item.piece_type,
+            item.total_cents,
+          ],
+        )
+      }
+      return reply.code(201).send(await documentoInteiro(cliente, id))
+    },
+  }
+}
+
+// --- leitura ------------------------------------------------------------------
+
+async function documentoInteiro(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
+  const cabecalho = await porId(cliente, id)
+  if (cabecalho === undefined) throw naoEncontrado('Pedido não encontrado.')
+  const [ambientes, itens] = await Promise.all([ambientesDe(cliente, id), itensDe(cliente, id)])
+  return paraDtoDoDocumento(cabecalho, ambientes, itens)
+}
+
+/** Existe nesta empresa e não está cancelado. 404 antes de 409, nesta ordem. */
+async function exigirAtivo(cliente: PoolClient, id: string, seCancelado: string): Promise<void> {
+  const situacao = await situacaoDe(cliente, id)
+  if (situacao === undefined) throw naoEncontrado('Pedido não encontrado.')
+  if (situacao.status === 'cancelled') throw conflito(seCancelado, TIPO.generico)
+}
+
+// --- validação ----------------------------------------------------------------
+
+/**
+ * O corpo inteiro, conferido de uma vez.
+ *
+ * **Todos os problemas do corpo saem juntos em `fields[]`**, e não um por
+ * requisição: a grade tem dezenas de linhas, e devolver o primeiro erro faria o
+ * operador corrigir e reenviar dez vezes para descobrir dez problemas. O `path` é
+ * o caminho no CORPO (`items.3.quantity`), que é o que a tela sabe achar.
+ */
+async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Documento> {
+  const erros: ErroDeCampo[] = []
+  const modo: ModoDeDesconto = corpo.discountMode === 'general' ? 'general' : 'product'
+  const descontoGeral = BigInt(corpo.discountPercent ?? 0)
+
+  // O contrato é explícito: `discountPercent` do documento é "zero quando o modo
+  // é `product`". No modo geral, o inverso — desconto de item somado ao geral
+  // seria desconto composto, e 10% + 10% dá 19%, número que ninguém explica ao
+  // cliente. Recusa em voz alta, nos dois sentidos.
+  if (modo === 'product' && descontoGeral !== 0n) {
+    erros.push({
+      path: 'discountPercent',
+      message: 'No modo `product` o desconto geral tem de ser zero — quem desconta é a linha.',
+    })
+  }
+  if (descontoGeral > TETO_DE_DESCONTO) {
+    erros.push({ path: 'discountPercent', message: mensagemDoTeto() })
+  }
+  if (descontoGeral < 0n || descontoGeral > DESCONTO_TOTAL) {
+    erros.push({ path: 'discountPercent', message: 'Desconto vai de 0 a 100%.' })
+  }
+
+  const ambientes = conferirAmbientes(corpo.environments ?? [], erros)
+  const itens = conferirItens(corpo.items ?? [], modo, new Set(ambientes.map((a) => a.code)), erros)
+
+  const nomeDoCliente = await conferirCliente(cliente, corpo.customerId, erros)
+  await conferirConsultor(cliente, corpo.salespersonId ?? null, erros)
+  await conferirProfissional(cliente, corpo.professionalId ?? null, erros)
+
+  if (erros.length > 0) throw camposInvalidos(erros)
+
+  const totais = calcularTotais(itens.paraCalculo, modo, descontoGeral)
+  return {
+    series: corpo.series ?? null,
+    // Sem `expiresAt`: pedido não vence. É a única diferença de cabeçalho em
+    // relação ao orçamento, e o contrato a faz — `OrderWriteRequest` não tem o
+    // campo.
+    issuedAt: corpo.issuedAt ?? hoje(),
+    closedAt: corpo.closedAt ?? null,
+    customerId: corpo.customerId as string,
+    customerName: nomeDoCliente as string,
+    projectName: corpo.projectName ?? null,
+    folderNumber: corpo.folderNumber ?? null,
+    salespersonId: corpo.salespersonId ?? null,
+    professionalId: corpo.professionalId ?? null,
+    discountMode: modo,
+    discountPercent: Number(descontoGeral),
+    totalCents: totais.totalCents,
+    ambientes,
+    itens: itens.brutos.map((bruto, i) => ({
+      bruto,
+      totalCents: totais.itensCents[i] as bigint,
+    })),
+  }
+}
+
+function conferirAmbientes(
+  lista: AmbienteDoCorpo[],
+  erros: ErroDeCampo[],
+): Array<{ code: string; name: string; order: number }> {
+  const vistos = new Set<string>()
+  const saida: Array<{ code: string; name: string; order: number }> = []
+
+  lista.forEach((ambiente, i) => {
+    const code = ambiente.code
+    if (!code) {
+      erros.push({ path: `environments.${i}.code`, message: 'Ambiente sem código.' })
+      return
+    }
+    // O mesmo ambiente duas vezes no mesmo documento é a PK reclamando depois —
+    // e o 500 do banco não diz ao operador qual linha repetiu.
+    if (vistos.has(code)) {
+      erros.push({ path: `environments.${i}.code`, message: 'Este ambiente já está no documento.' })
+      return
+    }
+    vistos.add(code)
+    saida.push({ code, name: ambiente.name ?? '', order: ambiente.order ?? 0 })
+  })
+  return saida
+}
+
+function conferirItens(
+  lista: ItemDoCorpo[],
+  modo: ModoDeDesconto,
+  ambientes: ReadonlySet<string>,
+  erros: ErroDeCampo[],
+): { brutos: ItemDoCorpo[]; paraCalculo: ItemParaCalculo[] } {
+  const linhasVistas = new Set<number>()
+  const brutos: ItemDoCorpo[] = []
+  const paraCalculo: ItemParaCalculo[] = []
+
+  lista.forEach((item, i) => {
+    const onde = (campo: string) => `items.${i}.${campo}`
+    let valido = true
+
+    const linha = item.lineNumber
+    if (typeof linha !== 'number' || !Number.isInteger(linha)) {
+      erros.push({ path: onde('lineNumber'), message: 'Número da linha ausente.' })
+      valido = false
+    } else if (linhasVistas.has(linha)) {
+      erros.push({ path: onde('lineNumber'), message: `A linha ${linha} aparece duas vezes.` })
+      valido = false
+    } else {
+      linhasVistas.add(linha)
+    }
+
+    const milesimos = milesimosDaQuantidade(item.quantity ?? Number.NaN)
+    if (milesimos === null) {
+      erros.push({ path: onde('quantity'), message: 'Quantidade aceita até 3 casas decimais.' })
+      valido = false
+    } else if (milesimos <= 0n) {
+      erros.push({ path: onde('quantity'), message: 'Quantidade tem de ser maior que zero.' })
+      valido = false
+    }
+
+    const preco = BigInt(item.unitPriceCents ?? 0)
+    if (preco < 0n) {
+      erros.push({ path: onde('unitPriceCents'), message: 'Valor unitário não pode ser negativo.' })
+      valido = false
+    }
+
+    const desconto = BigInt(item.discountPercent ?? 0)
+    if (desconto < 0n || desconto > DESCONTO_TOTAL) {
+      erros.push({ path: onde('discountPercent'), message: 'Desconto vai de 0 a 100%.' })
+      valido = false
+    } else if (desconto > TETO_DE_DESCONTO) {
+      erros.push({ path: onde('discountPercent'), message: mensagemDoTeto() })
+      valido = false
+    } else if (modo === 'general' && desconto !== 0n) {
+      erros.push({
+        path: onde('discountPercent'),
+        message: 'No modo `general` o desconto é um só, do documento — a linha vai com zero.',
+      })
+      valido = false
+    }
+
+    if (!item.description) {
+      erros.push({ path: onde('description'), message: 'Descrição é obrigatória.' })
+      valido = false
+    }
+
+    // O ambiente do item é ambiente DESTE documento. A FK composta pega isso no
+    // banco, mas com uma mensagem que a tela não sabe onde pendurar.
+    const ambiente = item.environmentCode
+    if (ambiente !== undefined && ambiente !== null && !ambientes.has(ambiente)) {
+      erros.push({
+        path: onde('environmentCode'),
+        message: 'Este ambiente não está na lista de ambientes do pedido.',
+      })
+      valido = false
+    }
+
+    if (!valido) return
+    brutos.push(item)
+    paraCalculo.push({
+      quantidadeMilesimos: milesimos as bigint,
+      precoUnitarioCents: preco,
+      descontoDoItem: desconto,
+    })
+  })
+
+  return { brutos, paraCalculo }
+}
+
+/**
+ * O cliente tem de ser visível NESTA empresa, e é a política que responde isso: a
+ * consulta pergunta a `partner_tenant`, que está recortado. Cadastro do grupo sem
+ * vínculo aqui não serve — seria o pedido da empresa A para o cliente que só a B
+ * atende. Devolve o nome, que é o que o documento CONGELA.
+ */
+async function conferirCliente(
+  cliente: PoolClient,
+  id: string | undefined,
+  erros: ErroDeCampo[],
+): Promise<string | null> {
+  if (!id) {
+    erros.push({ path: 'customerId', message: 'Escolha o cliente do pedido.' })
+    return null
+  }
+  const { rows } = await cliente.query<{ legal_name: string }>(
+    `SELECT p.legal_name FROM partner_tenant pt
+       JOIN partners p ON p.id = pt.partner_id
+      WHERE pt.partner_id = $1`,
+    [id],
+  )
+  const nome = rows[0]?.legal_name
+  if (nome === undefined) {
+    erros.push({ path: 'customerId', message: 'Cliente não encontrado nesta empresa.' })
+    return null
+  }
+  return nome
+}
+
+async function conferirConsultor(
+  cliente: PoolClient,
+  id: string | null,
+  erros: ErroDeCampo[],
+): Promise<void> {
+  if (id === null) return
+  // `employee_company` está sob a política: quem não trabalha nesta empresa não
+  // aparece, e portanto não pode ser o Consultor(a) do documento.
+  const { rowCount } = await cliente.query(
+    'SELECT 1 FROM employee_company WHERE employee_id = $1',
+    [id],
+  )
+  if (rowCount === 0) {
+    erros.push({ path: 'salespersonId', message: 'Consultor(a) não trabalha nesta empresa.' })
+  }
+}
+
+async function conferirProfissional(
+  cliente: PoolClient,
+  id: string | null,
+  erros: ErroDeCampo[],
+): Promise<void> {
+  if (id === null) return
+  // O contrato diz o que ele é: `PartnerDto.id` com papel `professional`, não
+  // cadastro à parte. Aceitar um cliente aqui encheria o campo Arquiteto com
+  // gente que nunca especificou nada.
+  const { rows } = await cliente.query<{ is_professional: boolean }>(
+    `SELECT p.is_professional FROM partner_tenant pt
+       JOIN partners p ON p.id = pt.partner_id
+      WHERE pt.partner_id = $1`,
+    [id],
+  )
+  const parceiro = rows[0]
+  if (parceiro === undefined) {
+    erros.push({ path: 'professionalId', message: 'Profissional não encontrado nesta empresa.' })
+    return
+  }
+  if (!parceiro.is_professional) {
+    erros.push({
+      path: 'professionalId',
+      message: 'Este parceiro não tem o papel de Profissional Externo.',
+    })
+  }
+}
+
+function mensagemDoTeto(): string {
+  return `O desconto ao cliente vai até ${Number(TETO_DE_DESCONTO) / 10_000}%.`
+}
+
+/** Data de HOJE em `YYYY-MM-DD`, que é o formato `date` do contrato. */
+function hoje(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+// --- gravação -----------------------------------------------------------------
+
+function valoresDoCabecalho(empresa: string, doc: Documento): unknown[] {
+  return [
+    empresa,
+    doc.series,
+    doc.issuedAt,
+    doc.closedAt,
+    doc.customerId,
+    doc.customerName,
+    doc.projectName,
+    doc.folderNumber,
+    doc.salespersonId,
+    doc.professionalId,
+    doc.discountMode,
+    doc.discountPercent,
+    // `bigint` volta para string na fronteira do driver: `pg` não serializa
+    // BigInt, e mandar `Number` aqui reintroduziria o double que o cálculo
+    // inteiro existe para evitar.
+    doc.totalCents.toString(),
+  ]
+}
+
+/**
+ * O cabeçalho, com a origem passada à parte.
+ *
+ * `quoteId` não sai do `Documento` porque não sai do CORPO: é o servidor que o
+ * decide, e só na conversão. O número vem do `DEFAULT nextval(...)` — nunca de
+ * `MAX(number)+1`, que é como o legado dava o mesmo número a dois operadores.
+ */
+async function gravarCabecalho(
+  cliente: PoolClient,
+  empresa: string,
+  doc: Documento,
+  quoteId: string | null,
+): Promise<string> {
+  const valores = valoresDoCabecalho(empresa, doc)
+  const { rows } = await cliente.query<{ id: string }>(
+    `INSERT INTO orders (tenant_id, series, issued_at, closed_at,
+                         customer_id, customer_name, project_name, folder_number,
+                         salesperson_id, professional_id,
+                         discount_mode, discount_percent, total_cents, quote_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+    [...valores, quoteId],
+  )
+  return rows[0]?.id as string
+}
+
+/**
+ * Ambientes primeiro, itens depois — e a ordem é a FK, não estética: o item
+ * aponta para o ambiente do mesmo documento, e gravar ao contrário faria a
+ * primeira linha com ambiente falhar.
+ */
+async function gravarCorpo(
+  cliente: PoolClient,
+  empresa: string,
+  orderId: string,
+  doc: Documento,
+): Promise<void> {
+  for (const ambiente of doc.ambientes) {
+    await cliente.query(
+      `INSERT INTO order_environments (tenant_id, order_id, code, name, sort_order)
+       VALUES ($1,$2,$3,$4,$5)`,
+      [empresa, orderId, ambiente.code, ambiente.name, ambiente.order],
+    )
+  }
+  for (const { bruto, totalCents } of doc.itens) {
+    await cliente.query(
+      `INSERT INTO order_items (tenant_id, order_id, line_number, environment_code, variant_id,
+                                description, finish, size, quantity, unit,
+                                unit_price_cents, discount_percent,
+                                supplier_id, supplier_name, supplier_code, supplier_description,
+                                product_group, piece_type, total_cents)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+      [
+        empresa,
+        orderId,
+        bruto.lineNumber,
+        bruto.environmentCode ?? null,
+        bruto.variantId ?? null,
+        bruto.description,
+        bruto.finish ?? null,
+        bruto.size ?? null,
+        bruto.quantity,
+        bruto.unit ?? null,
+        bruto.unitPriceCents ?? 0,
+        bruto.discountPercent ?? 0,
+        bruto.supplierId ?? null,
+        bruto.supplierName ?? null,
+        bruto.supplierCode ?? null,
+        bruto.supplierDescription ?? null,
+        bruto.productGroup ?? null,
+        bruto.pieceType ?? null,
+        totalCents.toString(),
+      ],
+    )
+  }
+}
+
+// --- saída --------------------------------------------------------------------
+
+function paraDtoDaGrade(linha: LinhaDaGrade): Record<string, unknown> {
+  return {
+    id: linha.id,
+    // String: o contrato o declara assim, e número de documento se lê e se
+    // digita — não se soma.
+    number: linha.number,
+    series: linha.series,
+    issuedAt: linha.issued_at,
+    customerId: linha.customer_id,
+    customerName: linha.customer_name,
+    projectName: linha.project_name,
+    status: linha.status,
+    totalCents: Number(linha.total_cents),
+    // `null` no pedido lançado direto — caso real, não dado faltando.
+    quoteId: linha.quote_id,
+  }
+}
+
+function paraDtoDoDocumento(
+  cabecalho: LinhaDoDocumento,
+  ambientes: LinhaDeAmbiente[],
+  itens: LinhaDeItem[],
+): Record<string, unknown> {
+  return {
+    ...paraDtoDaGrade(cabecalho),
+    // Resolvido pelo servidor, como o contrato pede: a tela mostra "veio do
+    // orçamento 1234" sem uma segunda consulta.
+    quoteNumber: cabecalho.quote_number,
+    folderNumber: cabecalho.folder_number,
+    closedAt: cabecalho.closed_at,
+    salespersonId: cabecalho.salesperson_id,
+    salespersonName: cabecalho.salesperson_name,
+    professionalId: cabecalho.professional_id,
+    professionalName: cabecalho.professional_name,
+    discountMode: cabecalho.discount_mode,
+    discountPercent: cabecalho.discount_percent,
+    environments: ambientes.map((a) => ({ code: a.code, name: a.name, order: a.sort_order })),
+    items: itens.map((item) => ({
+      lineNumber: item.line_number,
+      environmentCode: item.environment_code,
+      variantId: item.variant_id,
+      description: item.description,
+      finish: item.finish,
+      size: item.size,
+      // `numeric` chega em string; aqui o contrato quer número.
+      quantity: Number(item.quantity),
+      unit: item.unit,
+      unitPriceCents: Number(item.unit_price_cents),
+      discountPercent: item.discount_percent,
+      supplierId: item.supplier_id,
+      supplierName: item.supplier_name,
+      supplierCode: item.supplier_code,
+      supplierDescription: item.supplier_description,
+      productGroup: item.product_group,
+      pieceType: item.piece_type,
+      totalCents: Number(item.total_cents),
+    })),
+  }
+}

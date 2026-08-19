@@ -26,6 +26,7 @@ import { rotasDePessoas } from '../../modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../../modules/planner/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
 import { rotasDeTarefas } from '../../modules/tarefas/rotas.ts'
+import { rotasDeVendas } from '../../modules/vendas/rotas.ts'
 import { ArmazemDeSessaoPostgres } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
 import { borda } from './borda.ts'
@@ -96,6 +97,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeCrm(),
     ...rotasDePessoas(),
     ...rotasDePlanner(),
+    ...rotasDeVendas(),
   }
 
   await app.register(openapiGlue, {
