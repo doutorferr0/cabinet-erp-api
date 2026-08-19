@@ -45,6 +45,7 @@ export const TABELAS_POR_EMPRESA = [
   'projects',
   'plan_phases',
   'plan_items',
+  'activities',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
