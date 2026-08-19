@@ -462,7 +462,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('oportunidade e motivo de perda não atravessam', async () => {
-    // As duas tabelas da `0012`. A oportunidade é o registro mais sensível do
+    // As duas tabelas da `0019`. A oportunidade é o registro mais sensível do
     // CRM: carrega valor previsto e contato do cliente, e é o que a concorrente
     // do grupo não pode ler.
     const { abacaxi, uva } = banco.cenario

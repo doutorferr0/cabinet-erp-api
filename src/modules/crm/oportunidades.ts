@@ -22,7 +22,7 @@
  * | estágio `isLost` sem `lostReasonId` | **400** — perda sem motivo não vira análise |
  *
  * A primeira é garantida DUAS vezes: aqui, com 400 e o campo apontado, e no banco,
- * pela FK composta `(tenant_id, pipeline_id, stage_id)` da migração `0012`. Não é
+ * pela FK composta `(tenant_id, pipeline_id, stage_id)` da migração `0019`. Não é
  * fronteira em duplicata — é a diferença entre recusar com uma mensagem que a tela
  * sabe mostrar e recusar com violação de integridade que vira 500.
  *
