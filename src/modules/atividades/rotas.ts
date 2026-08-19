@@ -13,13 +13,14 @@
  * - **`entityType` e `entityId` andam JUNTOS.** Um sem o outro é 400 — uuid sem
  *   a tabela não identifica nada. O `enum` e o formato uuid quem confere é o
  *   glue, no schema do contrato; o PAREAMENTO é que é regra daqui.
- * - **Alvo inexistente é 404.** `partner` precisa estar vinculado a ESTA empresa
- *   (pergunta a `partner_tenant`, já recortada — cadastro do grupo sem vínculo
- *   aqui não serve) e `quote` é por empresa, recortado pela política.
- *   **`opportunity` e `purchaseOrder` respondem 404 sempre, por ora:** os
- *   módulos deles ainda não existem no schema, e não há como conferir existência
- *   numa tabela que não existe. Quando `crm_oportunidades` e compras entrarem,
- *   o `alvoExiste` ganha os dois ramos — é dívida declarada, não esquecimento.
+ * - **Alvo inexistente é 404, e os QUATRO tipos são conferidos contra a tabela
+ *   de verdade.** `partner` precisa estar vinculado a ESTA empresa (pergunta a
+ *   `partner_tenant`, já recortada — cadastro do grupo sem vínculo aqui não
+ *   serve); `quote`, `opportunity` e `purchaseOrder` são por empresa, recortados
+ *   pela política — `purchaseOrder` aponta para `orders` (a 0016), o único
+ *   pedido que o schema tem. Nenhum ramo é 404 fixo: se a consulta não achou, o
+ *   alvo não existe NESTA empresa, e a frase genérica é a mesma dos outros
+ *   tipos porque confirmar a existência abriria o dado da vizinha.
  * - **PUT substitui a atividade INTEIRA, mas o alvo não muda.** Corpo com
  *   `entityType`/`entityId` diferente do registro é 400: repontar faria a linha
  *   sumir do painel que a mostra sem aparecer em nenhum outro. `doneAt` não
@@ -276,11 +277,15 @@ async function exigirAlvo(cliente: PoolClient, corpo: CorpoDeAtividade): Promise
   } else if (tipo === 'quote') {
     const { rowCount } = await cliente.query('SELECT 1 FROM quotes WHERE id = $1', [id])
     existe = (rowCount ?? 0) > 0
+  } else if (tipo === 'opportunity') {
+    // As três consultas são recortadas pela política: "existe no grupo mas não
+    // é desta empresa" responde 404 junto com "não existe em lugar nenhum".
+    const { rowCount } = await cliente.query('SELECT 1 FROM crm_opportunities WHERE id = $1', [id])
+    existe = (rowCount ?? 0) > 0
   } else {
-    // `opportunity` e `purchaseOrder`: os módulos ainda não existem no schema,
-    // então NENHUM alvo desses tipos existe. Quando entrarem, este ramo vira
-    // consulta — dívida declarada no cabeçalho do arquivo.
-    existe = false
+    // `purchaseOrder` → `orders`: o único pedido que o schema tem (a 0016).
+    const { rowCount } = await cliente.query('SELECT 1 FROM orders WHERE id = $1', [id])
+    existe = (rowCount ?? 0) > 0
   }
   if (!existe) throw naoEncontrado('O registro alvo não existe nesta empresa.')
 }

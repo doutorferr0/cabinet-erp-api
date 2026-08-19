@@ -4,8 +4,12 @@
  * O que este arquivo mede, e que nenhum outro recurso do backend exercita:
  *
  * 1. **O alvo é um PAR.** `entityType` sem `entityId` (e vice-versa) é 400; alvo
- *    inexistente é 404 — e para `opportunity`/`purchaseOrder` é 404 SEMPRE, por
- *    ora: os módulos deles ainda não existem no schema.
+ *    inexistente é 404 — e os QUATRO tipos são conferidos contra a tabela de
+ *    verdade: `partner` por `partner_tenant`, `quote` por `quotes`,
+ *    `opportunity` por `crm_opportunities` (a 0019) e `purchaseOrder` por
+ *    `orders` (a 0016). Alvo de OUTRA empresa é 404 junto — a consulta já vem
+ *    recortada pela política, e confirmar a existência abriria o dado da
+ *    vizinha.
  * 2. **O PUT substitui o registro inteiro, mas o alvo não muda.** Corpo com alvo
  *    diferente é 400; `doneAt` não se escreve por ele.
  * 3. **`done` carimba no servidor.** Concluir a já concluída é 409, e não há
@@ -130,6 +134,42 @@ async function semearOrcamento(): Promise<string> {
   })
 }
 
+/** Um pedido da abacaxi, semeado direto — serve de alvo do tipo `purchaseOrder`. */
+async function semearPedido(): Promise<string> {
+  return comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO orders (tenant_id, customer_id, customer_name, total_cents)
+       VALUES ($1, $2, 'Cliente de Teste', 0) RETURNING id`,
+      [banco.cenario.abacaxi, banco.cenario.parceiroAbacaxi],
+    )
+    return rows[0]?.id as string
+  })
+}
+
+/**
+ * Uma oportunidade, na empresa pedida — serve de alvo do tipo `opportunity`.
+ * Funil e estágio nascem juntos porque `crm_opportunities` exige os dois; o
+ * recorte por empresa é o que o teste mede, então a empresa é parâmetro.
+ */
+async function semearOportunidade(empresa: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows: funil } = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_pipelines (tenant_id, name) VALUES ($1, 'Funil de Teste') RETURNING id`,
+      [empresa],
+    )
+    const { rows: estagio } = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_stages (tenant_id, pipeline_id, name) VALUES ($1, $2, 'Aberto') RETURNING id`,
+      [empresa, funil[0]?.id as string],
+    )
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_opportunities (tenant_id, name, pipeline_id, stage_id)
+       VALUES ($1, 'Negócio de Teste', $2, $3) RETURNING id`,
+      [empresa, funil[0]?.id as string, estagio[0]?.id as string],
+    )
+    return rows[0]?.id as string
+  })
+}
+
 // --- 1. criar e listar ---------------------------------------------------------
 
 describe('1. criar e listar', () => {
@@ -176,10 +216,9 @@ describe('1. criar e listar', () => {
     }
   })
 
-  it('alvo inexistente é 404 — e `opportunity`/`purchaseOrder` são 404 sempre, por ora', async () => {
-    // Os módulos de oportunidade e pedido de compra ainda não existem no schema,
-    // então NENHUM alvo desses tipos existe. Quando entrarem, este caso passa a
-    // medir a consulta de existência de verdade.
+  it('alvo inexistente é 404, qualquer que seja o tipo', async () => {
+    // uuid válido que não está em tabela nenhuma: os quatro ramos do
+    // `exigirAlvo` consultam e não acham.
     for (const entityType of ['partner', 'quote', 'opportunity', 'purchaseOrder']) {
       const r = await app.inject({
         method: 'POST',
@@ -190,6 +229,56 @@ describe('1. criar e listar', () => {
       expect(r.statusCode, entityType).toBe(404)
       expect(r.json(), entityType).toMatchObject({ type: 'urn:cabinet:erro:nao-encontrado' })
     }
+  })
+
+  it('aceita oportunidade como alvo — e a da outra empresa é 404', async () => {
+    const daAbacaxi = await semearOportunidade(banco.cenario.abacaxi)
+    const daUva = await semearOportunidade(banco.cenario.uva)
+
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/activities',
+      headers: { cookie },
+      payload: {
+        entityType: 'opportunity',
+        entityId: daAbacaxi,
+        kind: 'call',
+        title: 'Retornar para o negócio',
+      },
+    })
+    expect(r.statusCode, r.body).toBe(201)
+
+    // Recorte: a oportunidade da uva EXISTE, mas não nesta empresa — 404, como
+    // o parceiro sem vínculo. Com o RLS sabotado este caso reprova.
+    const atravessado = await app.inject({
+      method: 'POST',
+      url: '/api/activities',
+      headers: { cookie },
+      payload: {
+        entityType: 'opportunity',
+        entityId: daUva,
+        kind: 'call',
+        title: 'Alvo da vizinha',
+      },
+    })
+    expect(atravessado.statusCode).toBe(404)
+  })
+
+  it('aceita pedido como alvo (`purchaseOrder` → `orders`)', async () => {
+    const pedido = await semearPedido()
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/activities',
+      headers: { cookie },
+      payload: {
+        entityType: 'purchaseOrder',
+        entityId: pedido,
+        kind: 'task',
+        title: 'Conferir o recebimento',
+      },
+    })
+    expect(r.statusCode, r.body).toBe(201)
+    expect(r.json()).toMatchObject({ entityType: 'purchaseOrder', entityId: pedido })
   })
 
   it('parceiro do GRUPO sem vínculo nesta empresa é 404, não alvo válido', async () => {
