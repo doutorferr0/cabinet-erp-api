@@ -3,12 +3,13 @@
  *
  * - `employees` é GLOBAL na organização (sem RLS) — pode ser lida pelo pool.
  * - `employee_company` é POR EMPRESA (com RLS) — só se lê com empresa declarada.
- *   Por isso `vinculosDe` passa por `emCadaEmpresa`, e `temVinculo` recebe o
+ *   Por isso `vinculosDe` passa por `emCadaEmpresa`, e `papelNoVinculo` recebe o
  *   cliente da transação em curso, já recortado pela política.
  */
 
 import type { Pool, PoolClient } from 'pg'
 import { emCadaEmpresa } from '../tenancy/contexto.ts'
+import { ehPapel, type Papel } from './papeis.ts'
 
 export type Pessoa = {
   id: string
@@ -90,16 +91,32 @@ export async function vinculosDe(pool: Pool, employeeId: string): Promise<Vincul
 }
 
 /**
- * Confere o vínculo DENTRO da transação já recortada pela política.
+ * O papel no vínculo com a empresa ativa, ou `null` se não há vínculo.
  *
- * A consulta não escreve `WHERE tenant_id`: a empresa já foi declarada, então
- * `employee_company` já sai recortada. Se a empresa declarada não for do
- * operador, a linha simplesmente não existe deste lado da política.
+ * Confere DENTRO da transação já recortada pela política. A consulta não escreve
+ * `WHERE tenant_id`: a empresa já foi declarada, então `employee_company` já sai
+ * recortada. Se a empresa declarada não for do operador, a linha simplesmente
+ * não existe deste lado da política.
+ *
+ * **`SELECT role` no lugar do `SELECT 1`, e nenhuma query a mais.** A borda já
+ * pagava esta ida ao banco para saber se o vínculo existe; o papel vinha junto
+ * na mesma linha e era jogado fora. É também o ÚNICO lugar onde ele pode ser
+ * confiável: aqui ele é dado da empresa declarada, lido sob a política. Vindo do
+ * cookie ou do corpo, seria afirmação do cliente sobre o próprio poder.
+ *
+ * Papel fora da lista fechada devolve `null` — trata-se como sem vínculo, e não
+ * como vínculo sem poder. Um valor que o CHECK não deveria ter deixado entrar é
+ * banco em estado que este código não sabe interpretar; adivinhar aqui seria
+ * escolher entre negar tudo e liberar algo, sem base para nenhum dos dois.
  */
-export async function temVinculo(cliente: PoolClient, employeeId: string): Promise<boolean> {
-  const { rows } = await cliente.query(
-    'SELECT 1 FROM employee_company WHERE employee_id = $1 AND active',
+export async function papelNoVinculo(
+  cliente: PoolClient,
+  employeeId: string,
+): Promise<Papel | null> {
+  const { rows } = await cliente.query<{ role: string }>(
+    'SELECT role FROM employee_company WHERE employee_id = $1 AND active',
     [employeeId],
   )
-  return rows.length > 0
+  const papel = rows[0]?.role
+  return papel !== undefined && ehPapel(papel) ? papel : null
 }

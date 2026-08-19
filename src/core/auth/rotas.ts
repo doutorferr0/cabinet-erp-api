@@ -15,7 +15,7 @@ import { naoAutenticado, pedidoInvalido, proibido, TIPO } from '../http/problema
 import { comEmpresa } from '../tenancy/contexto.ts'
 import { resolverOrganizacao } from '../tenancy/organizacao.ts'
 import { encerrarSessoesDe } from './armazem-de-sessao.ts'
-import { pessoaPorEmail, pessoaPorId, temVinculo, vinculosDe } from './repositorio.ts'
+import { papelNoVinculo, pessoaPorEmail, pessoaPorId, vinculosDe } from './repositorio.ts'
 import { conferirSenha, gastarTempoDeConferencia, protegerSenha } from './senha.ts'
 
 /**
@@ -77,10 +77,12 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
 
     AuthSetActiveTenant: async (req, reply) => {
       const { tenantId } = req.body as { tenantId: string }
-      const vinculado = await comEmpresa(pool, tenantId, (cliente) =>
-        temVinculo(cliente, req.session.employeeId),
+      // Só a EXISTÊNCIA do vínculo importa aqui: escolher empresa ativa não é
+      // escrever nada dela, e um `viewer` precisa poder entrar para ler.
+      const papel = await comEmpresa(pool, tenantId, (cliente) =>
+        papelNoVinculo(cliente, req.session.employeeId),
       )
-      if (!vinculado) {
+      if (papel === null) {
         // 403 e não 404: o `tenantId` não é segredo, ele viaja em
         // `/auth/tenants`. O que é controlado é o acesso, não a existência.
         throw proibido(

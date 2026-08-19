@@ -132,7 +132,7 @@ describe('2. sessão', () => {
     expect(vinculos).toHaveLength(2)
     const abacaxi = vinculos.find((v) => v.tenantId === banco.cenario.abacaxi)
     const uva = vinculos.find((v) => v.tenantId === banco.cenario.uva)
-    expect(abacaxi?.role).toBe('operator-full')
+    expect(abacaxi?.role).toBe('admin')
     expect(abacaxi?.features).toEqual(['suppliers', 'professionals'])
     // Empresa sem recurso opcional devolve `[]`, nunca omite o campo: ausência
     // viraria "não sei" e a tela teria de adivinhar entre esconder e mostrar.

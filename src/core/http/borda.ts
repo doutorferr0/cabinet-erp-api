@@ -18,6 +18,10 @@
  *      contrato reserva para isso: o pedido está bem formado, falta uma escolha.
  *   4. **empresa ativa sem vínculo → 403**, conferido DENTRO da transação já
  *      recortada pela política, antes de qualquer query de negócio.
+ *   5. **papel que não alcança a escrita → 403** com `type` próprio. Sai da
+ *      MESMA linha do passo 4 — o vínculo já era lido, o papel vinha junto e era
+ *      descartado. Leitura não passa por aqui: quem tem vínculo lê o da empresa
+ *      em que tem vínculo, e é para isso que `viewer` existe.
  *
  * A transação do request abre aqui, no passo 4, e fecha no `onSend`: COMMIT se a
  * resposta é 2xx/3xx, ROLLBACK caso contrário. Handler nenhum abre conexão — o
@@ -27,10 +31,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import type { Pool } from 'pg'
-import { temVinculo } from '../auth/repositorio.ts'
+import { alcanca } from '../auth/papeis.ts'
+import { papelNoVinculo } from '../auth/repositorio.ts'
 import { declararEmpresa } from '../tenancy/contexto.ts'
 import { classificar, type Exigencia } from './classificacao.ts'
-import { naoAutenticado, proibido, semEmpresaAtiva, TIPO } from './problema.ts'
+import { naoAutenticado, papelInsuficiente, proibido, semEmpresaAtiva, TIPO } from './problema.ts'
 import './tipos.ts'
 
 /** Métodos que só leem. Para eles, "sem empresa" é lista vazia, não erro. */
@@ -88,8 +93,16 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
     try {
       await cliente.query('BEGIN')
       await declararEmpresa(cliente, empresa)
-      if (!(await temVinculo(cliente, req.session.employeeId))) {
+      const papel = await papelNoVinculo(cliente, req.session.employeeId)
+      if (papel === null) {
         throw proibido('Usuário não tem vínculo com a empresa ativa.', TIPO.semVinculoComEmpresa)
+      }
+      // O papel exigido é do CAMINHO, e a leitura não o consulta. Note que isto
+      // roda depois do BEGIN e antes do handler: a recusa não deixa meia escrita
+      // atrás de si porque nada foi escrito ainda — e o `onSend` faz ROLLBACK de
+      // qualquer forma, porque 403 não é 2xx.
+      if (!SO_LEITURA.has(req.method) && !alcanca(papel, exigencia.papelParaEscrever ?? 'owner')) {
+        throw papelInsuficiente(papel)
       }
     } catch (erro) {
       await cliente.query('ROLLBACK').catch(() => {})

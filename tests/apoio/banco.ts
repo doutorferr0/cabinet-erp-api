@@ -301,7 +301,15 @@ function obrigatorio<T>(valor: T | undefined, nome: string): T {
 
 export type Pessoas = {
   senha: string
-  /** Vinculada às DUAS empresas. É o operador do caminho feliz. */
+  /**
+   * Vinculada às DUAS empresas, papel `admin`. É o operador do caminho feliz.
+   *
+   * `admin` e não `operator-full` porque as baterias de comportamento escrevem em
+   * TODA família do contrato, `/api/employees` inclusive, e desde a autorização
+   * por papel isso exige `admin`. Um caminho feliz que esbarra na política
+   * mediria a política, não o comportamento — e é `tests/papeis.test.ts` que mede
+   * a política, com uma pessoa por papel.
+   */
   operador: { id: string; email: string }
   /** Cadastrada e sem vínculo nenhum — estado legítimo, não erro. */
   semVinculo: { id: string; email: string }
@@ -335,7 +343,7 @@ export async function semearPessoas(banco: Banco): Promise<Pessoas> {
   for (const empresa of [banco.cenario.abacaxi, banco.cenario.uva]) {
     await comEmpresa(banco.dono, empresa, async (cliente) => {
       await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'operator-full')`,
+        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'admin')`,
         [empresa, operador.id],
       )
     })
