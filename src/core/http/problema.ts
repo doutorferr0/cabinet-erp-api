@@ -28,6 +28,16 @@ export const TIPO = {
   semSessao: 'urn:cabinet:erro:sem-sessao',
   senhaPrecisaTrocar: 'urn:cabinet:erro:senha-precisa-trocar',
   semVinculoComEmpresa: 'urn:cabinet:erro:sem-vinculo-com-empresa',
+  /**
+   * Tem vínculo, tem empresa, e o PAPEL não alcança a escrita.
+   *
+   * URN própria, e não o 403 genérico, porque é o único dos três 403 em que a
+   * pessoa não tem nada a fazer sozinha: trocar a senha ela faz, escolher outra
+   * empresa ela faz, ganhar papel maior depende de um `admin`. A tela que não
+   * distinguir isto manda o `viewer` tentar de novo para sempre — e distinguir
+   * por TEXTO quebra na primeira revisão de frase.
+   */
+  papelInsuficiente: 'urn:cabinet:erro:papel-insuficiente',
   semEmpresaAtiva: 'urn:cabinet:erro:sem-empresa-ativa',
   ordenacaoInvalida: 'urn:cabinet:erro:ordenacao-invalida',
   paginacaoInvalida: 'urn:cabinet:erro:paginacao-invalida',
@@ -108,8 +118,9 @@ export function naoAutenticado(
 }
 
 /**
- * Logado e barrado. Dois casos, e os dois são 403 por decisão do contrato:
- * `mustChangePassword` bloqueando domínio, e empresa sem vínculo.
+ * Logado e barrado. TRÊS casos, e os três são 403 por decisão do contrato:
+ * `mustChangePassword` bloqueando domínio, empresa sem vínculo, e papel que não
+ * alcança a escrita. Separados por `type`, nunca por texto.
  *
  * 403 e não 404 no caso do vínculo: dizer "não encontrado" esconderia de
  * propósito a existência da empresa, e o `tenantId` não é segredo — ele viaja em
@@ -117,6 +128,17 @@ export function naoAutenticado(
  */
 export function proibido(detalhe: string, tipo: string = TIPO.generico): ErroHttp {
   return new ErroHttp(403, 'Forbidden', detalhe, tipo)
+}
+
+/**
+ * Papel insuficiente para escrever.
+ *
+ * A mensagem nomeia o papel que a pessoa TEM, e não o que falta: "você é viewer"
+ * é acionável (ela sabe a quem pedir), "é preciso ser operator-full" conta a
+ * política de acesso do servidor a quem acabou de ser barrado por ela.
+ */
+export function papelInsuficiente(papel: string): ErroHttp {
+  return proibido(`O papel \`${papel}\` não pode escrever neste recurso.`, TIPO.papelInsuficiente)
 }
 
 export function pedidoInvalido(

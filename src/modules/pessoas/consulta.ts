@@ -20,20 +20,17 @@
 
 import type { PoolClient } from 'pg'
 
+export type { Papel } from '../../core/auth/papeis.ts'
 /**
  * Os papéis de permissão — conjunto FECHADO, e o mesmo dos dois lados.
  *
- * Fonte: `src/data/papeis.ts` do `cabinet-erp-web`, que registra o CHECK do
- * schema canônico. A migração `0014` grava o mesmo conjunto no banco; aqui ele
- * existe para o valor errado virar **400 com o campo destacado** em vez do 500
- * que a violação de CHECK daria.
- *
- * Papel NÃO é cargo: cargo é `job_title_id`, lookup kind `CARGO`, e muda com a
- * empresa sem mexer em permissão nenhuma.
+ * A lista mora em `src/core/auth/papeis.ts` desde que ela passou a AUTORIZAR, e
+ * não só a validar: duas cópias do conjunto seriam duas respostas para "este
+ * papel existe?", e a que decide escrita não pode ser a que ficou para trás.
+ * Aqui ela segue reexportada para o valor errado no corpo virar **400 com o
+ * campo destacado** em vez do 500 da violação de CHECK.
  */
-export const PAPEIS = ['owner', 'admin', 'operator-full', 'operator-sales', 'viewer'] as const
-
-export type Papel = (typeof PAPEIS)[number]
+export { PAPEIS } from '../../core/auth/papeis.ts'
 
 /** Os `kind` de `catalog_lookups` que a ficha aceita, por campo do DTO. */
 export const KIND_DO_SETOR = 'SETOR'
