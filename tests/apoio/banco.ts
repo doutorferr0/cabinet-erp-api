@@ -79,6 +79,8 @@ export type Banco = {
   urlRuntime: string
   /** Pool do dono do schema. Só para semear e para sabotar. */
   dono: Pool
+  /** A URL do dono. O teste do papel de runtime precisa dela para reexecutar `garantirUsuarioRuntime`. */
+  urlDono: string
   cenario: Cenario
   sabotagem: Sabotagem
   encerrar: () => Promise<void>
@@ -114,6 +116,7 @@ export async function subirBanco(sabotagem: Sabotagem = sabotagemDoAmbiente()): 
     runtime,
     urlRuntime,
     dono,
+    urlDono,
     cenario,
     sabotagem,
     encerrar: async () => {
