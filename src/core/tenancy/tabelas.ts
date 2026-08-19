@@ -19,7 +19,7 @@
  * `quote_items` apontam para `quotes`, e o item aponta para o ambiente do mesmo
  * documento, os três levando `tenant_id` na FK. É o que impede o item da empresa
  * A pender do orçamento da empresa B — o RLS não pega isso, porque ele filtra
- * linha e não valida referência. `stock_movements` (0008) segue apontando só
+ * linha e não valida referência. `stock_movements` (0018) segue apontando só
  * para cadastro global.
  */
 export const TABELAS_POR_EMPRESA = [

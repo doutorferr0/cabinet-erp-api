@@ -3,7 +3,7 @@
  *
  * Estoque é da EMPRESA e vive em `product_tenant.stock_qty`; o kardex é a
  * sequência de movimentos que o explica, em `stock_movements` — por empresa,
- * append-only por GRANT (a migração `0008` dá SELECT e INSERT ao papel de
+ * append-only por GRANT (a migração `0018` dá SELECT e INSERT ao papel de
  * runtime, e nunca UPDATE nem DELETE). Os dois lados nascem na MESMA transação
  * do request, e o `balance_after` de cada linha é o valor que o
  * `UPDATE ... RETURNING stock_qty` devolveu — nunca a soma dos deltas

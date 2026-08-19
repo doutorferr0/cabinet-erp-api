@@ -123,7 +123,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('movimento de estoque é da empresa que o fez, e só dela', async () => {
-    // O kardex é por empresa desde a `0008`: a variante é do grupo, o movimento
+    // O kardex é por empresa desde a `0018`: a variante é do grupo, o movimento
     // não. É o caso de recorte da tabela nova — sem ele, `stock_movements`
     // entraria na prova negativa sem nunca ter ficado vermelha por si.
     const { abacaxi, uva, varianteUva } = banco.cenario
