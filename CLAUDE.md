@@ -64,7 +64,15 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    borda (`src/core/http/borda.ts`) confere, nesta ordem, antes de qualquer query de negócio:
    sem sessão → **401** (no `onRequest`, antes da validação de schema) · `mustChangePassword`
    em rota de domínio → **403** · sem empresa ativa → **lista vazia** na LEITURA DE LISTA e
-   **409** na escrita e no detalhe por id · empresa sem vínculo → **403**.
+   **409** na escrita e no detalhe por id · empresa sem vínculo → **403** · **papel do vínculo
+   que não alcança a ESCRITA → 403** (`urn:cabinet:erro:papel-insuficiente`).
+   **O papel sai da MESMA consulta do vínculo** (`papelNoVinculo`, `SELECT role` no lugar do
+   `SELECT 1`), dentro da transação já recortada: é o único lugar onde ele é confiável. Vindo do
+   cookie ou do corpo, seria afirmação do cliente sobre o próprio poder — a sessão guarda id,
+   nunca poder. **A matriz está em `src/core/http/classificacao.ts`**, por FAMÍLIA de caminho, e
+   caminho de domínio sem linha cai em `owner`: fecha, não abre. Papel é POR EMPRESA — a mesma
+   pessoa é `viewer` numa e `admin` em outra. **Leitura não é filtrada por papel:** quem tem
+   vínculo lê tudo da empresa em que tem vínculo, e é para isso que `viewer` existe.
    **Leitura de LISTA sem empresa é `{rows:[],total:0}`, não erro** — semântica do contrato, e
    a única parte desta ordem que diverge do escopo original (que previa 400 sempre). Motivo:
    aqui a empresa vem da SESSÃO, não de um cabeçalho, então "sem empresa" não é erro do
@@ -75,9 +83,14 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    handler e não chegaria ao cliente. As duas extensões que PASSAM são as declaradas no
    contrato: `fields[]` (400 de validação) e `existingPartnerId` (409 de documento repetido).
    Ver `src/core/http/problema.ts`.
-5. **A bateria tem de saber ficar VERMELHA.** `pnpm test:prova-negativa` desliga o RLS em
-   dois modos (`rls-off`, `sem-force`) e exige reprovação nos dois. É job próprio no CI.
-   Teste de isolamento que passa contra banco sabotado não mede nada.
+5. **A bateria tem de saber ficar VERMELHA, e QUANTO vermelho.** `pnpm test:prova-negativa`
+   desliga o RLS em dois modos (`rls-off`, `sem-force`) e exige reprovação nos dois. É job
+   próprio no CI. Teste de isolamento que passa contra banco sabotado não mede nada — e script
+   que só exige "saiu diferente de zero" também não: **uma** asserção quebrada bastava. Por isso
+   o piso por modo mora em `MODOS`, em `scripts/prova-negativa.mjs`, medido e conferido por
+   IGUALDADE (hoje `rls-off` 22, `sem-force` 31, de 40 casos). Cobertura caiu, reprova; cobertura
+   subiu, reprova pedindo o número novo no MESMO commit. Aviso que não reprova envelhece — os
+   números antigos da memória (10 e 17) sobreviveram a cinco migrações valendo 22 e 31.
 
 **Migração aplicada é passado.** O migrador guarda sha256; editar arquivo já aplicado é erro
 explícito. Correção se faz com arquivo NOVO.
@@ -171,6 +184,8 @@ busca de quem consulta responde diferente por sessão.
 1. `pnpm check` → zero erros. 2. `pnpm check-types` → zero erros. 3. `pnpm test` → verde.
 4. Mexeu em tabela por empresa? `pnpm test:prova-negativa` → os dois modos vermelhos.
    Mexeu na borda ou no ponto único? `tests/arquitetura.test.ts` tem de continuar verde.
+   **Caminho novo no contrato? `tests/papeis.test.ts` cobra a linha na matriz** — ele varre o
+   `openapi-v1.json`, então família nova sem papel declarado reprova ali, não em revisão.
 5. Mexeu no contrato? Foi por PR no front — `pnpm sync:contract` + `pnpm codegen`, os dois
 commitados juntos. 6. Commit Conventional ≤50 char, foco no "porquê", **`git add` por
 CAMINHO, nunca `git add -A`**. 7. Push → CI verde (`gh run watch`). CI vermelho = sessão não
