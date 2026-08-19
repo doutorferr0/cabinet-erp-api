@@ -90,10 +90,28 @@ type LinhaDoResumo = {
 
 /**
  * As duas fontes, na forma do `AgendaEventDto`. O `context` da atividade sai do
- * alvo que ela aponta: parceiro pelo cadastro do grupo (sem recorte — o nome em
- * si não é da empresa), orçamento pelo nome congelado do cliente, já recortado
- * pela política. Alvo `opportunity`/`purchaseOrder` fica sem contexto porque os
- * módulos deles ainda não existem no schema.
+ * alvo que ela aponta, e o contrato o define por extenso: "a quem o compromisso
+ * se refere (cliente, obra, fornecedor)" — uma PESSOA, não o nome do documento.
+ * Daí a coluna escolhida em cada alvo:
+ *
+ * - `partner` → `legal_name` do cadastro do GRUPO, sem recorte: o nome em si não
+ *   é da empresa, e é `partner_tenant` que diz de quem ele é visível.
+ * - `quote` e `purchaseOrder` → `customer_name`, o nome CONGELADO na emissão. É
+ *   o mesmo que o documento levou ao cliente; resolver pelo cadastro vivo faria
+ *   a agenda de ontem mudar quando a razão social muda hoje.
+ * - `opportunity` → parceiro quando o negócio tem cadastro, `contact_name`
+ *   quando é lead solto. A tabela permite os dois (`partner_id` é nulável de
+ *   propósito), então uma coluna só responderia `null` na metade dos cartões.
+ *
+ * Os três últimos já saem recortados pela política; `partners` não, porque não
+ * tem `tenant_id`.
+ *
+ * **`opportunity` e `purchaseOrder` não são mais buraco.** As tabelas existem —
+ * `crm_opportunities` (0019) e `orders` (0016) — e são as MESMAS que o
+ * `exigirAlvo` de `src/modules/atividades/rotas.ts` consulta desde a #23. A
+ * agenda ficou para trás por uma rodada: aceitava a atividade e depois a
+ * mostrava sem contexto, que é o pior dos dois mundos — o compromisso aparece no
+ * calendário sem dizer de quem é.
  */
 const AGENDA_SQL = `
   SELECT ev.id, ev.starts_at, ev.title, ev.context, ev.kind
@@ -110,11 +128,18 @@ const AGENDA_SQL = `
       SELECT a.id,
              (a.due_date + time '12:00') AT TIME ZONE 'UTC',
              a.title,
-             COALESCE(p.legal_name, qc.customer_name),
+             COALESCE(p.legal_name, qc.customer_name,
+                      neg_parceiro.legal_name, neg.contact_name,
+                      ped.customer_name),
              'meeting'
         FROM activities a
         LEFT JOIN partners p ON a.entity_type = 'partner' AND p.id = a.entity_id
         LEFT JOIN quotes qc ON a.entity_type = 'quote' AND qc.id = a.entity_id
+        LEFT JOIN crm_opportunities neg
+               ON a.entity_type = 'opportunity' AND neg.id = a.entity_id
+        LEFT JOIN partners neg_parceiro ON neg_parceiro.id = neg.partner_id
+        LEFT JOIN orders ped
+               ON a.entity_type = 'purchaseOrder' AND ped.id = a.entity_id
        WHERE a.kind = 'meeting'
          AND a.due_date BETWEEN $1::date AND $2::date
     ) ev

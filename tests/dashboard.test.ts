@@ -12,6 +12,11 @@
  * 3. **A agenda só mostra o que tem fonte no schema:** vencimento de orçamento
  *    vira `quote`, atividade `meeting` vira `meeting`; `call` NÃO vira evento,
  *    e o que está fora do intervalo ou em outra empresa não aparece.
+ * 5. **Os QUATRO alvos de atividade resolvem contexto**, um por coluna própria:
+ *    parceiro pelo cadastro, orçamento e pedido pelo nome congelado do cliente,
+ *    oportunidade pelo parceiro OU pelo contato quando é lead solto. O caso do
+ *    negócio sem os dois existe para provar que o `COALESCE` responde `null` em
+ *    vez de escorregar para a coluna do alvo vizinho.
  * 4. **Intervalo invertido é 400**, inclusive sem empresa ativa — o pedido
  *    malformado erra igual nos dois estados de sessão.
  *
@@ -45,6 +50,10 @@ type Cenario = {
   orcamentoDaSemana: { id: string; number: string }
   reuniaoComParceiro: string
   reuniaoNoOrcamento: string
+  reuniaoNaOportunidade: string
+  reuniaoNoLead: string
+  reuniaoNoPedido: string
+  reuniaoNoNegocioSemNome: string
   parceiroDaAgenda: string
 }
 
@@ -198,6 +207,55 @@ async function semearCenario(): Promise<Cenario> {
     )
   })
 
+  // Os outros dois alvos de atividade, que a #23 passou a aceitar. O negócio com
+  // cadastro ganha parceiro PRÓPRIO: reaproveitar o `parceiroDaAgenda` faria o
+  // contexto certo aparecer mesmo se a junção da oportunidade não existisse.
+  const negocios = await comEmpresa(banco.dono, abacaxi, async (cliente) => {
+    const { rows: parceiro } = await cliente.query<{ id: string }>(
+      `INSERT INTO partners (legal_name, is_customer) VALUES ('Cliente do Negócio', true)
+       RETURNING id`,
+    )
+    const parceiroDoNegocio = parceiro[0]?.id as string
+    await cliente.query(
+      'INSERT INTO partner_tenant (tenant_id, partner_id, code) VALUES ($1, $2, $3)',
+      [abacaxi, parceiroDoNegocio, 'CLI-NEGOCIO'],
+    )
+    const { rows: funil } = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_pipelines (tenant_id, name) VALUES ($1, 'Funil da Agenda') RETURNING id`,
+      [abacaxi],
+    )
+    const { rows: estagio } = await cliente.query<{ id: string }>(
+      `INSERT INTO crm_stages (tenant_id, pipeline_id, name) VALUES ($1, $2, 'Aberto') RETURNING id`,
+      [abacaxi, funil[0]?.id as string],
+    )
+    const criar = async (nome: string, parceiroId: string | null, contato: string | null) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO crm_opportunities (tenant_id, name, pipeline_id, stage_id,
+                                        partner_id, contact_name)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [abacaxi, nome, funil[0]?.id as string, estagio[0]?.id as string, parceiroId, contato],
+      )
+      return rows[0]?.id as string
+    }
+    return {
+      comCadastro: await criar('Obra do cliente cadastrado', parceiroDoNegocio, null),
+      lead: await criar('Lead da feira', null, 'Contato do Lead'),
+      semNome: await criar('Negócio sem ninguém', null, null),
+    }
+  })
+
+  // Pedido alvo: `issued_at` NULO de propósito — pedido ainda não emitido não é
+  // venda, então ele não mexe em nenhum número do resumo que os casos acima
+  // conferem exatos.
+  const pedidoDaAgenda = await comEmpresa(banco.dono, abacaxi, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO orders (tenant_id, customer_id, customer_name, total_cents, issued_at)
+       VALUES ($1, $2, 'Cliente do Pedido', 0, NULL) RETURNING id`,
+      [abacaxi, parceiroDaAgenda],
+    )
+    return rows[0]?.id as string
+  })
+
   // Agenda: duas reuniões da abacaxi dentro do intervalo (uma com parceiro, uma
   // no orçamento), um telefonema dentro do intervalo (não vira evento), uma
   // reunião fora do intervalo e uma reunião DA UVA dentro dele (iscas).
@@ -225,6 +283,38 @@ async function semearCenario(): Promise<Cenario> {
     )
     return rows[0]?.id as string
   })
+  // Uma reunião por alvo NOVO, em dias distintos, para a ordem do resultado
+  // dizer qual é qual sem depender do id.
+  const reuniaoDe = async (
+    tipo: string,
+    alvo: string,
+    titulo: string,
+    dias: number,
+  ): Promise<string> =>
+    comEmpresa(banco.dono, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO activities (tenant_id, entity_type, entity_id, kind, title, due_date)
+         VALUES ($1, $2, $3, 'meeting', $4, $5) RETURNING id`,
+        [abacaxi, tipo, alvo, titulo, deslocar(hoje, dias)],
+      )
+      return rows[0]?.id as string
+    })
+
+  const reuniaoNaOportunidade = await reuniaoDe(
+    'opportunity',
+    negocios.comCadastro,
+    'Visita à obra',
+    2,
+  )
+  const reuniaoNoLead = await reuniaoDe('opportunity', negocios.lead, 'Retorno do lead', 4)
+  const reuniaoNoPedido = await reuniaoDe('purchaseOrder', pedidoDaAgenda, 'Conferir o pedido', 6)
+  const reuniaoNoNegocioSemNome = await reuniaoDe(
+    'opportunity',
+    negocios.semNome,
+    'Negócio ainda sem gente',
+    7,
+  )
+
   await comEmpresa(banco.dono, uva, async (cliente) => {
     await cliente.query(
       `INSERT INTO activities (tenant_id, entity_type, entity_id, kind, title, due_date)
@@ -239,6 +329,10 @@ async function semearCenario(): Promise<Cenario> {
     orcamentoDaSemana,
     reuniaoComParceiro,
     reuniaoNoOrcamento,
+    reuniaoNaOportunidade,
+    reuniaoNoLead,
+    reuniaoNoPedido,
+    reuniaoNoNegocioSemNome,
     parceiroDaAgenda,
   }
 }
@@ -361,27 +455,67 @@ describe('GET /api/dashboard/agenda', () => {
     // período, a reunião da uva e o orçamento da uva.
     expect(eventos.map((e) => e.id)).toEqual([
       cenario.reuniaoComParceiro,
+      cenario.reuniaoNaOportunidade,
       cenario.orcamentoDaSemana.id,
+      cenario.reuniaoNoLead,
       cenario.reuniaoNoOrcamento,
+      cenario.reuniaoNoPedido,
+      cenario.reuniaoNoNegocioSemNome,
     ])
 
-    const [reuniao, vencimento, revisao] = eventos as [
-      Record<string, unknown>,
-      Record<string, unknown>,
-      Record<string, unknown>,
-    ]
+    const porId = (id: string) => eventos.find((e) => e.id === id) as Record<string, unknown>
+
+    const reuniao = porId(cenario.reuniaoComParceiro)
     expect(reuniao.kind).toBe('meeting')
     expect(reuniao.title).toBe('Reunião com o fornecedor')
     expect(reuniao.context).toBe('Fornecedor da Agenda')
     expect(reuniao.startsAt).toBe(`${deslocar(cenario.hoje, 1)}T12:00:00.000Z`)
 
+    const vencimento = porId(cenario.orcamentoDaSemana.id)
     expect(vencimento.kind).toBe('quote')
     expect(vencimento.title).toBe(`Orçamento ${cenario.orcamentoDaSemana.number}`)
     expect(vencimento.context).toBe('Cliente da Semana')
     expect(vencimento.startsAt).toBe(`${deslocar(cenario.hoje, 3)}T12:00:00.000Z`)
 
+    const revisao = porId(cenario.reuniaoNoOrcamento)
     expect(revisao.kind).toBe('meeting')
     expect(revisao.context).toBe('Cliente da Semana')
+  })
+
+  /**
+   * O que esta bateria mede é a JUNÇÃO, não o handler: até a #23 os dois alvos
+   * novos nem existiam no schema, e a agenda os aceitava mostrando `context`
+   * nulo — compromisso no calendário sem dizer de quem é. Cada caso aponta para
+   * uma COLUNA diferente, e o parceiro do negócio é próprio justamente para o
+   * nome certo não poder vir da junção do vizinho.
+   */
+  it('oportunidade e pedido resolvem contexto, cada um pela sua coluna', async () => {
+    const eventos = await agenda(cenario.hoje, cenario.diaAte)
+    const porId = (id: string) => eventos.find((e) => e.id === id) as Record<string, unknown>
+
+    // Negócio COM cadastro: o nome sai de `partners`, pelo `partner_id`.
+    const naObra = porId(cenario.reuniaoNaOportunidade)
+    expect(naObra.title).toBe('Visita à obra')
+    expect(naObra.context).toBe('Cliente do Negócio')
+
+    // Lead SEM cadastro: `partner_id` é nulo e quem responde é `contact_name`.
+    // É metade dos cartões de um funil de verdade — resolver só pelo parceiro
+    // deixaria essa metade muda.
+    const noLead = porId(cenario.reuniaoNoLead)
+    expect(noLead.title).toBe('Retorno do lead')
+    expect(noLead.context).toBe('Contato do Lead')
+
+    // Pedido: nome CONGELADO na emissão, como no orçamento.
+    const noPedido = porId(cenario.reuniaoNoPedido)
+    expect(noPedido.title).toBe('Conferir o pedido')
+    expect(noPedido.context).toBe('Cliente do Pedido')
+
+    // Negócio sem parceiro E sem contato: `null` é a resposta certa. Se o
+    // `COALESCE` escorregasse para a coluna do alvo seguinte, apareceria aqui o
+    // nome de um pedido que nada tem a ver com este compromisso.
+    const semNinguem = porId(cenario.reuniaoNoNegocioSemNome)
+    expect(semNinguem.title).toBe('Negócio ainda sem gente')
+    expect(semNinguem.context).toBeNull()
   })
 
   it('trocando de empresa, a agenda troca junto', async () => {
