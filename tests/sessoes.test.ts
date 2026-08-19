@@ -1,0 +1,135 @@
+/**
+ * A varredura de sessões vencidas — a rotina que faltava.
+ *
+ * `get()` filtra por `expira_em`, então sessão vencida já não autentica: não há
+ * buraco de segurança aqui. O que há é uma tabela que só cresce, porque
+ * `destroy()` só roda no logout explícito e quem fecha o navegador nunca chama.
+ * Este arquivo cobra as duas metades do conserto: a varredura apaga o que deve
+ * (e SÓ o que deve), e o timer que a agenda morre junto com o servidor.
+ */
+
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  agendarColheitaDeSessoes,
+  colherSessoesVencidas,
+} from '../src/core/auth/armazem-de-sessao.ts'
+import { construirServidor } from '../src/core/http/servidor.ts'
+import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
+import { type Banco, subirBanco } from './apoio/banco.ts'
+
+const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
+
+/** Curto o bastante para o teste ver a varredura acontecer sem esperar a hora real. */
+const INTERVALO_CURTO_MS = 50
+
+let banco: Banco
+
+beforeAll(async () => {
+  banco = await subirBanco('nenhuma')
+  esquecerOrganizacao()
+})
+
+afterAll(async () => {
+  await banco?.encerrar()
+})
+
+/** `minutos` negativos = já venceu. A tabela não tem RLS: sessão atravessa empresas. */
+async function semearSessao(sid: string, minutos: number): Promise<void> {
+  await banco.runtime.query(
+    `INSERT INTO sessions (sid, dados, expira_em)
+     VALUES ($1, '{}'::jsonb, now() + make_interval(mins => $2))`,
+    [sid, minutos],
+  )
+}
+
+async function sidsVivos(prefixo: string): Promise<string[]> {
+  const { rows } = await banco.runtime.query<{ sid: string }>(
+    'SELECT sid FROM sessions WHERE sid LIKE $1 ORDER BY sid',
+    [`${prefixo}%`],
+  )
+  return rows.map((r) => r.sid)
+}
+
+/** Espera a condição virar verdade, ou desiste — poll é mais honesto que dormir um tanto fixo. */
+async function ate(condicao: () => Promise<boolean>, limiteMs = 5_000): Promise<boolean> {
+  const fim = Date.now() + limiteMs
+  while (Date.now() < fim) {
+    if (await condicao()) return true
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  return false
+}
+
+describe('a varredura apaga a vencida e só ela', () => {
+  it('sobra exatamente a sessão viva', async () => {
+    await semearSessao('varre-vencida', -1)
+    await semearSessao('varre-viva', 60)
+
+    const apagadas = await colherSessoesVencidas(banco.runtime)
+
+    expect(apagadas).toBeGreaterThanOrEqual(1)
+    expect(await sidsVivos('varre-')).toEqual(['varre-viva'])
+  })
+})
+
+describe('o timer não segura o processo', () => {
+  it('a colheita agendada nasce com `unref`', () => {
+    const colheita = agendarColheitaDeSessoes(banco.runtime, {
+      aoFalhar: () => {},
+      intervaloMs: INTERVALO_CURTO_MS,
+    })
+    try {
+      // Com referência viva o event loop nunca esvazia: a suíte trava no fim do
+      // arquivo e o container só morre no SIGKILL.
+      expect(colheita.timer.hasRef()).toBe(false)
+    } finally {
+      colheita.parar()
+    }
+  })
+
+  it('`parar()` cala a varredura', async () => {
+    const colheita = agendarColheitaDeSessoes(banco.runtime, {
+      aoFalhar: () => {},
+      intervaloMs: INTERVALO_CURTO_MS,
+    })
+    colheita.parar()
+
+    await semearSessao('parada-vencida', -1)
+    await new Promise((r) => setTimeout(r, INTERVALO_CURTO_MS * 6))
+
+    expect(await sidsVivos('parada-')).toEqual(['parada-vencida'])
+  })
+})
+
+describe('o servidor é quem agenda, e quem desagenda', () => {
+  let app: FastifyInstance
+
+  beforeAll(async () => {
+    app = await construirServidor({
+      pool: banco.runtime,
+      segredoDeSessao: SEGREDO,
+      intervaloDaColheitaMs: INTERVALO_CURTO_MS,
+    })
+    await app.ready()
+  })
+
+  it('com o servidor de pé a vencida some sozinha', async () => {
+    await semearSessao('servidor-vencida', -1)
+    await semearSessao('servidor-viva', 60)
+
+    const colheu = await ate(async () => (await sidsVivos('servidor-')).length === 1)
+
+    expect(colheu, 'a varredura do servidor não rodou dentro do limite').toBe(true)
+    expect(await sidsVivos('servidor-')).toEqual(['servidor-viva'])
+  })
+
+  it('depois do `close` a varredura não roda mais', async () => {
+    await app.close()
+
+    await semearSessao('fechado-vencida', -1)
+    await new Promise((r) => setTimeout(r, INTERVALO_CURTO_MS * 6))
+
+    expect(await sidsVivos('fechado-')).toEqual(['fechado-vencida'])
+  })
+})
