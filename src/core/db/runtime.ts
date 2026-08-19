@@ -9,11 +9,48 @@
  * Roda com a URL de MIGRAÇÃO: `cabinet_owner` tem `CREATEROLE`, e no PG16+ quem
  * cria um papel ganha `ADMIN OPTION` sobre ele, que é o que permite o `GRANT`
  * abaixo sem passar por superusuário.
+ *
+ * ## Os dois caminhos NÃO são o mesmo comando com verbo trocado
+ *
+ * Era assim, e falhava em todo banco que já tinha sido preparado antes
+ * (issue #24, medido em 2026-08-19 montando o par local):
+ *
+ * ```
+ * error: permission denied to alter role
+ *   detail: 'Only roles with the SUPERUSER attribute may change the SUPERUSER attribute.'
+ * ```
+ *
+ * `NOSUPERUSER` é atributo de superusuário, e no PG16+ **negá-lo também exige
+ * ser superusuário**: a checagem é sobre TOCAR no atributo, não sobre o valor
+ * que se quer gravar. Com `CREATEROLE` e sem `SUPERUSER`, o caminho `CREATE`
+ * passa e o caminho `ALTER` reprova sempre — banco novo funciona, banco
+ * reaproveitado nunca. Daí a separação:
+ *
+ * - **`CREATE`** carrega os atributos de segurança (`LOGIN NOSUPERUSER
+ *   NOBYPASSRLS`), que é onde eles são garantia de que o papel NASCE certo;
+ * - **`ALTER`** toca **apenas `PASSWORD`** — a única coisa que muda entre duas
+ *   execuções, e a única que este papel tem privilégio para mudar.
+ *
+ * ## Papel preexistente errado FALHA ALTO
+ *
+ * Se o papel já existe com `SUPERUSER`, `BYPASSRLS` ou sem `LOGIN`, o script
+ * para e diz qual atributo está errado e o comando que conserta. Não conserta
+ * em silêncio por dois motivos, e o segundo é o que decide: **não pode** (o
+ * `ALTER` exigiria exatamente o privilégio que falta), e **não deve** — um papel
+ * de runtime com `BYPASSRLS` atravessa toda a política de empresa, então
+ * encontrar um é achado de segurança, não estado a normalizar sem ninguém ver.
  */
 
 import { Client } from 'pg'
 
 const NOME_VALIDO = /^[a-z_][a-z0-9_]*$/
+
+/** O que `pg_roles` responde sobre o papel — só os três que importam aqui. */
+type AtributosDoPapel = {
+  rolcanlogin: boolean
+  rolsuper: boolean
+  rolbypassrls: boolean
+}
 
 export async function garantirUsuarioRuntime(
   urlMigracao: string,
@@ -29,15 +66,57 @@ export async function garantirUsuarioRuntime(
   const cliente = new Client({ connectionString: urlMigracao })
   await cliente.connect()
   try {
-    const existe = await cliente.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [usuario])
-    const verbo = existe.rowCount === 0 ? 'CREATE' : 'ALTER'
-    await cliente.query(
-      `${verbo} ROLE ${usuario} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${literal(senha)}`,
+    const { rows } = await cliente.query<AtributosDoPapel>(
+      'SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1',
+      [usuario],
     )
+    const papel = rows[0]
+
+    if (papel === undefined) {
+      await cliente.query(
+        `CREATE ROLE ${usuario} LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD ${literal(senha)}`,
+      )
+    } else {
+      exigirPapelSeguro(usuario, papel)
+      await cliente.query(`ALTER ROLE ${usuario} PASSWORD ${literal(senha)}`)
+    }
+
+    // Idempotente por construção: `GRANT` de uma associação que já existe é
+    // silencioso no Postgres. O que ele exige é `ADMIN OPTION` sobre
+    // `cabinet_app` — que `cabinet_owner` tem por tê-lo criado na migração.
     await cliente.query(`GRANT cabinet_app TO ${usuario}`)
   } finally {
     await cliente.end()
   }
+}
+
+/**
+ * Recusa papel preexistente que não serve como runtime.
+ *
+ * A mensagem carrega o comando de conserto porque quem esbarra nisto está com o
+ * `pnpm setup:dev` parado no meio: sem a linha pronta, o próximo passo é
+ * adivinhar a sintaxe de `ALTER ROLE` com o superusuário do container.
+ */
+function exigirPapelSeguro(usuario: string, papel: AtributosDoPapel): void {
+  const problemas: string[] = []
+  if (papel.rolsuper) {
+    problemas.push('é SUPERUSER — superusuário ignora TODA política de empresa')
+  }
+  if (papel.rolbypassrls) {
+    problemas.push('tem BYPASSRLS — atravessa o RLS sem deixar rastro')
+  }
+  if (!papel.rolcanlogin) {
+    problemas.push('está NOLOGIN — a aplicação não conseguiria conectar')
+  }
+  if (problemas.length === 0) return
+
+  const conserto = `ALTER ROLE ${usuario} LOGIN NOSUPERUSER NOBYPASSRLS`
+  throw new Error(
+    `O papel \`${usuario}\` já existe e não serve como runtime: ${problemas.join(' · ')}.\n` +
+      'Corrigir aqui exigiria o privilégio de SUPERUSER, que o papel de migração não tem ' +
+      '(e não deve ter). Rode como superusuário do banco:\n' +
+      `  ${conserto};`,
+  )
 }
 
 /** Literal SQL com aspas escapadas — o comando acima não aceita parâmetro ligado. */
