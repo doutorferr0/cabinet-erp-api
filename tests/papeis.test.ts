@@ -27,7 +27,12 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { alcanca, PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
 import { protegerSenha } from '../src/core/auth/senha.ts'
-import { classificar, temLinhaNaMatriz } from '../src/core/http/classificacao.ts'
+import {
+  classificar,
+  type EntradaDaMatriz,
+  MATRIZ,
+  temLinhaNaMatriz,
+} from '../src/core/http/classificacao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
@@ -87,6 +92,119 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
         expect(alcanca(maior, menor), `${maior} >= ${menor}`).toBe(i >= j)
       }
     }
+  })
+
+  /**
+   * Prefixo declarado duas vezes. A segunda linha é inalcançável: `papelDaFamilia`
+   * faz `find`, e `find` para na primeira.
+   *
+   * Aconteceu: `['/api/works', 'operator-sales']` ficou duplicado em 2026-08-20,
+   * declarado pela PR#47 (que sincronizou o contrato) e pela PR#48 (que trouxe a
+   * rota), em pontos diferentes do arquivo. O merge não viu conflito e a suíte
+   * ficou verde — as duas linhas diziam o mesmo papel.
+   */
+  function prefixosRepetidos(matriz: ReadonlyArray<EntradaDaMatriz>): string[] {
+    const posicoes = new Map<string, number[]>()
+    matriz.forEach(([prefixo], i) => {
+      posicoes.set(prefixo, [...(posicoes.get(prefixo) ?? []), i])
+    })
+    return [...posicoes]
+      .filter(([, onde]) => onde.length > 1)
+      .map(([prefixo, onde]) => `${prefixo} (linhas ${onde.join(' e ')})`)
+      .sort()
+  }
+
+  /**
+   * Entrada mais específica DEPOIS de outra que já a cobre — nunca alcançada.
+   *
+   * É a forma pior do mesmo defeito, e por isso tem caso próprio: prefixo
+   * repetido é redundância (as duas linhas costumam dizer a mesma coisa),
+   * enquanto sombra é **permissiva em silêncio**. Quem escreve
+   * `/api/partners/{partnerId}/contacts` com papel `admin` DEPOIS de
+   * `/api/partners` com `operator-sales` está tentando FECHAR um sub-recurso, e o
+   * resultado é ele continuar aberto no papel da família ampla. A rota funciona,
+   * a tela funciona, e ninguém descobre.
+   */
+  function entradasInalcancaveis(matriz: ReadonlyArray<EntradaDaMatriz>): string[] {
+    return matriz
+      .flatMap(([prefixo], i) => {
+        const cobre = matriz
+          .slice(0, i)
+          .find(([anterior]) => anterior !== prefixo && prefixo.startsWith(anterior))
+        return cobre ? [`${prefixo} (linha ${i}) nunca é alcançado — ${cobre[0]} vem antes`] : []
+      })
+      .sort()
+  }
+
+  it('nenhum prefixo é declarado duas vezes', () => {
+    expect(
+      prefixosRepetidos(MATRIZ),
+      'A segunda linha com o mesmo prefixo é inalcançável: `papelDaFamilia` usa `find`. ' +
+        'Hoje as duas costumam dizer o mesmo papel e nada muda — mas quem trocar o papel na ' +
+        'linha de baixo não vai mudar nada, e não vai ter como descobrir por quê. Apague uma.',
+    ).toEqual([])
+  })
+
+  it('nenhuma entrada é sombreada por outra mais ampla acima dela', () => {
+    expect(
+      entradasInalcancaveis(MATRIZ),
+      'Entrada específica declarada DEPOIS de uma que já a cobre por prefixo: ela nunca é ' +
+        'alcançada, e o caminho continua valendo o papel da família mais ampla. Este é o modo ' +
+        'PERMISSIVO da falha — quem escreveu a linha queria fechar um sub-recurso e ele ficou ' +
+        'aberto. O conserto é mover a linha específica para ANTES da ampla.',
+    ).toEqual([])
+  })
+
+  it('a matriz foi lida de verdade — 14 entradas, não zero', () => {
+    // Sem este piso, uma matriz que virasse outra estrutura faria as duas guardas
+    // acima percorrerem lista vazia e ficarem verdes para sempre. É o modo de
+    // falha que `tests/procedencia.test.ts` já pagou uma vez.
+    expect(MATRIZ.length).toBeGreaterThanOrEqual(12)
+    expect(MATRIZ.every(([prefixo]) => prefixo.startsWith('/api'))).toBe(true)
+  })
+
+  describe('as duas guardas sabem reprovar (matrizes de mentira)', () => {
+    it('acusa o prefixo repetido, dizendo em que linhas ele está', () => {
+      expect(
+        prefixosRepetidos([
+          ['/api/quotes', 'operator-sales'],
+          ['/api/works', 'operator-sales'],
+          ['/api/works', 'operator-full'],
+        ]),
+      ).toEqual(['/api/works (linhas 1 e 2)'])
+    })
+
+    it('acusa a entrada sombreada, nomeando quem a sombreia', () => {
+      expect(
+        entradasInalcancaveis([
+          ['/api/partners', 'operator-sales'],
+          ['/api/partners/{partnerId}/contacts', 'admin'],
+        ]),
+      ).toEqual([
+        '/api/partners/{partnerId}/contacts (linha 1) nunca é alcançado — /api/partners vem antes',
+      ])
+    })
+
+    it('a MESMA dupla na ordem certa não acusa nada — específico ANTES do amplo', () => {
+      expect(
+        entradasInalcancaveis([
+          ['/api/partners/{partnerId}/contacts', 'admin'],
+          ['/api/partners', 'operator-sales'],
+        ]),
+      ).toEqual([])
+    })
+
+    it('sombra e repetição não se confundem: cada uma acusa só o que é seu', () => {
+      const matriz: EntradaDaMatriz[] = [
+        ['/api/works', 'operator-sales'],
+        ['/api/works', 'operator-sales'],
+      ]
+      // Prefixo igual é REPETIÇÃO, não sombra — senão a mesma linha sairia
+      // nomeada duas vezes, em dois casos diferentes, e quem lesse a falha
+      // procuraria dois defeitos onde há um.
+      expect(prefixosRepetidos(matriz)).toHaveLength(1)
+      expect(entradasInalcancaveis(matriz)).toEqual([])
+    })
   })
 
   it('família sem escrita no contrato nasce fechada em `owner`', () => {
