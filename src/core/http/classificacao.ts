@@ -42,7 +42,27 @@ export type Exigencia = {
  * é a mesma política de `/api/quotes` — se cada sufixo precisasse de linha
  * própria, a rota nova é que ficaria sem.
  */
-const MATRIZ: ReadonlyArray<readonly [string, Papel]> = [
+/** Uma linha da matriz: o PREFIXO do caminho e o papel mínimo para escrever nele. */
+export type EntradaDaMatriz = readonly [prefixo: string, papel: Papel]
+
+/**
+ * Exportada por causa da GUARDA, e é uma decisão, não um vazamento.
+ *
+ * Duas entradas com o mesmo prefixo — ou uma específica DEPOIS de outra que já a
+ * cobre — não são observáveis pelo comportamento: `classificar` devolve a mesma
+ * resposta com e sem a linha inalcançável. Aconteceu em 2026-08-20, com
+ * `/api/works` declarado duas vezes por duas PRs que mergearam com quatro
+ * minutos de diferença, e a suíte inteira ficou verde.
+ *
+ * A alternativa era o teste casar as linhas por expressão regular sobre o texto
+ * deste arquivo, e essa é a guarda que morre em silêncio: no dia em que a
+ * expressão parasse de casar, ela acharia zero entrada e ficaria verde para
+ * sempre. Exportar a lista é o que permite conferir DADO.
+ *
+ * Ler daqui de fora é leitura; a política continua sendo decidida por
+ * `classificar`.
+ */
+export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Quem dá acesso a quem. Vínculo é o que decide o papel dos outros, então ele
   // não pode ser escrito por quem o papel limita.
   ['/api/employees', 'admin'],
