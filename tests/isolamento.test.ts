@@ -377,6 +377,45 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.lembretes).not.toContain(lembreteAbacaxi)
   })
 
+  it('a OBRA não atravessa — nem na leitura, nem pelo UPDATE, nem mudando de dona', async () => {
+    // A tabela da `0026`. O cliente dela (`partners`) é do GRUPO e as duas
+    // empresas o enxergam — é a obra que é da empresa, e é só o recorte que
+    // impede o endereço da casa do cliente da abacaxi de aparecer na tela da uva.
+    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
+    const daAbacaxi = await obraDeTeste(abacaxi, parceiroAbacaxi, 'CASA DA ABACAXI')
+    const daUva = await obraDeTeste(uva, parceiroUva, 'CASA DA UVA')
+
+    const vistas = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ id: string }>('SELECT id FROM works')
+        return rows.map((r) => r.id)
+      })
+
+    // Positivo primeiro: cada uma vê a sua. Sem isto, uma bateria que só olha o
+    // negativo passaria contra uma tabela vazia.
+    expect(await vistas(abacaxi)).toContain(daAbacaxi)
+    expect(await vistas(uva)).toContain(daUva)
+    expect(await vistas(abacaxi)).not.toContain(daUva)
+    expect(await vistas(uva)).not.toContain(daAbacaxi)
+
+    // O UPDATE não alcança: desativar a obra da vizinha afeta zero linhas.
+    const alcancadas = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rowCount } = await cliente.query('UPDATE works SET active = false WHERE id = $1', [
+        daAbacaxi,
+      ])
+      return rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    // E o `WITH CHECK` impede MOVER a obra para a outra empresa — o modo de falha
+    // que o `USING` sozinho não pega, porque a linha É visível para quem a move.
+    await expect(
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query('UPDATE works SET tenant_id = $2 WHERE id = $1', [daAbacaxi, uva])
+      }),
+    ).rejects.toThrow()
+  })
+
   it('atividade não atravessa empresa, nem pelo UPDATE', async () => {
     // A tabela polimórfica da `0011`. O alvo não tem FK — então o recorte é o
     // único lugar que impede a atividade da abacaxi de aparecer no painel da
@@ -1098,6 +1137,17 @@ async function funilDeTeste(empresa: string, nome: string, padrao = false): Prom
 }
 
 /** Uma atividade sobre um parceiro, semeada pelo DONO e ainda assim sob a política. */
+async function obraDeTeste(empresa: string, cliente: string, descricao: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (conexao) => {
+    const { rows } = await conexao.query<{ id: string }>(
+      `INSERT INTO works (tenant_id, customer_id, description, address_city)
+       VALUES ($1,$2,$3,'São Paulo') RETURNING id`,
+      [empresa, cliente, descricao],
+    )
+    return rows[0]?.id as string
+  })
+}
+
 async function atividadeDeTeste(empresa: string, alvo: string, titulo: string): Promise<string> {
   return comEmpresa(banco.dono, empresa, async (cliente) => {
     const { rows } = await cliente.query<{ id: string }>(
