@@ -56,6 +56,22 @@ type ContaBancaria = {
   accountNumber?: string | null
 }
 
+/**
+ * Endereço do parceiro. Objeto no contrato e ONZE colunas no banco — a mesma
+ * economia de `payoutBankInfo`: os sete campos só fazem sentido juntos, e
+ * parceiro sem endereço manda o objeto inteiro em `null` em vez de sete nulos
+ * que a tela teria de recombinar para descobrir que não há endereço nenhum.
+ */
+type Endereco = {
+  zipCode?: string | null
+  street?: string | null
+  number?: string | null
+  complement?: string | null
+  district?: string | null
+  city?: string | null
+  state?: string | null
+}
+
 type CorpoDeEscrita = {
   document?: string | null
   legalName?: string | null
@@ -69,6 +85,11 @@ type CorpoDeEscrita = {
   active?: boolean | null
   registration?: string | null
   payoutBankInfo?: ContaBancaria | null
+  mobilePhone?: string | null
+  businessPhone?: string | null
+  homePhone?: string | null
+  fax?: string | null
+  address?: Endereco | null
   parentId?: string | null
 }
 
@@ -125,8 +146,13 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
         `INSERT INTO partners (document, legal_name, trade_name, email,
                                is_customer, is_supplier, is_professional, registration,
                                payout_bank_number, payout_bank_name,
-                               payout_branch_number, payout_account_number, parent_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+                               payout_branch_number, payout_account_number,
+                               mobile_phone, business_phone, home_phone, fax,
+                               address_zip_code, address_street, address_number,
+                               address_complement, address_district, address_city,
+                               address_state, parent_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+         RETURNING id`,
         valoresDoCadastro(corpo, documento),
       )
       const id = rows[0]?.id as string
@@ -166,7 +192,10 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
                 is_customer = $6, is_supplier = $7, is_professional = $8, registration = $9,
                 payout_bank_number = $10, payout_bank_name = $11,
                 payout_branch_number = $12, payout_account_number = $13,
-                parent_id = $14, updated_at = now()
+                mobile_phone = $14, business_phone = $15, home_phone = $16, fax = $17,
+                address_zip_code = $18, address_street = $19, address_number = $20,
+                address_complement = $21, address_district = $22, address_city = $23,
+                address_state = $24, parent_id = $25, updated_at = now()
           WHERE id = $1`,
         [id, ...valoresDoCadastro(corpo, documento)],
       )
@@ -278,6 +307,10 @@ async function exigirLinha(cliente: PoolClient, id: string): Promise<LinhaDeParc
 
 function valoresDoCadastro(corpo: CorpoDeEscrita, documento: string | null): unknown[] {
   const conta = corpo.payoutBankInfo ?? null
+  // `address: null` e `address` ausente dão o mesmo resultado, e é o certo: o
+  // `PUT` substitui o registro inteiro, então quem não manda endereço fica sem
+  // endereço. Fazer merge aqui tornaria "apagar o endereço" impossível.
+  const endereco = corpo.address ?? null
   return [
     documento,
     corpo.legalName?.trim(),
@@ -291,6 +324,17 @@ function valoresDoCadastro(corpo: CorpoDeEscrita, documento: string | null): unk
     vazioVira(conta?.bankName),
     vazioVira(conta?.branchNumber),
     vazioVira(conta?.accountNumber),
+    vazioVira(corpo.mobilePhone),
+    vazioVira(corpo.businessPhone),
+    vazioVira(corpo.homePhone),
+    vazioVira(corpo.fax),
+    vazioVira(endereco?.zipCode),
+    vazioVira(endereco?.street),
+    vazioVira(endereco?.number),
+    vazioVira(endereco?.complement),
+    vazioVira(endereco?.district),
+    vazioVira(endereco?.city),
+    vazioVira(endereco?.state),
     corpo.parentId ?? null,
   ]
 }
@@ -305,6 +349,26 @@ function valoresDoCadastro(corpo: CorpoDeEscrita, documento: string | null): unk
 function vazioVira(valor: string | null | undefined): string | null {
   const limpo = valor?.trim()
   return limpo ? limpo : null
+}
+
+/**
+ * As sete colunas de endereço viram o objeto do contrato — ou `null`.
+ *
+ * `null` quando as SETE são nulas, não quando falta uma: endereço parcial é caso
+ * real e frequente (o legado traz muita linha só com cidade e UF). Devolver
+ * `null` porque falta o complemento apagaria da tela o pouco que se sabe.
+ */
+function enderecoDoDto(linha: LinhaDeParceiro): Record<string, unknown> | null {
+  const campos = {
+    zipCode: linha.address_zip_code,
+    street: linha.address_street,
+    number: linha.address_number,
+    complement: linha.address_complement,
+    district: linha.address_district,
+    city: linha.address_city,
+    state: linha.address_state,
+  }
+  return Object.values(campos).some((valor) => valor !== null) ? campos : null
 }
 
 function paraDto(linha: LinhaDeParceiro): Record<string, unknown> {
@@ -339,6 +403,11 @@ function paraDto(linha: LinhaDeParceiro): Record<string, unknown> {
           accountNumber: linha.payout_account_number,
         }
       : null,
+    mobilePhone: linha.mobile_phone,
+    businessPhone: linha.business_phone,
+    homePhone: linha.home_phone,
+    fax: linha.fax,
+    address: enderecoDoDto(linha),
     parentId: linha.parent_id,
     // `parentId` e `parentName` são `null` juntos, como o contrato descreve.
     parentName: linha.parent_name,

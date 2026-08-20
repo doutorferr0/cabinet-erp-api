@@ -34,6 +34,12 @@ const COLUNA_DO_PAPEL: Record<Papel, string> = {
  * front não oferece coluna ordenável por eles, e publicar aqui o que o contrato
  * não declara faria a tela chutar.
  *
+ * Os telefones e o endereço também ficam de fora, e pela MESMA razão: o contrato
+ * não os publica na whitelist. `address` é objeto no DTO, e `sortBy=address.city`
+ * não é nome que esta lista saiba resolver; publicar um `addressCity` plano só
+ * para ordenar daria dois nomes para o mesmo dado. Entra quando a tela pedir a
+ * coluna — junto com o índice, que hoje seria custo de escrita sem leitor.
+ *
  * `parentId` entrou pela hierarquia pai/filho, e é por ele — via `filters` — que
  * a tela do pai pede os filhos. Um `GET /api/partners/{id}/children` seria uma
  * segunda forma de perguntar a mesma coisa, com paginação e filtro próprios para
@@ -57,6 +63,9 @@ const COLUNAS = `p.id, pt.code, p.legal_name, p.trade_name, p.document, p.email,
        p.registration,
        p.payout_bank_number, p.payout_bank_name,
        p.payout_branch_number, p.payout_account_number,
+       p.mobile_phone, p.business_phone, p.home_phone, p.fax,
+       p.address_zip_code, p.address_street, p.address_number, p.address_complement,
+       p.address_district, p.address_city, p.address_state,
        p.parent_id, pai.legal_name AS parent_name`
 
 const DE = `FROM partner_tenant pt
@@ -81,6 +90,17 @@ export type LinhaDeParceiro = {
   payout_bank_name: string | null
   payout_branch_number: string | null
   payout_account_number: string | null
+  mobile_phone: string | null
+  business_phone: string | null
+  home_phone: string | null
+  fax: string | null
+  address_zip_code: string | null
+  address_street: string | null
+  address_number: string | null
+  address_complement: string | null
+  address_district: string | null
+  address_city: string | null
+  address_state: string | null
   parent_id: string | null
   parent_name: string | null
 }
