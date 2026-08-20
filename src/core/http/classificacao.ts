@@ -64,23 +64,17 @@ const MATRIZ: ReadonlyArray<readonly [string, Papel]> = [
   // nasce DENTRO da venda: o orçamento é que pergunta onde o móvel vai. Exigir
   // `operator-full` faria o vendedor parar no meio do atendimento para pedir que
   // outra pessoa cadastrasse o endereço do cliente dele.
+  //
+  // Esta linha existiu DUAS vezes na `main` por um dia: a PR#47 (que trouxe o
+  // contrato) e a PR#48 (que trouxe a rota) declararam a mesma família, em
+  // pontos diferentes do arquivo, e o merge das duas não viu conflito. Não
+  // mudava o resultado — `find` devolve a primeira e as duas diziam
+  // `operator-sales` —, e é justamente por isso que precisava sumir: com duas
+  // linhas, mudar o papel na de baixo não muda nada e ninguém descobre por quê.
   ['/api/works', 'operator-sales'],
   ['/api/activities', 'operator-sales'],
   ['/api/tasks', 'operator-sales'],
   ['/api/todos', 'operator-sales'],
-  // A OBRA do cliente — o canteiro que a venda referencia. Entra aqui e não no
-  // cadastro-mestre porque é dado de uma venda específica, como o orçamento e o
-  // pedido, e quem cria obra é quem está vendendo.
-  //
-  // A linha nasce NESTE commit porque foi ele que sincronizou o contrato: a regra
-  // do repo é que família nova de `/api` sem papel declarado reprova em
-  // `tests/papeis.test.ts`, e a bateria varre o `openapi-v1.json`. **A decisão é
-  // da issue #42 (Obra), não desta** — trocar o papel é uma linha, e é lá que
-  // está o contexto para trocá-lo. `owner` não serve de espera: o bucket `owner`
-  // abaixo é para família SEM escrita no contrato, e `/api/works` já publica
-  // `CreateWork` e `UpdateWork`.
-  ['/api/works', 'operator-sales'],
-
   // Sem escrita no contrato de hoje, e sem decisão de produto sobre quem
   // escreveria. Nascem FECHADAS: o dia em que a operação de escrita aparecer, a
   // conta é de quem a criou abrir a linha de propósito — não de quem esqueceu.
