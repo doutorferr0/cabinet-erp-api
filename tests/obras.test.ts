@@ -1,7 +1,7 @@
 /**
  * `/api/works` — a obra do cliente, por HTTP e contra Postgres de verdade.
  *
- * A obra é tabela por EMPRESA (migração `0026`), então além da fronteira de
+ * A obra é tabela por EMPRESA (migração `0027`), então além da fronteira de
  * listagem e das recusas de escrita, esta bateria prova o que só o recorte
  * garante: obra da vizinha responde **404**, e cliente sem vínculo com a empresa
  * ativa também — os dois pela MESMA razão, que é a política já ter recortado a
@@ -161,7 +161,7 @@ describe('2. o que a escrita recusa', () => {
     // O schema do contrato aceita `"   "` (é `string`, sem `minLength`), então
     // quem recusa é o handler — e recusa com `fields[]`, para o erro chegar ao
     // controle do formulário em vez de virar frase solta no topo. O `CHECK` da
-    // `0026` é a rede embaixo, para quem gravar por fora.
+    // `0027` é a rede embaixo, para quem gravar por fora.
     const r = await criar({ description: '   ' })
     expect(r.statusCode).toBe(400)
     expect((r.json() as { fields?: { path: string }[] }).fields?.map((f) => f.path)).toEqual([

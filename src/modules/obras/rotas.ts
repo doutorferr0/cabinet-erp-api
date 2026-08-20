@@ -5,7 +5,7 @@
  * documento é agrupado por ambiente DA OBRA, e sem ela dois orçamentos do mesmo
  * cliente ficam indistinguíveis seis meses depois.
  *
- * **Tabela por EMPRESA** (migração `0026`), e a decisão veio medida do dump do
+ * **Tabela por EMPRESA** (migração `0027`), e a decisão veio medida do dump do
  * legado, não deduzida aqui: `Obras` tem `Emp_codigo`, e a `Venda` que a
  * referencia é da empresa. Por isso nenhuma consulta deste arquivo escreve
  * `WHERE tenant_id` — quem recorta é a política, sobre a empresa que a borda
@@ -36,7 +36,7 @@ import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
  *
  * `customerId` está aqui porque é assim que a tela pede "as obras deste cliente":
  * por `filters`, e não por um caminho aninhado em parceiro. É também o único
- * índice da `0026`.
+ * índice da `0027`.
  *
  * `address` NÃO entra, e pela razão de sempre: é objeto no DTO, `sortBy` não sabe
  * resolver caminho pontuado, e publicar um `addressCity` plano só para ordenar
@@ -251,7 +251,7 @@ function conferirCampos(corpo: CorpoDeObra): void {
     erros.push({ path: 'customerId', message: 'Informe o cliente da obra.' })
   }
   if (!corpo.description?.trim()) {
-    // O `CHECK` da `0026` é a rede embaixo; quem diz QUAL campo falhou é
+    // O `CHECK` da `0027` é a rede embaixo; quem diz QUAL campo falhou é
     // `fields[]`, e sem isto a violação chegaria ao operador como 500.
     erros.push({ path: 'description', message: 'Informe a descrição da obra.' })
   }

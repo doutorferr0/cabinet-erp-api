@@ -378,7 +378,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('a OBRA não atravessa — nem na leitura, nem pelo UPDATE, nem mudando de dona', async () => {
-    // A tabela da `0026`. O cliente dela (`partners`) é do GRUPO e as duas
+    // A tabela da `0027`. O cliente dela (`partners`) é do GRUPO e as duas
     // empresas o enxergam — é a obra que é da empresa, e é só o recorte que
     // impede o endereço da casa do cliente da abacaxi de aparecer na tela da uva.
     const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
