@@ -11,11 +11,33 @@
  * O pai é do CADASTRO (nível organização), então ele aparece mesmo quando não tem
  * vínculo com esta empresa — é o nome de quem o profissional atende, não um
  * registro que esta empresa opera.
+ *
+ * `cat` e `esp` são o mesmo padrão para `categoryName` e `specifierName`. Os três
+ * JOINs são `LEFT` e batem na PK do outro lado: o par `id`+`name` é sempre nulo
+ * junto, e a linha do parceiro não some porque a categoria foi desativada.
+ *
+ * `esp` é um segundo `LEFT JOIN partners`, ao lado de `pai`, e isso é de
+ * propósito: `parent_id` é a hierarquia do cadastro (escritório ↔ profissional
+ * dele) e `specifier_id` é quem INDICOU o cliente. Um cliente sem pai pode ter
+ * especificador, e colapsar os dois pagaria comissão de indicação a um escritório
+ * que nunca especificou nada.
  */
 
 import type { PoolClient } from 'pg'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
+
+/**
+ * O `kind` de `catalog_lookups` que `categoryId` aceita — o contrato o nomeia na
+ * descrição do campo (`CATEGORIA_CLIENTE`).
+ *
+ * A FK da `0023` só garante que o uuid existe na tabela; ela não sabe distinguir
+ * uma categoria de uma MARCA. Sem esta conferência, mandar o id de uma marca em
+ * `categoryId` gravaria sem erro e a ficha exibiria "Tramontina" como categoria
+ * do cliente. Mesma dívida herdada de `product_type_id`/`brand_id` na `0001`, e
+ * mesma resposta que a ficha do colaborador já dá em `sectorId`/`jobTitleId`.
+ */
+export const KIND_DA_CATEGORIA = 'CATEGORIA_CLIENTE'
 
 export const PAPEIS = ['customer', 'supplier', 'professional'] as const
 export type Papel = (typeof PAPEIS)[number]
@@ -39,6 +61,13 @@ const COLUNA_DO_PAPEL: Record<Papel, string> = {
  * não é nome que esta lista saiba resolver; publicar um `addressCity` plano só
  * para ordenar daria dois nomes para o mesmo dado. Entra quando a tela pedir a
  * coluna — junto com o índice, que hoje seria custo de escrita sem leitor.
+ *
+ * Os seis campos da fase 1 (IE, IE de produtor rural, categoria, especificador,
+ * observação e as duas redes) ficam de fora pela MESMA razão, e ela está escrita
+ * na descrição de cada um no contrato: publicar o dado não é publicar a consulta.
+ * `categoryId` seria o mais tentador — é combo, e combo pede filtro —, mas filtrar
+ * por ele pede índice, e índice para consulta que o contrato não declara é custo
+ * de escrita sem leitor. Entra quando a tela pedir a coluna.
  *
  * `parentId` entrou pela hierarquia pai/filho, e é por ele — via `filters` — que
  * a tela do pai pede os filhos. Um `GET /api/partners/{id}/children` seria uma
@@ -66,11 +95,17 @@ const COLUNAS = `p.id, pt.code, p.legal_name, p.trade_name, p.document, p.email,
        p.mobile_phone, p.business_phone, p.home_phone, p.fax,
        p.address_zip_code, p.address_street, p.address_number, p.address_complement,
        p.address_district, p.address_city, p.address_state,
+       p.state_registration, p.rural_producer_registration,
+       p.category_id, cat.name AS category_name,
+       p.specifier_id, esp.legal_name AS specifier_name,
+       p.notes, p.facebook, p.instagram,
        p.parent_id, pai.legal_name AS parent_name`
 
 const DE = `FROM partner_tenant pt
     JOIN partners p ON p.id = pt.partner_id
-    LEFT JOIN partners pai ON pai.id = p.parent_id`
+    LEFT JOIN partners pai ON pai.id = p.parent_id
+    LEFT JOIN catalog_lookups cat ON cat.id = p.category_id
+    LEFT JOIN partners esp ON esp.id = p.specifier_id`
 
 export type LinhaDeParceiro = {
   id: string
@@ -101,6 +136,15 @@ export type LinhaDeParceiro = {
   address_district: string | null
   address_city: string | null
   address_state: string | null
+  state_registration: string | null
+  rural_producer_registration: string | null
+  category_id: string | null
+  category_name: string | null
+  specifier_id: string | null
+  specifier_name: string | null
+  notes: string | null
+  facebook: string | null
+  instagram: string | null
   parent_id: string | null
   parent_name: string | null
 }

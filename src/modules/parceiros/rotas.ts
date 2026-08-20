@@ -38,9 +38,16 @@ import {
   TIPO,
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
+// Uma cópia só desta pergunta. Ela nasceu na ficha do colaborador
+// (`sectorId`/`jobTitleId`) e é a MESMA aqui — `catalog_lookups` é tabela da
+// organização, e "este uuid é do `kind` certo?" não muda de resposta por módulo.
+// Quando um terceiro recurso precisar dela, ela muda de casa para `catalogo/`;
+// duplicar agora já criaria as duas fronteiras que o repo proíbe.
+import { ehLookupDoKind } from '../pessoas/consulta.ts'
 import {
   cadastroDoGrupo,
   fechariaLaco,
+  KIND_DA_CATEGORIA,
   type LinhaDeParceiro,
   listar,
   PAPEIS,
@@ -90,6 +97,16 @@ type CorpoDeEscrita = {
   homePhone?: string | null
   fax?: string | null
   address?: Endereco | null
+  // Os seis da fase 1. `categoryName` e `specifierName` NÃO entram: são
+  // derivados do JOIN, e aceitá-los de volta abriria a porta para o nome
+  // divergir do id — a mesma decisão que o contrato já tomou em `parentName`.
+  stateRegistration?: string | null
+  ruralProducerRegistration?: string | null
+  categoryId?: string | null
+  specifierId?: string | null
+  notes?: string | null
+  facebook?: string | null
+  instagram?: string | null
   parentId?: string | null
 }
 
@@ -141,6 +158,7 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
         }
       }
       await conferirPai(cliente, null, corpo.parentId ?? null)
+      await conferirApoios(cliente, null, corpo)
 
       const { rows } = await cliente.query<{ id: string }>(
         `INSERT INTO partners (document, legal_name, trade_name, email,
@@ -150,8 +168,11 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
                                mobile_phone, business_phone, home_phone, fax,
                                address_zip_code, address_street, address_number,
                                address_complement, address_district, address_city,
-                               address_state, parent_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+                               address_state, state_registration, rural_producer_registration,
+                               category_id, specifier_id, notes, facebook, instagram,
+                               parent_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+                 $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
          RETURNING id`,
         valoresDoCadastro(corpo, documento),
       )
@@ -181,6 +202,7 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
         }
       }
       await conferirPai(cliente, id, corpo.parentId ?? null)
+      await conferirApoios(cliente, id, corpo)
 
       // `PUT` substitui o registro INTEIRO: campo ausente é campo apagado, e é
       // por isso que o front devolve como veio tudo o que a tela não mostra.
@@ -195,7 +217,11 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
                 mobile_phone = $14, business_phone = $15, home_phone = $16, fax = $17,
                 address_zip_code = $18, address_street = $19, address_number = $20,
                 address_complement = $21, address_district = $22, address_city = $23,
-                address_state = $24, parent_id = $25, updated_at = now()
+                address_state = $24,
+                state_registration = $25, rural_producer_registration = $26,
+                category_id = $27, specifier_id = $28, notes = $29,
+                facebook = $30, instagram = $31,
+                parent_id = $32, updated_at = now()
           WHERE id = $1`,
         [id, ...valoresDoCadastro(corpo, documento)],
       )
@@ -299,6 +325,54 @@ async function conferirPai(
   }
 }
 
+/**
+ * Categoria e especificador são CHAVE, e chave errada tem de ser 400 com o campo
+ * apontado — não 500 de violação vinda do banco.
+ *
+ * Nenhuma das duas checagens é redundante com a FK. A FK diz que o uuid existe em
+ * `catalog_lookups`; ela não sabe distinguir uma categoria de uma MARCA, e a
+ * ficha exibiria "Tramontina" como categoria do cliente. A do especificador vale
+ * pelo motivo oposto: a FK RECUSARIA o uuid inexistente, mas com 500 no meio de
+ * uma gravação que o operador não tem como consertar sem saber qual campo errou.
+ */
+async function conferirApoios(
+  cliente: PoolClient,
+  id: string | null,
+  corpo: CorpoDeEscrita,
+): Promise<void> {
+  const categoria = corpo.categoryId ?? null
+  const especificador = corpo.specifierId ?? null
+  const erros: ErroDeCampo[] = []
+
+  // Antes da ida ao banco: o `ck_partners_especificador_nao_e_ele_mesmo` da
+  // `0023` também recusa, mas como 500. Diferente do pai, aqui NÃO há busca de
+  // laço maior — A indica B e B indica A é situação real (dois profissionais que
+  // se indicam), então só o auto-laço é erro.
+  if (id !== null && especificador === id) {
+    erros.push({
+      path: 'specifierId',
+      message: 'Um parceiro não pode ser o próprio especificador.',
+    })
+  }
+
+  // As duas em paralelo: são idas independentes, e encadeá-las dobraria a
+  // latência da escrita por nada. Mesmo padrão da ficha do colaborador.
+  const [categoriaOk, especificadorOk] = await Promise.all([
+    categoria === null ? true : ehLookupDoKind(cliente, categoria, KIND_DA_CATEGORIA),
+    especificador === null
+      ? true
+      : cadastroDoGrupo(cliente, especificador).then((linha) => linha !== null),
+  ])
+  if (!categoriaOk) erros.push({ path: 'categoryId', message: 'Categoria não encontrada.' })
+  // `cadastroDoGrupo` e não `porId`: o especificador é do CADASTRO, como o pai —
+  // exigir vínculo com ESTA empresa esconderia o profissional que atende o grupo
+  // inteiro e só está vinculado à loja da esquina.
+  if (!especificadorOk) {
+    erros.push({ path: 'specifierId', message: 'O especificador não existe.' })
+  }
+  if (erros.length > 0) throw camposInvalidos(erros)
+}
+
 async function exigirLinha(cliente: PoolClient, id: string): Promise<LinhaDeParceiro> {
   const linha = await porId(cliente, id)
   if (linha === null) throw naoEncontrado('Parceiro não encontrado.')
@@ -335,6 +409,19 @@ function valoresDoCadastro(corpo: CorpoDeEscrita, documento: string | null): unk
     vazioVira(endereco?.district),
     vazioVira(endereco?.city),
     vazioVira(endereco?.state),
+    vazioVira(corpo.stateRegistration),
+    vazioVira(corpo.ruralProducerRegistration),
+    // Os dois uuid vão com `?? null`, como `parentId`, e NÃO por `vazioVira`:
+    // `''` num `uuid` seria `22P02` no driver, mas ele nunca chega aqui — o
+    // `format: uuid` do contrato é aplicado de verdade e devolve 400 antes do
+    // handler. Medido, não suposto (bloco 9). `vazioVira` aqui seria defesa
+    // contra um caso impossível, escondendo que a fronteira é outra: o combo
+    // que o operador limpou manda `null`, e `null` passa.
+    corpo.categoryId ?? null,
+    corpo.specifierId ?? null,
+    vazioVira(corpo.notes),
+    vazioVira(corpo.facebook),
+    vazioVira(corpo.instagram),
     corpo.parentId ?? null,
   ]
 }
@@ -408,6 +495,18 @@ function paraDto(linha: LinhaDeParceiro): Record<string, unknown> {
     homePhone: linha.home_phone,
     fax: linha.fax,
     address: enderecoDoDto(linha),
+    stateRegistration: linha.state_registration,
+    ruralProducerRegistration: linha.rural_producer_registration,
+    // `categoryId`+`categoryName` e `specifierId`+`specifierName` são pares que
+    // nascem e morrem juntos, como `parentId`+`parentName`: o id é para escrever,
+    // o nome é o que a tela lê sem uma segunda consulta.
+    categoryId: linha.category_id,
+    categoryName: linha.category_name,
+    specifierId: linha.specifier_id,
+    specifierName: linha.specifier_name,
+    notes: linha.notes,
+    facebook: linha.facebook,
+    instagram: linha.instagram,
     parentId: linha.parent_id,
     // `parentId` e `parentName` são `null` juntos, como o contrato descreve.
     parentName: linha.parent_name,

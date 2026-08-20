@@ -45,6 +45,24 @@ export interface paths {
         };
         get: operations["ListCatalogLookups"];
         put?: never;
+        /** @description Proposto. Cadastra um item de lista de apoio — o `+...` que todo combo do legado tem ao lado (§9 padrão 2). Sem ele, cadastrar produto ou cliente novo trava no primeiro combo vazio, e o operador precisa sair da tela para voltar depois. O item nasce dentro de UM `kind`, e o `kind` é do corpo porque a tabela é única e discriminada (ADR-011). */
+        post: operations["CreateCatalogLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog-lookups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Proposto. Renomeia ou desativa um item de lista de apoio. **`kind` não entra no corpo, e é decisão:** mover um item de lista mudaria o significado de todo registro que já aponta para ele — um `CARGO` que vira `SETOR` deixa para trás fichas de colaborador dizendo o que ninguém escreveu. Trocar de lista é desativar aqui e cadastrar lá. */
+        put: operations["UpdateCatalogLookup"];
         post?: never;
         delete?: never;
         options?: never;
@@ -893,6 +911,22 @@ export interface components {
             email: string;
             password: string;
         };
+        /** @description Proposto. Corpo do `+...`. `kind` viaja aqui e não no caminho porque a tabela é UMA, discriminada por ele (ADR-011) — e porque o mesmo diálogo de cadastro rápido serve os 22 kinds, parametrizado. O VOCABULÁRIO de kinds não é enumerado no contrato de propósito: ele é dado da instalação, não forma do documento, e enumerá-lo faria cadastrar uma lista nova virar PR de contrato. */
+        CatalogLookupCreateRequest: {
+            /** @description A lista em que o item nasce, em MAIÚSCULA_COM_UNDERSCORE (`CATEGORIA_CLIENTE`). Kind desconhecido é 400: aceitar qualquer string criaria lista fantasma que combo nenhum lê. */
+            kind: string;
+            /** @description O que o operador lê no combo. Único entre os ATIVOS do mesmo kind — repetido é 409. */
+            name: string;
+            /** @description Nasce `true` na prática (o operador está cadastrando para usar agora), mas viaja explícito: o `+...` de um diálogo de manutenção pode cadastrar já desativado, e um padrão implícito no servidor esconderia isso da tela. */
+            active: boolean;
+        };
+        /** @description Proposto. Renomear e desativar — as duas únicas edições que um item de apoio aceita. **Sem `kind`**: ver a descrição da operação. `PUT` substitui o registro inteiro, como no resto do contrato. */
+        CatalogLookupUpdateRequest: {
+            /** @description Nome novo. Único entre os ATIVOS do kind — repetido é 409. */
+            name: string;
+            /** @description `false` é a desativação LÓGICA do §9 padrão 8: o item some do combo e continua legível na ficha de quem já apontava para ele. Não existe DELETE aqui, e é por isso. */
+            active: boolean;
+        };
         PagedResultOfCatalogLookupDto: {
             rows: components["schemas"]["CatalogLookupDto"][];
             /** Format: int32 */
@@ -976,6 +1010,30 @@ export interface components {
             fax?: null | string;
             /** @description Proposto. Endereço do parceiro; `null` quando não há nenhum campo preenchido. Fora da whitelist de `sortBy`/`filters` de propósito: publicar o dado não é publicar a consulta — filtrar por cidade pede coluna indexada no servidor, e isso é decisão própria. */
             address?: null | components["schemas"]["PartnerAddress"];
+            /** @description Proposto. Inscrição Estadual (`Cli_IE_rg` do Cliente, `For_IE` do Fornecedor no legado). **Não se confunde com `registration`**, que é o conselho profissional (CREA/CAU/CFT) de quem é Profissional Externo: um é do fisco e vale para a empresa, o outro é da pessoa e vale para o ofício. Estavam sendo lidos como o mesmo campo, e não são. */
+            stateRegistration?: null | string;
+            /** @description Proposto. Inscrição Estadual de Produtor Rural (`Cli_IEProdRural`). Campo próprio e não uma segunda IE: o produtor rural pessoa física tem inscrição de produtor SEM ter IE de empresa, e guardar os dois no mesmo lugar apagaria um deles na primeira gravação. */
+            ruralProducerRegistration?: null | string;
+            /**
+             * Format: uuid
+             * @description Proposto. Categoria do cliente (ARQUITETO, CONSUMIDOR FINAL, REVENDA…), item da lista de apoio `CATEGORIA_CLIENTE`. É o que decide tabela de preço e desconto na conversa comercial, e hoje a tela oferece o combo sem ter onde gravar a escolha.
+             */
+            categoryId?: null | string;
+            /** @description Proposto. Nome da categoria, para a tela mostrar sem uma segunda consulta. Mesmo par `id`+`name` de `productTypeId`/`productTypeName`: o id é para escrever, o nome é o que a tela lê. Acompanha `categoryId` — os dois são `null` juntos. */
+            categoryName?: null | string;
+            /**
+             * Format: uuid
+             * @description Proposto. O ESPECIFICADOR — o profissional que indicou este cliente (`Ind_codigo` no legado), item da lista `PROFISSIONAL`. **NÃO é `parentId`, e os dois coexistem no mesmo cadastro:** `parentId` liga um profissional ao ESCRITÓRIO de que ele faz parte; `specifierId` liga um CLIENTE a quem o trouxe. Colapsar os dois faria a comissão de indicação ser paga a um escritório que nunca especificou nada.
+             */
+            specifierId?: null | string;
+            /** @description Proposto. Nome do especificador, pela mesma razão de `categoryName`. Acompanha `specifierId`. */
+            specifierName?: null | string;
+            /** @description Proposto. Observação interna (`Cli_OBS`/`for_obs`), texto livre e longo. Só a equipe lê — não sai em documento —, e é por isso que ela não vira coluna de listagem: texto livre numa grade de 25 linhas empurra as colunas úteis para fora da tela. */
+            notes?: null | string;
+            /** @description Proposto. Perfil no Facebook (`Cli_Facebook`). Guardado como o operador digitou: URL completa e `@usuario` convivem no legado, e normalizar aqui inventaria endereço que ninguém conferiu. */
+            facebook?: null | string;
+            /** @description Proposto. Perfil no Instagram (`Cli_Instagram`). Mesma regra do Facebook. */
+            instagram?: null | string;
         };
         PartnerLinkRequest: {
             code: null | string;
@@ -1012,6 +1070,26 @@ export interface components {
             fax?: null | string;
             /** @description Proposto. Endereço. Vale a regra do `PUT` INTEGRAL, e aqui ela morde mais que nos outros campos: mandar `null` APAGA o endereço inteiro, e omitir na gravação feita por uma tela que não desenha o bloco apagaria o que outra tela gravou. Quem não edita endereço devolve o objeto como veio. */
             address?: null | components["schemas"]["PartnerAddress"];
+            /** @description Proposto. Inscrição Estadual. `PUT` substitui o registro inteiro: omitir APAGA. */
+            stateRegistration?: null | string;
+            /** @description Proposto. IE de Produtor Rural. Mesma regra do `PUT`: omitir apaga. */
+            ruralProducerRegistration?: null | string;
+            /**
+             * Format: uuid
+             * @description Proposto. Categoria do cliente. **Só o ID viaja na escrita** — `categoryName` é derivado, e aceitá-lo de volta abriria a porta para o nome divergir do id, exatamente como o contrato já decidiu em `parentName` e em `productTypeId`.
+             */
+            categoryId?: null | string;
+            /**
+             * Format: uuid
+             * @description Proposto. Especificador (o profissional que indicou). Só o ID, pela mesma razão de `categoryId`. `null` DESVINCULA — vincular e desvincular são o mesmo ato com valores diferentes.
+             */
+            specifierId?: null | string;
+            /** @description Proposto. Observação interna. Mesma regra do `PUT`: omitir apaga. */
+            notes?: null | string;
+            /** @description Proposto. Facebook. Mesma regra do `PUT`: omitir apaga. */
+            facebook?: null | string;
+            /** @description Proposto. Instagram. Mesma regra do `PUT`: omitir apaga. */
+            instagram?: null | string;
         };
         /** @description O formato ÚNICO de erro do contrato — RFC 9457 Problem Details, servido como `application/problem+json`. Toda resposta 4xx/5xx aponta para cá: sem formato único, cada caminho inventaria o seu e a tela trataria caso a caso. **`title` e `status` são obrigatórios** — `title` é o rótulo estável do TIPO de erro (não muda com a instância) e `status` repete o da resposta, porque o corpo circula fora dela (log, fila, tela). `detail` é a frase daquele caso, e é a única informação acionável que o servidor escolheu dar: a tela mostra o que veio, nunca \"algo deu errado\".\n\nA RFC permite MEMBROS DE EXTENSÃO, e o contrato usa dois: `fields` (validação por campo) e `existingPartnerId` (no 409 de documento repetido, que é o que habilita a oferta de vincular). Extensão nova entra aqui, documentada — não solta na resposta de um caminho só. */
         ProblemDetails: {
@@ -2623,6 +2701,105 @@ export interface operations {
             };
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateCatalogLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogLookupCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogLookupDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — já existe item ATIVO com este nome dentro do mesmo `kind`. Nome repetido no mesmo kind faz o combo mostrar duas linhas iguais, e a escolha entre elas passa a ser sorteio: dois registros apontariam para ids diferentes que o operador leu como a mesma coisa. O 409 não carrega membro de extensão — o cliente já tem a lista do kind em cache e acha o item existente PELO NOME que acabou de digitar. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateCatalogLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogLookupUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogLookupDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — o nome novo já pertence a outro item ATIVO do mesmo `kind`. Mesma razão do `POST`: renomear é o outro caminho para chegar ao par duplicado. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     ListProducts: {
