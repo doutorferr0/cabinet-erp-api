@@ -88,9 +88,11 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    próprio no CI. Teste de isolamento que passa contra banco sabotado não mede nada — e script
    que só exige "saiu diferente de zero" também não: **uma** asserção quebrada bastava. Por isso
    o piso por modo mora em `MODOS`, em `scripts/prova-negativa.mjs`, medido e conferido por
-   IGUALDADE (hoje `rls-off` 22, `sem-force` 31, de 40 casos). Cobertura caiu, reprova; cobertura
-   subiu, reprova pedindo o número novo no MESMO commit. Aviso que não reprova envelhece — os
-   números antigos da memória (10 e 17) sobreviveram a cinco migrações valendo 22 e 31.
+   IGUALDADE. Cobertura caiu, reprova; cobertura subiu, reprova pedindo o número novo no MESMO
+   commit. **O número não é repetido aqui de propósito:** este arquivo não roda, então uma cópia
+   dele envelhece calada — a da memória (10 e 17) sobreviveu a cinco migrações valendo 22 e 31, e
+   a que estava NESTA linha (22 e 31, de 40 casos) envelheceu de novo na primeira tabela por
+   empresa que entrou depois. Quem quer o piso de hoje abre `MODOS`; quem o muda, muda lá.
 
 **Migração aplicada é passado.** O migrador guarda sha256; editar arquivo já aplicado é erro
 explícito. Correção se faz com arquivo NOVO.
@@ -140,7 +142,7 @@ CREATE TABLE partners (
 ## Comandos
 ```
 pnpm install
-pnpm setup:dev          # db:up + migrate + db:runtime — os TRÊS, nesta ordem
+pnpm setup:dev          # db:up + migrate + db:runtime + seed:dev — os QUATRO, nesta ordem
 pnpm dev                # servidor em :3000
 pnpm db:up / db:down    # postgres:17 em localhost:5433 (dev; os testes sobem o próprio)
 pnpm migrate            # aplica migrations/ com a URL do DONO
@@ -184,8 +186,13 @@ busca de quem consulta responde diferente por sessão.
 1. `pnpm check` → zero erros. 2. `pnpm check-types` → zero erros. 3. `pnpm test` → verde.
 4. Mexeu em tabela por empresa? `pnpm test:prova-negativa` → os dois modos vermelhos.
    Mexeu na borda ou no ponto único? `tests/arquitetura.test.ts` tem de continuar verde.
-   **Caminho novo no contrato? `tests/papeis.test.ts` cobra a linha na matriz** — ele varre o
-   `openapi-v1.json`, então família nova sem papel declarado reprova ali, não em revisão.
+   **Caminho novo no contrato? DUAS baterias cobram, e as duas varrem o `openapi-v1.json`:**
+   `tests/papeis.test.ts` exige a linha na matriz de `classificacao.ts`, e
+   `tests/cobertura-do-contrato.test.ts` exige handler no mapa de `servidor.ts` — sem ela, a
+   operação nova responde 501 em silêncio. Reprovam ali, não em revisão.
+   **Migração nova? `tests/migracoes.test.ts` reprova número REPETIDO** (buraco é reserva, e
+   continua legítimo). Reservar o número no comentário da issue, junto com o ticket: zona
+   disjunta protege arquivo, não protege `NNNN` — duas `0026` já viveram na mesma `main`.
 5. Mexeu no contrato? Foi por PR no front — `pnpm sync:contract` + `pnpm codegen`, os dois
 commitados juntos. 6. Commit Conventional ≤50 char, foco no "porquê", **`git add` por
 CAMINHO, nunca `git add -A`**. 7. Push → CI verde (`gh run watch`). CI vermelho = sessão não
