@@ -41,10 +41,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
- * O piso mora aqui, versionado. Números MEDIDOS na `main` `63f224e`
- * (2026-08-19), com as 22 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
- * as migrações até a `0020`: `tests/isolamento.test.ts` tem 40 casos, `rls-off`
- * derruba 22 e `sem-force` derruba 31.
+ * O piso mora aqui, versionado. Números MEDIDOS na `main` `e798b76`
+ * (2026-08-20), com as 23 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
+ * as migrações até a `0026`: `tests/isolamento.test.ts` tem 41 casos, `rls-off`
+ * derruba 23 e `sem-force` derruba 32.
+ *
+ * A subida de 22→23 e 31→32 é a `works` (obra do cliente, `0026`): tabela por
+ * EMPRESA nova traz caso próprio, e caso próprio move o piso. Foi o CI que
+ * cobrou o número novo — o script reprovou com "troque para 23 em MODOS, neste
+ * mesmo commit", que é exatamente o que ele existe para fazer.
  *
  * O piso é o número medido, e a conferência é por IGUALDADE: qualquer caso que
  * pare de reprovar sob sabotagem é perda de cobertura, e perda de cobertura tem
@@ -58,8 +63,8 @@ import { join } from 'node:path'
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 22 },
-  { modo: 'sem-force', piso: 31 },
+  { modo: 'rls-off', piso: 23 },
+  { modo: 'sem-force', piso: 32 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

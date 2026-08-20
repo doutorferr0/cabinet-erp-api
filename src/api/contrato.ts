@@ -70,6 +70,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/partners/{partnerId}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. Os contatos do parceiro — a grade que as telas de Fornecedor e Profissional já desenham. Sub-recurso e não `contacts[]` no `PartnerDto`: ver a descrição de `PartnerContactDto`, e a mesma forma das variantes do produto. */
+        get: operations["ListPartnerContacts"];
+        put?: never;
+        post: operations["CreatePartnerContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partners/{partnerId}/contacts/{contactId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Proposto. Altera UM contato. Não existe DELETE: contato que saiu da empresa vai a `active: false` e continua legível no documento antigo que o citou (§9 padrão 8) — apagar deixaria a linha do pedido apontando para ninguém. */
+        put: operations["UpdatePartnerContact"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/products": {
         parameters: {
             query?: never;
@@ -443,6 +477,40 @@ export interface paths {
         put?: never;
         /** @description Proposto. Cria o colaborador na ORGANIZAÇÃO e o vincula à empresa ativa em um passo — cadastrar alguém que não trabalha em empresa nenhuma é estado que a tela não sabe mostrar. E-mail já usado no grupo é 409. */
         post: operations["CreateEmployee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. As obras — coleção PRÓPRIA, e não `/api/partners/{id}/works`. A obra é escolhida no orçamento partindo do cliente, e é isso que o `filters` com `customerId` resolve; um caminho aninhado daria um segundo dialeto de listagem (paginação, ordenação e filtro próprios) para responder a mesma pergunta. */
+        get: operations["ListWorks"];
+        put?: never;
+        post: operations["CreateWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. Uma obra por id — o caminho do link direto e da recarga, o mesmo buraco que `GET /api/partners/{id}` fechou. Responde o MESMO `WorkDto` da listagem: não há DTO de detalhe. */
+        get: operations["GetWork"];
+        put: operations["UpdateWork"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -958,6 +1026,98 @@ export interface components {
             /** @description Nº da conta, com dígito. String pelo mesmo motivo da agência. */
             accountNumber: null | string;
         };
+        /**
+         * @description Proposto. A OBRA do cliente — `Obras` no legado (9.454 linhas), entidade própria e não um campo do orçamento: um cliente tem várias, elas duram mais que um documento, e a `Venda` aponta para ela por `Obr_codigo`. É pré-requisito do orçamento, cujo corpo é agrupado por AMBIENTE da obra (sala, cozinha…), o conceito central de projeto luminotécnico.
+         *
+         *     **CAMADA: EMPRESA (RLS), não organização — e isto não foi deduzido, foi medido.** A tabela `Obras` do legado carrega `Emp_codigo`, e a `Venda` que a referencia é da empresa. O cadastro do CLIENTE é da organização porque é identidade (o mesmo CNPJ é o mesmo cliente em qualquer empresa do grupo); a obra é COMÉRCIO — ela existe porque alguém está vendendo para ela. Publicá-la como dado da organização faria a matriz enxergar o endereço e os ambientes do projeto que a filial está atendendo, sem que ninguém tenha pedido. A consequência para o backend é uma só e vale escrever: `works` entra nas políticas de RLS por `tenant_id`, como `quotes`, e NÃO no conjunto mestre de `partners`.
+         */
+        WorkDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O cliente de quem é a obra (`Obras.Cli_codigo`). Obrigatório: obra sem cliente não é obra, é endereço solto — e o orçamento chega nela partindo do cliente.
+             */
+            customerId: string;
+            /** @description Razão social do cliente, para a listagem de obras mostrar de quem é sem uma segunda consulta. Par `id`+`name` como `parentId`/`parentName` — o id é para escrever, o nome é o que a tela lê. */
+            customerName: null | string;
+            /** @description Como o operador chama a obra (`Obr_Descricao`): "APARTAMENTO IBIRAPUERA", "CASA ALPHAVILLE". É por ela que a obra é escolhida no orçamento, e é a única coluna que a listagem de orçamentos mostra além do cliente. */
+            description: string;
+            /** @description Tipo da obra (`Obr_tipoObra`): residencial, comercial, corporativa. Texto e não item de lista de apoio POR ORA — o legado guarda string livre de 11 caracteres, e promovê-la a `kind` exigiria saber o vocabulário fechado, que a extração não fixou. Vira lookup no dia em que a lista for conhecida; o campo não muda de nome quando isso acontecer. */
+            workType: null | string;
+            /** @description Onde a obra fica. **Reusa `PartnerAddress`** — é o mesmo formato de endereço do parceiro, e um `WorkAddress` idêntico seria a segunda definição da mesma coisa, divergindo na primeira mudança. `null` quando ainda não se sabe o endereço: no legado a obra costuma nascer com a descrição e ganhar o endereço depois. */
+            address: null | components["schemas"]["PartnerAddress"];
+            /** @description Desativação lógica (§9 padrão 8). Obra terminada não some — os orçamentos dela continuam apontando para cá, e uma obra apagada deixaria documento órfão. */
+            active: boolean;
+        };
+        /** @description Proposto. Corpo de escrita da obra. `PUT` substitui o registro inteiro, como no resto do contrato: o que não vier é apagado. */
+        WorkWriteRequest: {
+            /**
+             * Format: uuid
+             * @description O cliente. **Trocar o cliente de uma obra existente é 409**, não 200: os orçamentos já emitidos apontam para esta obra, e mudar o dono faria documento fechado passar a pertencer a outra pessoa. Obra do cliente errado se resolve desativando e cadastrando de novo.
+             */
+            customerId: string;
+            /** @description Descrição da obra. Vazia é 400 — é o nome pelo qual ela é escolhida no orçamento. */
+            description: string;
+            /** @description Tipo da obra. Omitir apaga. */
+            workType?: null | string;
+            /** @description Endereço da obra, INTEIRO: mandar `null` apaga o endereço cadastrado, e mandar o objeto com um campo a menos apaga aquele campo. Não há atualização parcial de endereço. */
+            address?: null | components["schemas"]["PartnerAddress"];
+            /** @description Desativa a obra sem apagá-la. */
+            active: boolean;
+        };
+        PagedResultOfWorkDto: {
+            rows: components["schemas"]["WorkDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. UM contato do parceiro — a pessoa que atende, com o vínculo dela (`Contatos` no legado: `Con_nome`, `Con_vinculo`, `Con_fone`, `Con_fax`, `Con_celular`, `Con_email`). É lista, não campo: fornecedor tem representante, gerente e financeiro, e o cadastro já traz uma GRADE para isso nas telas de Fornecedor e Profissional.
+         *
+         *     **CAMADA: ORGANIZAÇÃO, e também medido.** A tabela `Contatos` do legado NÃO tem `Emp_codigo` — ela é discriminada por `Con_tpcadastro` (cliente, fornecedor, transportadora) e vive junto do cadastro. Faz sentido: quem atende no fornecedor é a mesma pessoa para as duas empresas do grupo, e duplicá-la por empresa criaria dois registros da mesma pessoa que divergem no dia em que o telefone dela mudar. É o mesmo raciocínio que põe `legalName` na organização e `paymentTerms` no vínculo.
+         *
+         *     **Por que sub-recurso e não `contacts[]` dentro do `PartnerDto`:** o `PUT /api/partners/{id}` é INTEGRAL, e uma coleção dentro dele obrigaria toda tela a devolver as N linhas que não mostra — a regra "ausente ≠ nulo" resolve escalar, não coleção: a primeira leitura velha venceria e apagaria o contato que outra tela acabou de incluir. É a mesma forma que o contrato já usa para as variantes do produto (`/api/products/{productId}/variants`), e pela mesma razão.
+         */
+        PartnerContactDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nome de quem atende (`Con_nome`). */
+            name: string;
+            /** @description O VÍNCULO dele com o cadastro (`Con_vinculo`): representante, gerente, comprador, cônjuge. Texto livre, como no legado — não é cargo formal, é "o que essa pessoa é para nós". */
+            role: null | string;
+            /** @description Telefone (`Con_fone`). */
+            phone: null | string;
+            /** @description Celular (`Con_celular`). */
+            mobilePhone: null | string;
+            /** @description Fax (`Con_fax`). Continua no cadastro do legado. */
+            fax: null | string;
+            /** @description E-mail (`Con_email`). */
+            email: null | string;
+            /** @description Desativação lógica: contato que saiu da empresa some da grade e continua legível no documento antigo que o citou. */
+            active: boolean;
+        };
+        /** @description Proposto. Corpo de escrita de um contato. `PUT` substitui o contato inteiro. */
+        PartnerContactWriteRequest: {
+            /** @description Nome. Vazio é 400 — contato sem nome não identifica ninguém. */
+            name: string;
+            /** @description Vínculo com o cadastro. Omitir apaga. */
+            role?: null | string;
+            /** @description Telefone. Omitir apaga. */
+            phone?: null | string;
+            /** @description Celular. Omitir apaga. */
+            mobilePhone?: null | string;
+            /** @description Fax. Omitir apaga. */
+            fax?: null | string;
+            /** @description E-mail. Omitir apaga. */
+            email?: null | string;
+            /** @description Desativa o contato sem apagá-lo. */
+            active: boolean;
+        };
+        PagedResultOfPartnerContactDto: {
+            rows: components["schemas"]["PartnerContactDto"][];
+            /** Format: int32 */
+            total: number;
+        };
         /** @description Proposto. O endereço do parceiro — um só, na ordem em que a tela o desenha. Objeto e não sete campos soltos no `PartnerDto`, pela mesma razão do `PartnerPayoutBankInfo`: parceiro sem endereço manda o objeto inteiro em `null` em vez de sete nulos que a tela teria de recombinar. **Todo campo é anulável, e endereço PARCIAL é o caso normal, não a exceção** — do legado vem muita ficha com cidade e UF e nada mais, e exigir CEP para gravar o resto obrigaria a inventar um. É o PRIMEIRO endereço do contrato: colaborador e oportunidade seguem sem ele, e se algum dia precisarem, este schema é o que se reaproveita. */
         PartnerAddress: {
             /** @description CEP, sem máscara. String e não número: CEP tem zero à esquerda. */
@@ -1034,6 +1194,21 @@ export interface components {
             facebook?: null | string;
             /** @description Proposto. Perfil no Instagram (`Cli_Instagram`). Mesma regra do Facebook. */
             instagram?: null | string;
+            /** @description Proposto. Endereço de COBRANÇA (`Cli_*_cob` no legado) — para onde vai o boleto, que não é onde o cliente mora. `null` quando cobrança e cadastro são o mesmo endereço, que é o caso comum: repetir o endereço principal aqui obrigaria a tela a manter os dois em sincronia e a errar na primeira mudança de um só. */
+            billingAddress?: null | components["schemas"]["PartnerAddress"];
+            /** @description Proposto. Endereço COMERCIAL (`Cli_*_cor`) — onde a pessoa trabalha, que no cliente pessoa física é o endereço da empresa dela. Junto dele vêm `businessName`, `businessRole`, `businessDocument` e `foundedOn`, que descrevem esse mesmo vínculo de trabalho. */
+            businessAddress?: null | components["schemas"]["PartnerAddress"];
+            /** @description Proposto. Empresa onde a pessoa trabalha (`Cli_empresa_cor`). É informação do CLIENTE, não um segundo cadastro: a Vertz vende para a pessoa, e a empresa dela é contexto de crédito e de contato. */
+            businessName?: null | string;
+            /** @description Proposto. Cargo dela nessa empresa (`Cli_cargo_cor`). */
+            businessRole?: null | string;
+            /** @description Proposto. CNPJ comercial (`cli_CNPJComercial`) — o da empresa onde trabalha, não o do cadastro. Sem máscara no dado, como `document`. Campo próprio e não uma segunda gravação em `document`: sobrescrever ali trocaria a identidade do cliente pela da empregadora dele. */
+            businessDocument?: null | string;
+            /**
+             * Format: date
+             * @description Proposto. Data de fundação da empresa comercial (`Cli_DataFundacao_cor`). ISO no dado, exibição pt-BR na borda.
+             */
+            foundedOn?: null | string;
         };
         PartnerLinkRequest: {
             code: null | string;
@@ -1090,6 +1265,21 @@ export interface components {
             facebook?: null | string;
             /** @description Proposto. Instagram. Mesma regra do `PUT`: omitir apaga. */
             instagram?: null | string;
+            /** @description Proposto. Endereço de cobrança. O objeto viaja INTEIRO: `null` apaga o endereço cadastrado, e um campo a menos apaga aquele campo. */
+            billingAddress?: null | components["schemas"]["PartnerAddress"];
+            /** @description Proposto. Endereço comercial. Mesma regra do endereço de cobrança. */
+            businessAddress?: null | components["schemas"]["PartnerAddress"];
+            /** @description Proposto. Empresa onde a pessoa trabalha (`Cli_empresa_cor`). É informação do CLIENTE, não um segundo cadastro: a Vertz vende para a pessoa, e a empresa dela é contexto de crédito e de contato. `PUT` substitui o registro inteiro: omitir apaga. */
+            businessName?: null | string;
+            /** @description Proposto. Cargo dela nessa empresa (`Cli_cargo_cor`). `PUT` substitui o registro inteiro: omitir apaga. */
+            businessRole?: null | string;
+            /** @description Proposto. CNPJ comercial (`cli_CNPJComercial`) — o da empresa onde trabalha, não o do cadastro. Sem máscara no dado, como `document`. Campo próprio e não uma segunda gravação em `document`: sobrescrever ali trocaria a identidade do cliente pela da empregadora dele. `PUT` substitui o registro inteiro: omitir apaga. */
+            businessDocument?: null | string;
+            /**
+             * Format: date
+             * @description Proposto. Data de fundação da empresa comercial (`Cli_DataFundacao_cor`). ISO no dado, exibição pt-BR na borda. `PUT` substitui o registro inteiro: omitir apaga.
+             */
+            foundedOn?: null | string;
         };
         /** @description O formato ÚNICO de erro do contrato — RFC 9457 Problem Details, servido como `application/problem+json`. Toda resposta 4xx/5xx aponta para cá: sem formato único, cada caminho inventaria o seu e a tela trataria caso a caso. **`title` e `status` são obrigatórios** — `title` é o rótulo estável do TIPO de erro (não muda com a instância) e `status` repete o da resposta, porque o corpo circula fora dela (log, fila, tela). `detail` é a frase daquele caso, e é a única informação acionável que o servidor escolheu dar: a tela mostra o que veio, nunca \"algo deu errado\".\n\nA RFC permite MEMBROS DE EXTENSÃO, e o contrato usa dois: `fields` (validação por campo) e `existingPartnerId` (no 409 de documento repetido, que é o que habilita a oferta de vincular). Extensão nova entra aqui, documentada — não solta na resposta de um caminho só. */
         ProblemDetails: {
@@ -2802,6 +2992,166 @@ export interface operations {
             };
         };
     };
+    ListPartnerContacts: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description Whitelist: `name`, `role`, `active`. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPartnerContactDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o parceiro não existe ou não tem vínculo com a empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreatePartnerContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerContactWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerContactDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. O pedido está bem formado e falta uma ESCOLHA da pessoa; a borda recusa toda escrita de `/api/` antes de olhar o corpo. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdatePartnerContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                partnerId: string;
+                contactId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartnerContactWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerContactDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o contato não é deste parceiro, ou o parceiro não está ao alcance da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. O pedido está bem formado e falta uma ESCOLHA da pessoa; a borda recusa toda escrita de `/api/` antes de olhar o corpo. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListProducts: {
         parameters: {
             query?: {
@@ -4019,6 +4369,193 @@ export interface operations {
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["SemPermissao"];
             /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListWorks: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description Whitelist: `customerId`, `description`, `workType`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /**
+                 * @description Proposto. Filtro estruturado, no mesmo formato dos outros recursos (array JSON url-encoded). **Whitelist deste recurso: `customerId`, `description`, `workType`, `active`** — a mesma do `sortBy`. Campo fora dela é 400.
+                 *
+                 *     `customerId` está aqui porque é COMO a tela pergunta "as obras deste cliente": um `GET /api/partners/{id}/works` seria uma segunda forma de perguntar a mesma coisa, com paginação, ordenação e filtro próprios para manter — a decisão que o contrato já tomou quando recusou `/api/partners/{id}/children` e mandou a hierarquia sair de `filters`. Publicar este parâmetro não contradiz "publicar o dado não é publicar a consulta": aquela regra vale para campo NOVO em recurso existente, cujo índice no servidor não mudou; aqui a coleção nasce agora, e uma listagem de 9.454 obras sem recorte por cliente não serve à tela que a pede.
+                 */
+                filters?: string;
+                /** @description Proposto. Como as condições de `filters` se somam. Padrão `and`. */
+                joinOperator?: components["schemas"]["ListFilterJoin"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfWorkDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o cliente de `customerId` não existe, ou não tem vínculo com a empresa ativa. 404 e não 400: do ponto de vista de quem pergunta, o cliente não está lá. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. O pedido está bem formado e falta uma ESCOLHA da pessoa; a borda recusa toda escrita de `/api/` antes de olhar o corpo. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. O pedido está bem formado e falta uma ESCOLHA da pessoa; a borda recusa toda escrita de `/api/` antes de olhar o corpo. Também é 409 TROCAR O CLIENTE de uma obra que já tem orçamento: documento fechado não muda de dono. */
             409: {
                 headers: {
                     [name: string]: unknown;

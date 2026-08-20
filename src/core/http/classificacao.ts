@@ -60,6 +60,11 @@ const MATRIZ: ReadonlyArray<readonly [string, Papel]> = [
   ['/api/orders', 'operator-sales'],
   ['/api/crm', 'operator-sales'],
   ['/api/partners', 'operator-sales'],
+  // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela
+  // nasce DENTRO da venda: o orçamento é que pergunta onde o móvel vai. Exigir
+  // `operator-full` faria o vendedor parar no meio do atendimento para pedir que
+  // outra pessoa cadastrasse o endereço do cliente dele.
+  ['/api/works', 'operator-sales'],
   ['/api/activities', 'operator-sales'],
   ['/api/tasks', 'operator-sales'],
   ['/api/todos', 'operator-sales'],
