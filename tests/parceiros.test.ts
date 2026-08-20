@@ -573,6 +573,176 @@ function nomes(resposta: { json: () => { rows: Array<{ legalName: string }> } })
   return resposta.json().rows.map((l) => l.legalName)
 }
 
+// --- 8. contato e endereço ------------------------------------------------------
+
+/**
+ * O defeito que trouxe estes campos: o operador preencheu `Celular` no cadastro
+ * de cliente, gravou, e o valor não voltou. A tela desenha o bloco de Endereço
+ * inteiro e um Celular obrigatório desde o mockup aprovado; o contrato não
+ * publicava nenhum dos dois e esta tabela não tinha onde guardá-los, então o
+ * campo era descartado no caminho — em silêncio, que é o que o torna caro.
+ */
+describe('8. contato e endereço', () => {
+  const ENDERECO_CHEIO = {
+    zipCode: '13010100',
+    street: 'Rua Barão de Jaguara',
+    number: '1481',
+    complement: 'Sala 12',
+    district: 'Centro',
+    city: 'Campinas',
+    state: 'SP',
+  }
+
+  it('os quatro telefones e as sete partes do endereço voltam campo a campo', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({
+        legalName: 'Com Contato LTDA',
+        mobilePhone: '19 99999-1111',
+        businessPhone: '19 3200-2222',
+        homePhone: '19 3300-3333',
+        fax: '19 3400-4444',
+        address: ENDERECO_CHEIO,
+      }),
+    )
+
+    // Valor DISTINTO por campo de propósito: dois campos com o mesmo valor
+    // esconderiam uma troca de posição no INSERT — onze marcadores em sequência
+    // é exatamente onde isso passa despercebido.
+    expect(criado.mobilePhone).toBe('19 99999-1111')
+    expect(criado.businessPhone).toBe('19 3200-2222')
+    expect(criado.homePhone).toBe('19 3300-3333')
+    expect(criado.fax).toBe('19 3400-4444')
+    expect(criado.address).toEqual(ENDERECO_CHEIO)
+
+    // E voltam pelos dois caminhos de leitura, não só na resposta do POST: o
+    // detalhe por id e a LINHA da listagem são o mesmo DTO, e é da linha que o
+    // formulário do front se alimenta.
+    const detalhe = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+    })
+    expect(detalhe.statusCode, detalhe.body).toBe(200)
+    expect(detalhe.json().address).toEqual(ENDERECO_CHEIO)
+    expect(detalhe.json().mobilePhone).toBe('19 99999-1111')
+
+    const lista = await app.inject({
+      method: 'GET',
+      url: `/api/partners?q=${encodeURIComponent(String(criado.document))}`,
+      headers: { cookie },
+    })
+    expect(lista.statusCode, lista.body).toBe(200)
+    expect(lista.json().rows[0].address).toEqual(ENDERECO_CHEIO)
+    expect(lista.json().rows[0].mobilePhone).toBe('19 99999-1111')
+  })
+
+  it('endereço parcial é endereço — só cidade e UF continuam voltando', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // É o que o legado traz na maioria das linhas: cidade e UF, mais nada.
+    //
+    // As SETE chaves viajam, cinco delas em `null` — `PartnerAddress` põe todas
+    // em `required`, como `PartnerPayoutBankInfo` já fazia, e `required` sobre
+    // tipo anulável exige a CHAVE, não o valor. Omitir cinco é 400 na validação
+    // de schema, antes de qualquer handler; foi medido aqui. Não é atrito à toa:
+    // com `PUT` integral, chave ausente e chave nula precisariam significar a
+    // mesma coisa, e a que o cliente esqueceu passaria por "apague este campo".
+    const parcial = {
+      zipCode: null,
+      street: null,
+      number: null,
+      complement: null,
+      district: null,
+      city: 'Valinhos',
+      state: 'SP',
+    }
+    const criado = await criar(base({ legalName: 'Só Cidade LTDA', address: parcial }))
+    // O objeto NÃO colapsa para `null` por faltarem cinco partes: `null` porque
+    // falta o complemento apagaria da tela o pouco que se sabe.
+    expect(criado.address).toEqual(parcial)
+  })
+
+  it('endereço ausente vem como UM null, não sete', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Sem Endereço LTDA' }))
+    // Mesma economia da conta bancária: sete nulos obrigariam a tela a
+    // recombinar para descobrir que não há endereço nenhum.
+    expect(criado.address).toBeNull()
+    expect(criado.mobilePhone).toBeNull()
+  })
+
+  it('gravar sem tocar no endereço NÃO apaga o endereço', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({
+        legalName: 'Muda o Nome LTDA',
+        mobilePhone: '19 98888-0000',
+        address: ENDERECO_CHEIO,
+      }),
+    )
+
+    // O front devolve a linha inteira e muda uma coisa só. É a armadilha que já
+    // mordeu em `environments` do orçamento: quem edita a razão social não pediu
+    // para apagar o endereço, e só descobriria na próxima vez que abrisse a ficha.
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: { ...corpoDe(criado), legalName: 'Mudou o Nome LTDA' },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().legalName).toBe('Mudou o Nome LTDA')
+    expect(r.json().address).toEqual(ENDERECO_CHEIO)
+    expect(r.json().mobilePhone).toBe('19 98888-0000')
+  })
+
+  it('endereço OMITIDO é endereço apagado — o PUT é integral aqui também', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({ legalName: 'Perde o Endereço LTDA', address: ENDERECO_CHEIO }),
+    )
+
+    // O outro lado da mesma regra, e é o que torna a rede do front necessária:
+    // fazer merge aqui deixaria "apagar o endereço" impossível. O contrato diz
+    // que o PUT substitui o registro inteiro, e isto o prova para o campo novo.
+    const semEndereco = corpoDe(criado)
+    delete semEndereco.address
+    delete semEndereco.mobilePhone
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: semEndereco,
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().address).toBeNull()
+  })
+
+  it('campo em branco vira null, não string vazia', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // O formulário manda `''` no campo que o operador limpou. Guardar `''` faria
+    // "endereço vazio" e "sem endereço" serem estados diferentes com a mesma
+    // cara na tela — e o objeto voltaria preenchido de nada.
+    const criado = await criar(
+      base({
+        legalName: 'Tudo Em Branco LTDA',
+        mobilePhone: '   ',
+        address: {
+          zipCode: '',
+          street: '  ',
+          number: '',
+          complement: '',
+          district: '',
+          city: '',
+          state: '',
+        },
+      }),
+    )
+    expect(criado.mobilePhone).toBeNull()
+    expect(criado.address).toBeNull()
+  })
+})
+
 /** A linha inteira de volta como corpo de `PUT` — é o que o front faz. */
 function corpoDe(linha: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -588,6 +758,11 @@ function corpoDe(linha: Record<string, unknown>): Record<string, unknown> {
     active: linha.active,
     registration: linha.registration ?? null,
     payoutBankInfo: linha.payoutBankInfo ?? null,
+    mobilePhone: linha.mobilePhone ?? null,
+    businessPhone: linha.businessPhone ?? null,
+    homePhone: linha.homePhone ?? null,
+    fax: linha.fax ?? null,
+    address: linha.address ?? null,
     parentId: linha.parentId ?? null,
   }
 }

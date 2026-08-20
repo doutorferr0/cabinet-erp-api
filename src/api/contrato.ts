@@ -924,6 +924,23 @@ export interface components {
             /** @description Nº da conta, com dígito. String pelo mesmo motivo da agência. */
             accountNumber: null | string;
         };
+        /** @description Proposto. O endereço do parceiro — um só, na ordem em que a tela o desenha. Objeto e não sete campos soltos no `PartnerDto`, pela mesma razão do `PartnerPayoutBankInfo`: parceiro sem endereço manda o objeto inteiro em `null` em vez de sete nulos que a tela teria de recombinar. **Todo campo é anulável, e endereço PARCIAL é o caso normal, não a exceção** — do legado vem muita ficha com cidade e UF e nada mais, e exigir CEP para gravar o resto obrigaria a inventar um. É o PRIMEIRO endereço do contrato: colaborador e oportunidade seguem sem ele, e se algum dia precisarem, este schema é o que se reaproveita. */
+        PartnerAddress: {
+            /** @description CEP, sem máscara. String e não número: CEP tem zero à esquerda. */
+            zipCode: null | string;
+            /** @description Logradouro. */
+            street: null | string;
+            /** @description Número. String porque `S/N`, `12-A` e `KM 4` são o que o operador digita. */
+            number: null | string;
+            /** @description Complemento — apartamento, bloco, sala. */
+            complement: null | string;
+            /** @description Bairro. */
+            district: null | string;
+            /** @description Nome da cidade, como texto. **Não é o id de uma tabela de cidades** — o contrato não publica nenhuma, e a busca de CEP da tela devolve nome. O dia em que houver cadastro de cidade, o id entra ao lado deste campo, não no lugar dele: a ficha antiga continua valendo pelo nome que gravou. */
+            city: null | string;
+            /** @description UF, duas letras. */
+            state: null | string;
+        };
         PartnerDto: {
             /** Format: uuid */
             id: string;
@@ -949,6 +966,16 @@ export interface components {
             parentId?: null | string;
             /** @description Proposto. Nome do parceiro-pai, para a tela mostrar o vínculo sem uma segunda consulta. Mesmo par `id`+`name` que `productTypeId`/`productTypeName` já usa: o id é para escrever, o nome é o que a tela lê. Acompanha `parentId` — os dois são `null` juntos. */
             parentName?: null | string;
+            /** @description Proposto. Celular. É o telefone que a tela de Cliente pede como OBRIGATÓRIO, e o contrato o publica anulável assim mesmo: a obrigatoriedade é regra de tela, e parceiro importado do legado sem telefone precisa entrar. */
+            mobilePhone?: null | string;
+            /** @description Proposto. Telefone comercial. */
+            businessPhone?: null | string;
+            /** @description Proposto. Telefone residencial. */
+            homePhone?: null | string;
+            /** @description Proposto. Fax. Continua na ficha do legado e ainda é o único canal de alguns fornecedores. */
+            fax?: null | string;
+            /** @description Proposto. Endereço do parceiro; `null` quando não há nenhum campo preenchido. Fora da whitelist de `sortBy`/`filters` de propósito: publicar o dado não é publicar a consulta — filtrar por cidade pede coluna indexada no servidor, e isso é decisão própria. */
+            address?: null | components["schemas"]["PartnerAddress"];
         };
         PartnerLinkRequest: {
             code: null | string;
@@ -975,6 +1002,16 @@ export interface components {
              * @description Proposto. Vínculo pai/filho. Só o ID viaja na escrita — `parentName` é derivado, e aceitá-lo de volta abriria a porta para o nome divergir do id. `PUT` substitui o registro inteiro: omitir DESVINCULA. Apontar para si mesmo, ou para um descendente, é 400.
              */
             parentId?: null | string;
+            /** @description Proposto. Celular. É o telefone que a tela de Cliente pede como OBRIGATÓRIO, e o contrato o publica anulável assim mesmo: a obrigatoriedade é regra de tela, e parceiro importado do legado sem telefone precisa entrar. */
+            mobilePhone?: null | string;
+            /** @description Proposto. Telefone comercial. */
+            businessPhone?: null | string;
+            /** @description Proposto. Telefone residencial. */
+            homePhone?: null | string;
+            /** @description Proposto. Fax. Continua na ficha do legado e ainda é o único canal de alguns fornecedores. */
+            fax?: null | string;
+            /** @description Proposto. Endereço. Vale a regra do `PUT` INTEGRAL, e aqui ela morde mais que nos outros campos: mandar `null` APAGA o endereço inteiro, e omitir na gravação feita por uma tela que não desenha o bloco apagaria o que outra tela gravou. Quem não edita endereço devolve o objeto como veio. */
+            address?: null | components["schemas"]["PartnerAddress"];
         };
         /** @description O formato ÚNICO de erro do contrato — RFC 9457 Problem Details, servido como `application/problem+json`. Toda resposta 4xx/5xx aponta para cá: sem formato único, cada caminho inventaria o seu e a tela trataria caso a caso. **`title` e `status` são obrigatórios** — `title` é o rótulo estável do TIPO de erro (não muda com a instância) e `status` repete o da resposta, porque o corpo circula fora dela (log, fila, tela). `detail` é a frase daquele caso, e é a única informação acionável que o servidor escolheu dar: a tela mostra o que veio, nunca \"algo deu errado\".\n\nA RFC permite MEMBROS DE EXTENSÃO, e o contrato usa dois: `fields` (validação por campo) e `existingPartnerId` (no 409 de documento repetido, que é o que habilita a oferta de vincular). Extensão nova entra aqui, documentada — não solta na resposta de um caminho só. */
         ProblemDetails: {
