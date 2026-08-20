@@ -16,6 +16,11 @@
  * JOINs são `LEFT` e batem na PK do outro lado: o par `id`+`name` é sempre nulo
  * junto, e a linha do parceiro não some porque a categoria foi desativada.
  *
+ * `founded_on` sai com `::text`, como `hired_at` faz na ficha do colaborador: o
+ * driver entrega `date` como `Date` do JS, e serializar isso passaria pelo fuso —
+ * a data de fundação viraria o dia anterior para quem lê a oeste de Greenwich. O
+ * contrato declara `format: date`, e `date::text` no Postgres já é `YYYY-MM-DD`.
+ *
  * `esp` é um segundo `LEFT JOIN partners`, ao lado de `pai`, e isso é de
  * propósito: `parent_id` é a hierarquia do cadastro (escritório ↔ profissional
  * dele) e `specifier_id` é quem INDICOU o cliente. Um cliente sem pai pode ter
@@ -62,6 +67,11 @@ const COLUNA_DO_PAPEL: Record<Papel, string> = {
  * para ordenar daria dois nomes para o mesmo dado. Entra quando a tela pedir a
  * coluna — junto com o índice, que hoje seria custo de escrita sem leitor.
  *
+ * Os dezoito do bloco 2 (cobrança, comercial e os quatro campos da empregadora)
+ * ficam de fora pela mesma razão — e `billingAddress`/`businessAddress` são
+ * OBJETO no DTO, então `sortBy=billingAddress.city` nem seria nome que esta lista
+ * saiba resolver.
+ *
  * Os seis campos da fase 1 (IE, IE de produtor rural, categoria, especificador,
  * observação e as duas redes) ficam de fora pela MESMA razão, e ela está escrita
  * na descrição de cada um no contrato: publicar o dado não é publicar a consulta.
@@ -99,6 +109,14 @@ const COLUNAS = `p.id, pt.code, p.legal_name, p.trade_name, p.document, p.email,
        p.category_id, cat.name AS category_name,
        p.specifier_id, esp.legal_name AS specifier_name,
        p.notes, p.facebook, p.instagram,
+       p.billing_address_zip_code, p.billing_address_street, p.billing_address_number,
+       p.billing_address_complement, p.billing_address_district, p.billing_address_city,
+       p.billing_address_state,
+       p.business_address_zip_code, p.business_address_street, p.business_address_number,
+       p.business_address_complement, p.business_address_district, p.business_address_city,
+       p.business_address_state,
+       p.business_name, p.business_role, p.business_document,
+       p.founded_on::text AS founded_on,
        p.parent_id, pai.legal_name AS parent_name`
 
 const DE = `FROM partner_tenant pt
@@ -145,6 +163,24 @@ export type LinhaDeParceiro = {
   notes: string | null
   facebook: string | null
   instagram: string | null
+  billing_address_zip_code: string | null
+  billing_address_street: string | null
+  billing_address_number: string | null
+  billing_address_complement: string | null
+  billing_address_district: string | null
+  billing_address_city: string | null
+  billing_address_state: string | null
+  business_address_zip_code: string | null
+  business_address_street: string | null
+  business_address_number: string | null
+  business_address_complement: string | null
+  business_address_district: string | null
+  business_address_city: string | null
+  business_address_state: string | null
+  business_name: string | null
+  business_role: string | null
+  business_document: string | null
+  founded_on: string | null
   parent_id: string | null
   parent_name: string | null
 }
