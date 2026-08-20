@@ -50,7 +50,7 @@ export const TABELAS_POR_EMPRESA = [
   'plan_items',
   'activities',
   'stock_movements',
-  // A obra do cliente (0026). Por EMPRESA porque o legado a discrimina por
+  // A obra do cliente (0027). Por EMPRESA porque o legado a discrimina por
   // `Emp_codigo` e a venda que a referencia é da empresa — decisão medida no
   // dump e escrita no contrato, em `WorkDto.description`. A FK para `partners`
   // é SIMPLES: o cadastro do cliente é da organização e não tem `tenant_id`

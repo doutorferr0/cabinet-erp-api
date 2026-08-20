@@ -43,10 +43,10 @@ import { join } from 'node:path'
 /**
  * O piso mora aqui, versionado. Números MEDIDOS na `main` `e798b76`
  * (2026-08-20), com as 23 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
- * as migrações até a `0026`: `tests/isolamento.test.ts` tem 41 casos, `rls-off`
+ * as migrações até a `0027`: `tests/isolamento.test.ts` tem 41 casos, `rls-off`
  * derruba 23 e `sem-force` derruba 32.
  *
- * A subida de 22→23 e 31→32 é a `works` (obra do cliente, `0026`): tabela por
+ * A subida de 22→23 e 31→32 é a `works` (obra do cliente, `0027`): tabela por
  * EMPRESA nova traz caso próprio, e caso próprio move o piso. Foi o CI que
  * cobrou o número novo — o script reprovou com "troque para 23 em MODOS, neste
  * mesmo commit", que é exatamente o que ele existe para fazer.

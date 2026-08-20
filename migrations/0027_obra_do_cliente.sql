@@ -1,5 +1,30 @@
 -- A OBRA do cliente — o lugar onde o móvel vai ser instalado.
 --
+-- ## Por que este arquivo já nasceu com DOIS números
+--
+-- Ele entrou na `main` como `0026_obra_do_cliente.sql` (PR #48) e foi renumerado
+-- para `0027` horas depois. Não é capricho: `0026_parceiro_enderecos.sql` (PR
+-- #47) mergeou quatro minutos ANTES, com o mesmo número, e nada reprovou —
+-- `migrar.ts` chaveia `schema_migrations` pelo NOME COMPLETO do arquivo, então
+-- dois `0026_*` são duas linhas distintas e as duas aplicam.
+--
+-- O dano seria depois: com a numeração repetida, a ordem relativa passa a
+-- depender do resto do nome, e um `0026_x.sql` futuro entraria ANTES destes dois
+-- num banco novo e DEPOIS deles num banco que já migrou. É o "banco de um dev com
+-- a trava e o do outro sem" que o cabeçalho de `migrar.ts` existe para impedir.
+--
+-- Renumerou quem mergeou por ÚLTIMO — regra de merge serial. `0024` continua
+-- vago de propósito (reserva consumida, como `0006` e `0011`-`0013`): reprovar
+-- buraco obrigaria a renumerar migração já aplicada, que é o pecado que o sha256
+-- pega. A guarda que passa a reprovar número REPETIDO é `tests/migracoes.test.ts`
+-- (issue #46).
+--
+-- **Banco de dev que já aplicou o nome antigo** não vai reconhecer o novo e
+-- tentaria recriar a tabela. O conserto é uma linha, antes do próximo `migrate`:
+--   UPDATE schema_migrations SET versao = '0027_obra_do_cliente.sql'
+--    WHERE versao = '0026_obra_do_cliente.sql';
+-- O sha256 não muda, porque o conteúdo abaixo é o mesmo.
+--
 -- É pré-requisito do orçamento no legado (`Venda.Obr_codigo`), e a tela agrupa o
 -- corpo do documento por ambiente DA OBRA. Sem ela, "APARTAMENTO IBIRAPUERA" e
 -- "CASA ALPHAVILLE" do mesmo cliente viram dois orçamentos que ninguém consegue
