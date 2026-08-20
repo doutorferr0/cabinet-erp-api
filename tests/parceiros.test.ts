@@ -743,6 +743,291 @@ describe('8. contato e endereço', () => {
   })
 })
 
+// --- 9. fase 1: IE, categoria, especificador, observação, redes -----------------
+
+describe('9. os seis campos da fase 1', () => {
+  // Valor DISTINTO por campo de propósito, como no bloco 8: sete marcadores
+  // novos entram numa sequência que já tinha vinte e quatro, e é exatamente aí
+  // que uma troca de posição no INSERT passa despercebida. Dois campos com o
+  // mesmo texto esconderiam a IE gravada na coluna do produtor rural.
+  const FASE_1 = {
+    stateRegistration: '110.042.490.114',
+    ruralProducerRegistration: 'PR-98765432',
+    notes: 'Cliente prefere entrega pela manhã; portão da obra fecha às 16h.',
+    facebook: 'https://facebook.com/marcenaria.horizonte',
+    instagram: '@marcenaria.horizonte',
+  }
+
+  async function categoria(nome: string): Promise<string> {
+    return criarLookup('CATEGORIA_CLIENTE', nome)
+  }
+
+  /** Um profissional do GRUPO para servir de especificador. */
+  async function profissional(nome: string): Promise<Record<string, never>> {
+    return criar(base({ legalName: nome, isSupplier: false, isProfessional: true }))
+  }
+
+  it('os seis voltam campo a campo, pelos três caminhos de leitura', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const categoriaId = await categoria('Arquiteto')
+    const especificador = await profissional('Arq. Marina Salles')
+
+    const criado = await criar(
+      base({
+        legalName: 'Com Ficha Cheia LTDA',
+        categoryId: categoriaId,
+        specifierId: especificador.id,
+        ...FASE_1,
+      }),
+    )
+
+    expect(criado.stateRegistration).toBe(FASE_1.stateRegistration)
+    expect(criado.ruralProducerRegistration).toBe(FASE_1.ruralProducerRegistration)
+    expect(criado.notes).toBe(FASE_1.notes)
+    expect(criado.facebook).toBe(FASE_1.facebook)
+    expect(criado.instagram).toBe(FASE_1.instagram)
+    // O par `id`+`name`: o id é para escrever, o nome é o que a tela lê sem uma
+    // segunda consulta. Quem produz o nome é o JOIN, não o corpo do pedido.
+    expect(criado.categoryId).toBe(categoriaId)
+    expect(criado.categoryName).toBe('Arquiteto')
+    expect(criado.specifierId).toBe(especificador.id)
+    expect(criado.specifierName).toBe('Arq. Marina Salles')
+
+    // Os três caminhos, não só a resposta do POST: o detalhe por id e a LINHA da
+    // listagem são o mesmo DTO, e é da linha que o formulário se alimenta.
+    const detalhe = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+    })
+    expect(detalhe.statusCode, detalhe.body).toBe(200)
+    expect(detalhe.json().stateRegistration).toBe(FASE_1.stateRegistration)
+    expect(detalhe.json().categoryName).toBe('Arquiteto')
+    expect(detalhe.json().specifierName).toBe('Arq. Marina Salles')
+
+    const lista = await app.inject({
+      method: 'GET',
+      url: `/api/partners?q=${encodeURIComponent(String(criado.document))}`,
+      headers: { cookie },
+    })
+    expect(lista.statusCode, lista.body).toBe(200)
+    expect(lista.json().rows[0].notes).toBe(FASE_1.notes)
+    expect(lista.json().rows[0].categoryName).toBe('Arquiteto')
+    expect(lista.json().rows[0].specifierName).toBe('Arq. Marina Salles')
+  })
+
+  it('sem categoria e sem especificador, id e nome são nulos JUNTOS', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Ficha Magra LTDA' }))
+    // Nome sem id (ou id sem nome) faria a tela mostrar rótulo de um vínculo que
+    // não existe — é o mesmo contrato de `parentId`/`parentName`.
+    expect(criado.categoryId).toBeNull()
+    expect(criado.categoryName).toBeNull()
+    expect(criado.specifierId).toBeNull()
+    expect(criado.specifierName).toBeNull()
+    expect(criado.stateRegistration).toBeNull()
+    expect(criado.notes).toBeNull()
+  })
+
+  it('categoryId de outro `kind` é 400 — a FK não distingue MARCA de categoria', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // A FK da `0023` aceitaria: é uuid, e existe em `catalog_lookups`. Sem a
+    // conferência de `kind`, a ficha do cliente exibiria "Alumini" como categoria.
+    const marca = await criarLookup('MARCA', 'Alumini')
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({ legalName: 'Categoria Errada LTDA', categoryId: marca }),
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().fields.map((f: { path: string }) => f.path)).toContain('categoryId')
+  })
+
+  it('especificador inexistente é 400 com o campo, não 500 da FK', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({
+        legalName: 'Indicado Por Ninguém LTDA',
+        specifierId: '00000000-0000-4000-8000-000000000000',
+      }),
+    })
+    // Deixar a FK recusar devolveria 500, e o operador não saberia QUAL campo
+    // errou — que é a única informação capaz de desfazer o problema na tela.
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().fields.map((f: { path: string }) => f.path)).toContain('specifierId')
+  })
+
+  it('ser o próprio especificador é 400, não 500 do CHECK', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Auto Indicada LTDA' }))
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: { ...corpoDe(criado), specifierId: criado.id },
+    })
+    // `ck_partners_especificador_nao_e_ele_mesmo` também recusa — mas como 500.
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().fields.map((f: { path: string }) => f.path)).toContain('specifierId')
+  })
+
+  it('especificador NÃO é pai: os dois coexistem na mesma linha', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const escritorio = await criar(base({ legalName: 'Escritório Norte Arquitetura' }))
+    const especificador = await profissional('Arq. Tomás Rangel')
+
+    // O caso que a issue nomeia: colapsar os dois pagaria comissão de indicação
+    // a um escritório que nunca especificou nada. Quatro valores distintos, para
+    // que trocar um pelo outro apareça.
+    const criado = await criar(
+      base({
+        legalName: 'Cliente Com Os Dois LTDA',
+        parentId: escritorio.id,
+        specifierId: especificador.id,
+      }),
+    )
+    expect(criado.parentId).toBe(escritorio.id)
+    expect(criado.parentName).toBe('Escritório Norte Arquitetura')
+    expect(criado.specifierId).toBe(especificador.id)
+    expect(criado.specifierName).toBe('Arq. Tomás Rangel')
+  })
+
+  it('gravar sem tocar nos seis NÃO apaga nenhum deles', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const categoriaId = await categoria('Revenda')
+    const especificador = await profissional('Arq. Célia Prado')
+    const criado = await criar(
+      base({
+        legalName: 'Muda Só o Nome LTDA',
+        categoryId: categoriaId,
+        specifierId: especificador.id,
+        ...FASE_1,
+      }),
+    )
+
+    // O front devolve a linha inteira e muda uma coisa só — mesma armadilha do
+    // endereço no bloco 8, agora com sete campos a mais para esquecer.
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: { ...corpoDe(criado), legalName: 'Mudou Só o Nome LTDA' },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().legalName).toBe('Mudou Só o Nome LTDA')
+    expect(r.json().stateRegistration).toBe(FASE_1.stateRegistration)
+    expect(r.json().ruralProducerRegistration).toBe(FASE_1.ruralProducerRegistration)
+    expect(r.json().notes).toBe(FASE_1.notes)
+    expect(r.json().facebook).toBe(FASE_1.facebook)
+    expect(r.json().instagram).toBe(FASE_1.instagram)
+    expect(r.json().categoryId).toBe(categoriaId)
+    expect(r.json().specifierId).toBe(especificador.id)
+  })
+
+  it('omitido é apagado — o PUT é integral nos seis também', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const categoriaId = await categoria('Consumidor Final')
+    const criado = await criar(
+      base({ legalName: 'Perde a Ficha LTDA', categoryId: categoriaId, ...FASE_1 }),
+    )
+    expect(criado.categoryId).toBe(categoriaId)
+
+    // O outro lado da mesma regra: fazer merge aqui deixaria "limpar a
+    // observação" impossível, e o combo de categoria não teria como voltar a
+    // vazio depois de escolhido uma vez.
+    const magro = corpoDe(criado)
+    for (const campo of [
+      'stateRegistration',
+      'ruralProducerRegistration',
+      'categoryId',
+      'notes',
+      'facebook',
+      'instagram',
+    ]) {
+      delete magro[campo]
+    }
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: magro,
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().stateRegistration).toBeNull()
+    expect(r.json().ruralProducerRegistration).toBeNull()
+    expect(r.json().categoryId).toBeNull()
+    expect(r.json().categoryName).toBeNull()
+    expect(r.json().notes).toBeNull()
+    expect(r.json().facebook).toBeNull()
+    expect(r.json().instagram).toBeNull()
+  })
+
+  it('texto em branco vira null, não string vazia', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // O formulário manda `''` no campo que o operador limpou. Guardar `''` faria
+    // "observação vazia" e "sem observação" serem estados diferentes com a mesma
+    // cara na tela.
+    const criado = await criar(
+      base({
+        legalName: 'Tudo Limpo LTDA',
+        stateRegistration: '   ',
+        ruralProducerRegistration: '',
+        notes: '  ',
+        facebook: '',
+        instagram: '   ',
+      }),
+    )
+    expect(criado.stateRegistration).toBeNull()
+    expect(criado.ruralProducerRegistration).toBeNull()
+    expect(criado.notes).toBeNull()
+    expect(criado.facebook).toBeNull()
+    expect(criado.instagram).toBeNull()
+  })
+
+  it("o combo limpo manda `null`; `''` é 400 no schema, antes do handler", async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Medido aqui, e é o que decidiu a forma do handler: o `format: uuid` do
+    // contrato é APLICADO, então `''` nunca chega ao `valoresDoCadastro` — ele
+    // vira 400 na validação. Por isso os dois uuid vão com `?? null` e não por
+    // `vazioVira`: defender de `''` seria defender de caso impossível, e
+    // esconderia que quem recusa é o contrato, um passo antes.
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({ legalName: 'Combo Vazio LTDA', categoryId: '' }),
+    })
+    expect(r.statusCode, r.body).toBe(400)
+
+    // `null` é o que a tela manda ao limpar o combo, e ele PASSA — senão
+    // "escolhi uma categoria por engano" não teria desfazer.
+    const criado = await criar(
+      base({ legalName: 'Combo Nulo LTDA', categoryId: null, specifierId: null }),
+    )
+    expect(criado.categoryId).toBeNull()
+    expect(criado.specifierId).toBeNull()
+  })
+})
+
+/** Uma linha de apoio no `kind` pedido. Vai pelo DONO: `catalog_lookups` é da
+ * ORGANIZAÇÃO, e este arquivo não exercita a escrita dela. */
+async function criarLookup(kind: string, nome: string): Promise<string> {
+  // `code` é UNIQUE por `kind` (`uq_catalog_lookups_kind_code`) e os casos
+  // dividem o mesmo banco: dois "Arquiteto" colidiriam no segundo caso.
+  seqLookup += 1
+  const { rows } = await banco.dono.query<{ id: string }>(
+    'INSERT INTO catalog_lookups (kind, code, name) VALUES ($1,$2,$3) RETURNING id',
+    [kind, `${kind}-${seqLookup}`, nome],
+  )
+  return rows[0]?.id as string
+}
+
+let seqLookup = 0
+
 /** A linha inteira de volta como corpo de `PUT` — é o que o front faz. */
 function corpoDe(linha: Record<string, unknown>): Record<string, unknown> {
   return {
@@ -763,6 +1048,16 @@ function corpoDe(linha: Record<string, unknown>): Record<string, unknown> {
     homePhone: linha.homePhone ?? null,
     fax: linha.fax ?? null,
     address: linha.address ?? null,
+    // Os seis da fase 1 entram aqui porque é isto que o front faz: devolve a
+    // linha inteira e muda uma coisa só. Sem eles, o caso de "gravar sem tocar"
+    // testaria um corpo que nenhuma tela manda.
+    stateRegistration: linha.stateRegistration ?? null,
+    ruralProducerRegistration: linha.ruralProducerRegistration ?? null,
+    categoryId: linha.categoryId ?? null,
+    specifierId: linha.specifierId ?? null,
+    notes: linha.notes ?? null,
+    facebook: linha.facebook ?? null,
+    instagram: linha.instagram ?? null,
     parentId: linha.parentId ?? null,
   }
 }
