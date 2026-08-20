@@ -97,6 +97,14 @@ type CorpoDeEscrita = {
   homePhone?: string | null
   fax?: string | null
   address?: Endereco | null
+  // Bloco 2: os outros dois endereços que o legado guarda, e os quatro campos
+  // que descrevem o vínculo de trabalho de quem mora no comercial.
+  billingAddress?: Endereco | null
+  businessAddress?: Endereco | null
+  businessName?: string | null
+  businessRole?: string | null
+  businessDocument?: string | null
+  foundedOn?: string | null
   // Os seis da fase 1. `categoryName` e `specifierName` NÃO entram: são
   // derivados do JOIN, e aceitá-los de volta abriria a porta para o nome
   // divergir do id — a mesma decisão que o contrato já tomou em `parentName`.
@@ -160,21 +168,12 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
       await conferirPai(cliente, null, corpo.parentId ?? null)
       await conferirApoios(cliente, null, corpo)
 
+      const cadastro = colunasDoCadastro(corpo, documento)
       const { rows } = await cliente.query<{ id: string }>(
-        `INSERT INTO partners (document, legal_name, trade_name, email,
-                               is_customer, is_supplier, is_professional, registration,
-                               payout_bank_number, payout_bank_name,
-                               payout_branch_number, payout_account_number,
-                               mobile_phone, business_phone, home_phone, fax,
-                               address_zip_code, address_street, address_number,
-                               address_complement, address_district, address_city,
-                               address_state, state_registration, rural_producer_registration,
-                               category_id, specifier_id, notes, facebook, instagram,
-                               parent_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-                 $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
+        `INSERT INTO partners (${cadastro.map(([coluna]) => coluna).join(', ')})
+         VALUES (${cadastro.map((_, i) => `$${i + 1}`).join(', ')})
          RETURNING id`,
-        valoresDoCadastro(corpo, documento),
+        cadastro.map(([, valor]) => valor),
       )
       const id = rows[0]?.id as string
       await cliente.query(
@@ -208,22 +207,13 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
       // por isso que o front devolve como veio tudo o que a tela não mostra.
       // Fazer merge aqui seria desfazer essa regra do lado de cá e transformar
       // "apagar o registro profissional" numa operação impossível.
+      const cadastro = colunasDoCadastro(corpo, documento)
       await cliente.query(
         `UPDATE partners
-            SET document = $2, legal_name = $3, trade_name = $4, email = $5,
-                is_customer = $6, is_supplier = $7, is_professional = $8, registration = $9,
-                payout_bank_number = $10, payout_bank_name = $11,
-                payout_branch_number = $12, payout_account_number = $13,
-                mobile_phone = $14, business_phone = $15, home_phone = $16, fax = $17,
-                address_zip_code = $18, address_street = $19, address_number = $20,
-                address_complement = $21, address_district = $22, address_city = $23,
-                address_state = $24,
-                state_registration = $25, rural_producer_registration = $26,
-                category_id = $27, specifier_id = $28, notes = $29,
-                facebook = $30, instagram = $31,
-                parent_id = $32, updated_at = now()
+            SET ${cadastro.map(([coluna], i) => `${coluna} = $${i + 2}`).join(', ')},
+                updated_at = now()
           WHERE id = $1`,
-        [id, ...valoresDoCadastro(corpo, documento)],
+        [id, ...cadastro.map(([, valor]) => valor)],
       )
       // Sem `WHERE tenant_id`: a política do UPDATE já recorta, e ela tem
       // `WITH CHECK` — a linha não pode nem ser movida para outra empresa.
@@ -379,50 +369,98 @@ async function exigirLinha(cliente: PoolClient, id: string): Promise<LinhaDeParc
   return linha
 }
 
-function valoresDoCadastro(corpo: CorpoDeEscrita, documento: string | null): unknown[] {
+/**
+ * As colunas do cadastro e o valor de cada uma, numa lista SÓ.
+ *
+ * Antes eram duas listas paralelas — os nomes das colunas escritos no `INSERT`,
+ * os valores num array, e os `$1..$N` contados à mão em dois SQLs. Funcionava com
+ * doze campos; com QUARENTA E NOVE não funciona mais: acrescentar uma coluna
+ * pedia editar quatro lugares na ordem certa, e trocar duas de posição grava o
+ * CEP da cobrança na rua do comercial sem erro nenhum do banco.
+ *
+ * Aqui coluna e valor nascem na MESMA linha, e os marcadores saem do índice. Uma
+ * troca de posição passa a ser inofensiva, e um campo esquecido some das duas
+ * pontas ao mesmo tempo — some do SQL e some do array, em vez de deslocar tudo.
+ *
+ * O nome da coluna é interpolado no SQL, e isso é seguro por construção: os
+ * nomes são literais deste arquivo, nunca entrada. Os VALORES continuam ligados
+ * por marcador, que é o que importa. É a mesma divisão que `src/core/listagem/`
+ * já faz com a whitelist de `sortBy`.
+ */
+function colunasDoCadastro(
+  corpo: CorpoDeEscrita,
+  documento: string | null,
+): Array<[string, unknown]> {
   const conta = corpo.payoutBankInfo ?? null
-  // `address: null` e `address` ausente dão o mesmo resultado, e é o certo: o
-  // `PUT` substitui o registro inteiro, então quem não manda endereço fica sem
-  // endereço. Fazer merge aqui tornaria "apagar o endereço" impossível.
-  const endereco = corpo.address ?? null
   return [
-    documento,
-    corpo.legalName?.trim(),
-    vazioVira(corpo.tradeName),
-    vazioVira(corpo.email),
-    corpo.isCustomer ?? false,
-    corpo.isSupplier ?? false,
-    corpo.isProfessional ?? false,
-    vazioVira(corpo.registration),
-    vazioVira(conta?.bankNumber),
-    vazioVira(conta?.bankName),
-    vazioVira(conta?.branchNumber),
-    vazioVira(conta?.accountNumber),
-    vazioVira(corpo.mobilePhone),
-    vazioVira(corpo.businessPhone),
-    vazioVira(corpo.homePhone),
-    vazioVira(corpo.fax),
-    vazioVira(endereco?.zipCode),
-    vazioVira(endereco?.street),
-    vazioVira(endereco?.number),
-    vazioVira(endereco?.complement),
-    vazioVira(endereco?.district),
-    vazioVira(endereco?.city),
-    vazioVira(endereco?.state),
-    vazioVira(corpo.stateRegistration),
-    vazioVira(corpo.ruralProducerRegistration),
+    ['document', documento],
+    ['legal_name', corpo.legalName?.trim()],
+    ['trade_name', vazioVira(corpo.tradeName)],
+    ['email', vazioVira(corpo.email)],
+    ['is_customer', corpo.isCustomer ?? false],
+    ['is_supplier', corpo.isSupplier ?? false],
+    ['is_professional', corpo.isProfessional ?? false],
+    ['registration', vazioVira(corpo.registration)],
+    ['payout_bank_number', vazioVira(conta?.bankNumber)],
+    ['payout_bank_name', vazioVira(conta?.bankName)],
+    ['payout_branch_number', vazioVira(conta?.branchNumber)],
+    ['payout_account_number', vazioVira(conta?.accountNumber)],
+    ['mobile_phone', vazioVira(corpo.mobilePhone)],
+    ['business_phone', vazioVira(corpo.businessPhone)],
+    ['home_phone', vazioVira(corpo.homePhone)],
+    ['fax', vazioVira(corpo.fax)],
+    // `address: null` e `address` ausente dão o mesmo resultado, e é o certo: o
+    // `PUT` substitui o registro inteiro, então quem não manda endereço fica sem
+    // endereço. Fazer merge aqui tornaria "apagar o endereço" impossível.
+    ...colunasDeEndereco('address', corpo.address ?? null),
+    ['state_registration', vazioVira(corpo.stateRegistration)],
+    ['rural_producer_registration', vazioVira(corpo.ruralProducerRegistration)],
     // Os dois uuid vão com `?? null`, como `parentId`, e NÃO por `vazioVira`:
     // `''` num `uuid` seria `22P02` no driver, mas ele nunca chega aqui — o
     // `format: uuid` do contrato é aplicado de verdade e devolve 400 antes do
-    // handler. Medido, não suposto (bloco 9). `vazioVira` aqui seria defesa
-    // contra um caso impossível, escondendo que a fronteira é outra: o combo
-    // que o operador limpou manda `null`, e `null` passa.
-    corpo.categoryId ?? null,
-    corpo.specifierId ?? null,
-    vazioVira(corpo.notes),
-    vazioVira(corpo.facebook),
-    vazioVira(corpo.instagram),
-    corpo.parentId ?? null,
+    // handler. Medido, não suposto (bloco 9).
+    ['category_id', corpo.categoryId ?? null],
+    ['specifier_id', corpo.specifierId ?? null],
+    ['notes', vazioVira(corpo.notes)],
+    ['facebook', vazioVira(corpo.facebook)],
+    ['instagram', vazioVira(corpo.instagram)],
+    // Bloco 2. Os dois endereços seguem a MESMA regra do principal — objeto
+    // inteiro, ausente igual a `null` —, porque o contrato reusa `PartnerAddress`
+    // nos três e diz isso na descrição de cada um.
+    ...colunasDeEndereco('billing_address', corpo.billingAddress ?? null),
+    ...colunasDeEndereco('business_address', corpo.businessAddress ?? null),
+    ['business_name', vazioVira(corpo.businessName)],
+    ['business_role', vazioVira(corpo.businessRole)],
+    ['business_document', vazioVira(corpo.businessDocument)],
+    // `founded_on` é `date`. `''` não chega: `format: date` do contrato recusa
+    // antes do handler, como o `format: uuid` — está medido no bloco 10. O que
+    // chega é data ISO ou `null`, e `null` é o campo em branco.
+    ['founded_on', corpo.foundedOn ?? null],
+    ['parent_id', corpo.parentId ?? null],
+  ]
+}
+
+/**
+ * As sete colunas de um endereço, com o prefixo que diz QUAL endereço é.
+ *
+ * Aqui o nome da coluna é montado, e isso é seguro pela mesma razão de cima —
+ * `prefixo` é literal deste arquivo. O ganho é que as sete partes existem uma vez
+ * só para os três endereços: no dia em que o contrato acrescentar um campo ao
+ * `PartnerAddress`, ele entra aqui e vale para cadastro, cobrança e comercial —
+ * em vez de entrar em dois dos três e ninguém notar no terceiro.
+ */
+function colunasDeEndereco(
+  prefixo: 'address' | 'billing_address' | 'business_address',
+  endereco: Endereco | null,
+): Array<[string, unknown]> {
+  return [
+    [`${prefixo}_zip_code`, vazioVira(endereco?.zipCode)],
+    [`${prefixo}_street`, vazioVira(endereco?.street)],
+    [`${prefixo}_number`, vazioVira(endereco?.number)],
+    [`${prefixo}_complement`, vazioVira(endereco?.complement)],
+    [`${prefixo}_district`, vazioVira(endereco?.district)],
+    [`${prefixo}_city`, vazioVira(endereco?.city)],
+    [`${prefixo}_state`, vazioVira(endereco?.state)],
   ]
 }
 
@@ -439,23 +477,20 @@ function vazioVira(valor: string | null | undefined): string | null {
 }
 
 /**
- * As sete colunas de endereço viram o objeto do contrato — ou `null`.
+ * As sete partes viram o objeto do contrato — ou `null`.
  *
  * `null` quando as SETE são nulas, não quando falta uma: endereço parcial é caso
  * real e frequente (o legado traz muita linha só com cidade e UF). Devolver
  * `null` porque falta o complemento apagaria da tela o pouco que se sabe.
+ *
+ * Recebe o objeto pronto em vez de montá-lo a partir de um prefixo, e isso é
+ * deliberado: aqui cada parte é nomeada dos DOIS lados na mesma linha
+ * (`zipCode: linha.billing_address_zip_code`), então gravar o CEP da cobrança na
+ * rua do comercial é visível ao ler. Montar por prefixo economizaria três blocos
+ * e devolveria a troca silenciosa que o resto deste arquivo acabou de tirar.
  */
-function enderecoDoDto(linha: LinhaDeParceiro): Record<string, unknown> | null {
-  const campos = {
-    zipCode: linha.address_zip_code,
-    street: linha.address_street,
-    number: linha.address_number,
-    complement: linha.address_complement,
-    district: linha.address_district,
-    city: linha.address_city,
-    state: linha.address_state,
-  }
-  return Object.values(campos).some((valor) => valor !== null) ? campos : null
+function enderecoOuNulo(partes: Record<string, string | null>): Record<string, unknown> | null {
+  return Object.values(partes).some((valor) => valor !== null) ? partes : null
 }
 
 function paraDto(linha: LinhaDeParceiro): Record<string, unknown> {
@@ -494,7 +529,45 @@ function paraDto(linha: LinhaDeParceiro): Record<string, unknown> {
     businessPhone: linha.business_phone,
     homePhone: linha.home_phone,
     fax: linha.fax,
-    address: enderecoDoDto(linha),
+    address: enderecoOuNulo({
+      zipCode: linha.address_zip_code,
+      street: linha.address_street,
+      number: linha.address_number,
+      complement: linha.address_complement,
+      district: linha.address_district,
+      city: linha.address_city,
+      state: linha.address_state,
+    }),
+    // COBRANÇA e COMERCIAL: `null` quando o endereço não foi preenchido, que no
+    // de cobrança é o caso COMUM — o contrato diz que `null` ali significa "é o
+    // mesmo do cadastro", e repetir o principal obrigaria a tela a manter os dois
+    // em sincronia.
+    billingAddress: enderecoOuNulo({
+      zipCode: linha.billing_address_zip_code,
+      street: linha.billing_address_street,
+      number: linha.billing_address_number,
+      complement: linha.billing_address_complement,
+      district: linha.billing_address_district,
+      city: linha.billing_address_city,
+      state: linha.billing_address_state,
+    }),
+    businessAddress: enderecoOuNulo({
+      zipCode: linha.business_address_zip_code,
+      street: linha.business_address_street,
+      number: linha.business_address_number,
+      complement: linha.business_address_complement,
+      district: linha.business_address_district,
+      city: linha.business_address_city,
+      state: linha.business_address_state,
+    }),
+    // Os quatro do vínculo de trabalho andam com o endereço comercial, mas são
+    // campos soltos no contrato — não entram no objeto, e por isso não colapsam
+    // para `null` junto com ele: quem sabe onde a pessoa trabalha sem saber o
+    // endereço continua sabendo.
+    businessName: linha.business_name,
+    businessRole: linha.business_role,
+    businessDocument: linha.business_document,
+    foundedOn: linha.founded_on,
     stateRegistration: linha.state_registration,
     ruralProducerRegistration: linha.rural_producer_registration,
     // `categoryId`+`categoryName` e `specifierId`+`specifierName` são pares que

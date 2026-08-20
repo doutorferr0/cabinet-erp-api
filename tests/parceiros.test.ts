@@ -1013,6 +1013,258 @@ describe('9. os seis campos da fase 1', () => {
   })
 })
 
+// --- 10. bloco 2: cobrança, comercial e o vínculo de trabalho ------------------
+
+describe('10. os três endereços e a empregadora', () => {
+  // Valor DISTINTO em cada uma das VINTE E UMA partes: os três endereços têm as
+  // mesmas sete chaves, e é exatamente aí que um prefixo trocado grava o CEP da
+  // cobrança na rua do comercial sem o banco reclamar. O INSERT passou de 31 para
+  // 49 marcadores neste commit — este caso é o que torna isso seguro de afirmar.
+  const CADASTRO = {
+    zipCode: '13010001',
+    street: 'Rua do Cadastro',
+    number: '11',
+    complement: 'Casa',
+    district: 'Centro',
+    city: 'Campinas',
+    state: 'SP',
+  }
+  const COBRANCA = {
+    zipCode: '13020002',
+    street: 'Rua da Cobrança',
+    number: '22',
+    complement: 'Bloco B',
+    district: 'Cambuí',
+    city: 'Valinhos',
+    state: 'RJ',
+  }
+  const COMERCIAL = {
+    zipCode: '13030003',
+    street: 'Rua do Comercial',
+    number: '33',
+    complement: 'Andar 3',
+    district: 'Taquaral',
+    city: 'Vinhedo',
+    state: 'MG',
+  }
+  const EMPREGADORA = {
+    businessName: 'Metalúrgica Andrade S.A.',
+    businessRole: 'Diretora de Compras',
+    businessDocument: '99888777000166',
+    foundedOn: '1998-03-17',
+  }
+
+  it('os três endereços voltam SEPARADOS, parte a parte, pelos três caminhos', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({
+        legalName: 'Três Endereços LTDA',
+        address: CADASTRO,
+        billingAddress: COBRANCA,
+        businessAddress: COMERCIAL,
+      }),
+    )
+
+    expect(criado.address).toEqual(CADASTRO)
+    expect(criado.billingAddress).toEqual(COBRANCA)
+    expect(criado.businessAddress).toEqual(COMERCIAL)
+
+    // Os três caminhos de leitura, não só a resposta do POST: o detalhe e a
+    // LINHA da listagem são o mesmo DTO, e é da linha que o formulário se
+    // alimenta.
+    const detalhe = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+    })
+    expect(detalhe.statusCode, detalhe.body).toBe(200)
+    expect(detalhe.json().billingAddress).toEqual(COBRANCA)
+    expect(detalhe.json().businessAddress).toEqual(COMERCIAL)
+
+    const lista = await app.inject({
+      method: 'GET',
+      url: `/api/partners?q=${encodeURIComponent(String(criado.document))}`,
+      headers: { cookie },
+    })
+    expect(lista.statusCode, lista.body).toBe(200)
+    expect(lista.json().rows[0].billingAddress).toEqual(COBRANCA)
+    expect(lista.json().rows[0].businessAddress).toEqual(COMERCIAL)
+  })
+
+  it('cobrança `null` é o caso COMUM, e não arrasta os outros dois', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // `null` na cobrança significa "é o mesmo endereço do cadastro" — o contrato
+    // diz isso, e é por isso que o servidor NÃO copia o principal para cá:
+    // repetir obrigaria a tela a manter os dois em sincronia e a errar na
+    // primeira mudança de um só.
+    const criado = await criar(
+      base({ legalName: 'Só Cobrança Nula LTDA', address: CADASTRO, businessAddress: COMERCIAL }),
+    )
+    expect(criado.address).toEqual(CADASTRO)
+    expect(criado.billingAddress).toBeNull()
+    expect(criado.businessAddress).toEqual(COMERCIAL)
+  })
+
+  it('os quatro da empregadora voltam, e NÃO colapsam com o endereço comercial', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Eles descrevem o mesmo vínculo de trabalho, mas são campos SOLTOS no
+    // contrato — quem sabe onde a pessoa trabalha sem saber o endereço continua
+    // sabendo. Colocá-los dentro de `businessAddress` faria a empregadora sumir
+    // junto com o endereço em branco.
+    const criado = await criar(base({ legalName: 'Empregadora Sem Endereço LTDA', ...EMPREGADORA }))
+    expect(criado.businessAddress).toBeNull()
+    expect(criado.businessName).toBe(EMPREGADORA.businessName)
+    expect(criado.businessRole).toBe(EMPREGADORA.businessRole)
+    expect(criado.businessDocument).toBe(EMPREGADORA.businessDocument)
+    expect(criado.foundedOn).toBe(EMPREGADORA.foundedOn)
+  })
+
+  it('`foundedOn` volta como `YYYY-MM-DD`, sem deslocar o dia', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // A coluna é `date` e o driver entregaria um `Date` do JS, que serializado
+    // passa pelo fuso: a oeste de Greenwich `1998-03-17` viraria `1998-03-16`.
+    // O `::text` da consulta é o que impede isso, e este caso é o que prova.
+    const criado = await criar(base({ legalName: 'Data Exata LTDA', foundedOn: '1998-03-17' }))
+    expect(criado.foundedOn).toBe('1998-03-17')
+    const detalhe = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+    })
+    expect(detalhe.json().foundedOn).toBe('1998-03-17')
+  })
+
+  it('`foundedOn` que não é data é 400 no schema, antes do handler', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Medido, e é o que decide a forma do handler: se o `format: date` do
+    // contrato NÃO fosse aplicado, `'abacaxi'` chegaria ao `INSERT` e viraria
+    // `22007` — 500 no lugar de um campo recusado. Como é aplicado, `foundedOn`
+    // vai com `?? null` e não precisa de guarda própria.
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({ legalName: 'Data Torta LTDA', foundedOn: 'abacaxi' }),
+    })
+    expect(r.statusCode, r.body).toBe(400)
+  })
+
+  it('duas pessoas da MESMA empregadora convivem — `businessDocument` não é `document`', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // `document` é UNIQUE no grupo. Se o CNPJ comercial tivesse sido gravado lá,
+    // o segundo funcionário da mesma empresa levaria um 409 sobre um campo que a
+    // tela nem mostra — e o primeiro teria a identidade trocada pela da
+    // empregadora.
+    const primeira = await criar(
+      base({ legalName: 'Funcionária Um LTDA', businessDocument: '11222333000144' }),
+    )
+    const segunda = await criar(
+      base({ legalName: 'Funcionário Dois LTDA', businessDocument: '11222333000144' }),
+    )
+    expect(primeira.businessDocument).toBe('11222333000144')
+    expect(segunda.businessDocument).toBe('11222333000144')
+    expect(primeira.document).not.toBe(segunda.document)
+  })
+
+  it('gravar sem tocar nos dezoito NÃO apaga nenhum deles', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({
+        legalName: 'Muda Só a Razão LTDA',
+        address: CADASTRO,
+        billingAddress: COBRANCA,
+        businessAddress: COMERCIAL,
+        ...EMPREGADORA,
+      }),
+    )
+
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: { ...corpoDe(criado), legalName: 'Mudou Só a Razão LTDA' },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().legalName).toBe('Mudou Só a Razão LTDA')
+    expect(r.json().address).toEqual(CADASTRO)
+    expect(r.json().billingAddress).toEqual(COBRANCA)
+    expect(r.json().businessAddress).toEqual(COMERCIAL)
+    expect(r.json().businessName).toBe(EMPREGADORA.businessName)
+    expect(r.json().foundedOn).toBe(EMPREGADORA.foundedOn)
+  })
+
+  it('omitidos são apagados — o PUT é integral no bloco 2 também', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({
+        legalName: 'Perde os Dois LTDA',
+        address: CADASTRO,
+        billingAddress: COBRANCA,
+        businessAddress: COMERCIAL,
+        ...EMPREGADORA,
+      }),
+    )
+
+    // O outro lado da mesma regra: sem isto, "o cliente mudou de emprego e agora
+    // não tem empregadora" seria impossível de gravar. O endereço do CADASTRO
+    // continua, porque este pedido o manda — é o teste de que os três são
+    // independentes na escrita, e não só na leitura.
+    const magro = corpoDe(criado)
+    for (const campo of [
+      'billingAddress',
+      'businessAddress',
+      'businessName',
+      'businessRole',
+      'businessDocument',
+      'foundedOn',
+    ]) {
+      delete magro[campo]
+    }
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: magro,
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().address).toEqual(CADASTRO)
+    expect(r.json().billingAddress).toBeNull()
+    expect(r.json().businessAddress).toBeNull()
+    expect(r.json().businessName).toBeNull()
+    expect(r.json().businessRole).toBeNull()
+    expect(r.json().businessDocument).toBeNull()
+    expect(r.json().foundedOn).toBeNull()
+  })
+
+  it('branco vira null nas três formas de endereço e na empregadora', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const emBranco = {
+      zipCode: '',
+      street: '  ',
+      number: '',
+      complement: '',
+      district: '',
+      city: '',
+      state: '',
+    }
+    const criado = await criar(
+      base({
+        legalName: 'Bloco 2 Em Branco LTDA',
+        billingAddress: emBranco,
+        businessAddress: emBranco,
+        businessName: '   ',
+        businessRole: '',
+        businessDocument: '  ',
+      }),
+    )
+    expect(criado.billingAddress).toBeNull()
+    expect(criado.businessAddress).toBeNull()
+    expect(criado.businessName).toBeNull()
+    expect(criado.businessRole).toBeNull()
+    expect(criado.businessDocument).toBeNull()
+  })
+})
+
 /** Uma linha de apoio no `kind` pedido. Vai pelo DONO: `catalog_lookups` é da
  * ORGANIZAÇÃO, e este arquivo não exercita a escrita dela. */
 async function criarLookup(kind: string, nome: string): Promise<string> {
@@ -1048,6 +1300,14 @@ function corpoDe(linha: Record<string, unknown>): Record<string, unknown> {
     homePhone: linha.homePhone ?? null,
     fax: linha.fax ?? null,
     address: linha.address ?? null,
+    // Bloco 2: o front devolve os três endereços como vieram, e é isso que faz
+    // o caso de "gravar sem tocar" medir o corpo que a tela realmente manda.
+    billingAddress: linha.billingAddress ?? null,
+    businessAddress: linha.businessAddress ?? null,
+    businessName: linha.businessName ?? null,
+    businessRole: linha.businessRole ?? null,
+    businessDocument: linha.businessDocument ?? null,
+    foundedOn: linha.foundedOn ?? null,
     // Os seis da fase 1 entram aqui porque é isto que o front faz: devolve a
     // linha inteira e muda uma coisa só. Sem eles, o caso de "gravar sem tocar"
     // testaria um corpo que nenhuma tela manda.
