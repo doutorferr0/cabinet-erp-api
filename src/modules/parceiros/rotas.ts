@@ -54,7 +54,9 @@ import {
   type Papel,
   porDocumento,
   porId,
+  visivelNaEmpresa,
 } from './consulta.ts'
+import { atualizarContato, type CorpoDeContato, criarContato, listarContatos } from './contatos.ts'
 
 type ContaBancaria = {
   bankNumber?: string | null
@@ -224,6 +226,62 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
         [id, vazioVira(corpo.code), vazioVira(corpo.paymentTerms), corpo.active ?? false],
       )
       return reply.send(paraDto(await exigirLinha(cliente, id)))
+    },
+
+    // --- a grade de contatos, sub-recurso do parceiro ------------------------
+    //
+    // Sub-recurso e não `contacts[]` no `PartnerDto`: o `PUT` de parceiro é
+    // INTEGRAL, e coleção dentro dele faria a tela que não mostra os contatos
+    // apagá-los ao gravar. A razão está escrita no contrato, e é a mesma forma
+    // das variantes de produto.
+    //
+    // Os três passam por `visivelNaEmpresa` ANTES de tocar em `partner_contacts`:
+    // a tabela é da ORGANIZAÇÃO e não tem política, então o recorte por empresa
+    // é esta pergunta, não o banco.
+
+    ListPartnerContacts: async (req, reply) => {
+      const { partnerId } = req.params as { partnerId: string }
+      // Sem empresa ativa, LISTA vazia — e não 409. É a semântica do contrato
+      // (ele não declara 409 nesta operação, só nas duas escritas), e o motivo é
+      // o de sempre: o operador recém-criado ainda não escolheu empresa, e isso
+      // não é erro do cliente. Repare que a borda nem abriu conexão.
+      if (req.db === undefined) return reply.send({ rows: [], total: 0 })
+      if (!(await visivelNaEmpresa(req.db, partnerId))) {
+        throw naoEncontrado('Parceiro não encontrado.')
+      }
+      const { linhas, total } = await listarContatos(req.db, partnerId, req.query as PedidoDeLista)
+      return reply.send({ rows: linhas, total })
+    },
+
+    CreatePartnerContact: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { partnerId } = req.params as { partnerId: string }
+      if (!(await visivelNaEmpresa(cliente, partnerId))) {
+        throw naoEncontrado('Parceiro não encontrado.')
+      }
+      return reply
+        .code(201)
+        .send(await criarContato(cliente, partnerId, req.body as CorpoDeContato))
+    },
+
+    UpdatePartnerContact: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { partnerId, contactId } = req.params as { partnerId: string; contactId: string }
+      if (!(await visivelNaEmpresa(cliente, partnerId))) {
+        throw naoEncontrado('Parceiro não encontrado.')
+      }
+      const contato = await atualizarContato(
+        cliente,
+        partnerId,
+        contactId,
+        req.body as CorpoDeContato,
+      )
+      // `null` cobre os dois casos, e os dois são 404: o contato não existe, ou
+      // existe e é de OUTRO parceiro. Distinguir confirmaria a existência de um
+      // contato que este caminho não pode ver — o mesmo raciocínio do 404 de
+      // parceiro sem vínculo.
+      if (contato === null) throw naoEncontrado('Contato não encontrado.')
+      return reply.send(contato)
     },
 
     LinkPartner: async (req, reply) => {

@@ -223,6 +223,22 @@ export async function porId(cliente: PoolClient, id: string): Promise<LinhaDePar
   return rows[0] ?? null
 }
 
+/**
+ * Este parceiro é visível NESTA empresa?
+ *
+ * Uma linha de `partner_tenant`, que TEM política — a leitura já vem recortada
+ * pela empresa que a borda declarou. É a mesma pergunta que `porId` responde de
+ * carona, e existe à parte porque o sub-recurso de contatos só precisa do SIM/NÃO:
+ * `porId` traz cinquenta colunas do cadastro para jogar fora.
+ *
+ * Sem ela, `POST /api/partners/{id-da-vizinha}/contacts` gravaria — `partner_contacts`
+ * é da ORGANIZAÇÃO e não tem política que recuse.
+ */
+export async function visivelNaEmpresa(cliente: PoolClient, id: string): Promise<boolean> {
+  const { rows } = await cliente.query('SELECT 1 FROM partner_tenant WHERE partner_id = $1', [id])
+  return rows.length > 0
+}
+
 /** O cadastro no GRUPO, sem passar pelo vínculo. Distingue "não existe" de "não é daqui". */
 export async function cadastroDoGrupo(
   cliente: PoolClient,
