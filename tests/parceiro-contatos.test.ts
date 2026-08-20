@@ -1,275 +1,431 @@
 /**
- * `partner_contacts` — as pessoas dentro do parceiro (migração `0025`).
+ * `/api/partners/{partnerId}/contacts` — as pessoas dentro do parceiro.
  *
- * Como na escrita de lookup (#38), esta bateria não passa por HTTP, e pela mesma
- * razão declarada: **o contrato ainda não publica `contacts`**. `PartnerDto` e
- * `PartnerWriteRequest` não têm o campo, e o serializador do Fastify apaga em
- * silêncio o que não está no schema — um teste de `app.inject` mediria a ausência
- * do campo no contrato, não a regra. Então ela bate direto nas funções, com
- * Postgres de verdade e a identidade de RUNTIME, que é a que a aplicação usa (e
- * é o que prova o `GRANT` da migração: sem ele, `permission denied` na primeira
- * linha).
+ * A bateria da `0025` batia direto nas funções, e a razão estava escrita lá: o
+ * contrato ainda não publicava contato, então `app.inject` mediria a ausência do
+ * campo, não a regra. O bloco 2 (`cabinet-erp-web#259`) publicou — como
+ * SUB-RECURSO, não como `contacts[]` no `PartnerDto` —, e a bateria passou a
+ * medir o que a tela vai encontrar: HTTP de verdade, sobre Postgres de verdade.
  *
- * O último caso é o tripwire: fica VERMELHO no dia em que o contrato do bloco 2
- * (`cabinet-erp-web#255`) chegar, que é o commit em que a sub-lista tem de ser
- * ligada nas rotas.
+ * Três eixos que só existem por ser sub-recurso, e que a versão anterior não
+ * podia cobrir:
+ *
+ * 1. **O `partnerId` do CAMINHO recorta.** `partner_contacts` é da ORGANIZAÇÃO e
+ *    não tem política; sem a condição no `WHERE`, gravar em
+ *    `/partners/A/contacts/{id-do-contato-do-B}` funcionaria e o caminho viraria
+ *    enfeite. É o caso que carrega risco aqui.
+ * 2. **A ordem é do servidor.** O contrato não publica `sortOrder`, então não há
+ *    de onde o cliente mandá-la — e contato novo tem de nascer no FIM da grade.
+ * 3. **A borda vale para o sub-recurso inteiro**: 404 de parceiro que esta
+ *    empresa não enxerga, 409 sem empresa ativa na escrita, lista VAZIA na
+ *    leitura (o contrato não declara 409 no `GET`), 403 de papel abaixo de
+ *    `operator-sales`.
  */
 
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import type { PoolClient } from 'pg'
+import { randomUUID } from 'node:crypto'
+import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import type { ErroHttp } from '../src/core/http/problema.ts'
-import {
-  type CorpoDeContato,
-  contatosDe,
-  substituirContatos,
-} from '../src/modules/parceiros/contatos.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { protegerSenha } from '../src/core/auth/senha.ts'
+import { construirServidor } from '../src/core/http/servidor.ts'
+import { comEmpresa } from '../src/core/tenancy/contexto.ts'
+import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+
+const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
 let banco: Banco
-/**
- * Cliente do pool de RUNTIME, sem `app.current_tenant` declarado. Legítimo:
- * `partner_contacts` é da ORGANIZAÇÃO — sem `tenant_id`, sem política, não há
- * empresa a declarar. Quem decide se ESTA empresa enxerga o parceiro é
- * `partner_tenant`, na leitura do cadastro, antes de chegar aqui.
- */
-let cliente: PoolClient
-/** Um parceiro só desta bateria: os do cenário são usados por outros arquivos. */
+let app: FastifyInstance
+let pessoas: Pessoas
+/** `admin` nas duas empresas — o operador do caminho feliz. */
+let cookie: string
+/** `viewer` na empresa ativa: lê tudo, não escreve nada. */
+let cookieViewer: string
+/** Sessão autenticada e SEM empresa escolhida. */
+let cookieSemEmpresa: string
+
+/** Dois parceiros vinculados à empresa ativa, e um do grupo SEM vínculo aqui. */
 let parceiro: string
 let vizinho: string
+let semVinculo: string
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
-  cliente = await banco.runtime.connect()
-  parceiro = await novoParceiro('Cliente com gente dentro')
-  vizinho = await novoParceiro('Cliente ao lado')
-})
+  pessoas = await semearPessoas(banco)
+  esquecerOrganizacao()
+  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  await app.ready()
+
+  cookie = await entrar(pessoas.operador.email, pessoas.senha)
+  await trocarPara(cookie, banco.cenario.abacaxi)
+
+  cookieViewer = await comPapel('viewer')
+  cookieSemEmpresa = await entrar(pessoas.semVinculo.email, pessoas.senha)
+
+  parceiro = (await criarParceiro('Cliente com gente dentro')).id
+  vizinho = (await criarParceiro('Cliente ao lado')).id
+  // Direto no banco, com o DONO: existe no GRUPO e NÃO tem `partner_tenant` com
+  // a empresa ativa. É o parceiro que esta empresa não pode enxergar.
+  const { rows } = await banco.dono.query<{ id: string }>(
+    'INSERT INTO partners (legal_name, is_customer) VALUES ($1, true) RETURNING id',
+    ['Cliente da Vizinha'],
+  )
+  semVinculo = rows[0]?.id as string
+}, 120_000)
 
 afterAll(async () => {
-  cliente?.release()
+  await app?.close()
   await banco?.encerrar()
 })
 
-async function novoParceiro(nome: string): Promise<string> {
-  const { rows } = await banco.dono.query<{ id: string }>(
-    'INSERT INTO partners (legal_name, is_customer) VALUES ($1, true) RETURNING id',
-    [nome],
+async function entrar(email: string, senha: string): Promise<string> {
+  const r = await app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    payload: { email, password: senha },
+  })
+  expect(r.statusCode, r.body).toBe(200)
+  const c = r.cookies.find((x) => x.name === 'cabinet_sessao')
+  if (!c) throw new Error('login não devolveu cookie')
+  return `${c.name}=${c.value}`
+}
+
+async function trocarPara(qual: string, empresa: string): Promise<void> {
+  const r = await app.inject({
+    method: 'PUT',
+    url: '/auth/active-tenant',
+    headers: { cookie: qual },
+    payload: { tenantId: empresa },
+  })
+  expect(r.statusCode, r.body).toBe(204)
+}
+
+/** Uma pessoa nova com o papel pedido, já dentro da empresa ativa. */
+async function comPapel(papel: string): Promise<string> {
+  const senha = 'senha-de-teste-123'
+  const { rows } = await banco.dono.query<{ id: string; email: string }>(
+    `INSERT INTO employees (email, name, password_hash, must_change_password)
+     VALUES ($1, $2, $3, false) RETURNING id, email`,
+    [
+      `${papel}-${randomUUID().slice(0, 8)}@cabinet.test`,
+      `Pessoa ${papel}`,
+      await protegerSenha(senha),
+    ],
   )
-  return rows[0]?.id as string
+  const nova = rows[0]
+  if (!nova) throw new Error(`seed não devolveu ${papel}`)
+  const empresa = banco.cenario.abacaxi
+  await comEmpresa(banco.dono, empresa, async (c) => {
+    await c.query('INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,$3)', [
+      empresa,
+      nova.id,
+      papel,
+    ])
+  })
+  const cabecalho = await entrar(nova.email, senha)
+  await trocarPara(cabecalho, empresa)
+  return cabecalho
+}
+
+let seq = 0
+async function criarParceiro(nome: string): Promise<{ id: string }> {
+  seq += 1
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/partners',
+    headers: { cookie },
+    payload: {
+      document: String(20_000_000_000_000 + seq).padStart(14, '0'),
+      legalName: nome,
+      tradeName: nome,
+      email: null,
+      isCustomer: true,
+      isSupplier: false,
+      isProfessional: false,
+      code: null,
+      paymentTerms: null,
+      active: true,
+    },
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json()
 }
 
 type Contato = {
   id: string
   name: string
-  relationship: string | null
+  role: string | null
+  phone: string | null
   mobilePhone: string | null
-  businessPhone: string | null
+  fax: string | null
   email: string | null
-  notes: string | null
   active: boolean
 }
 
-async function gravar(corpos: CorpoDeContato[], alvo = parceiro): Promise<Contato[]> {
-  return (await substituirContatos(cliente, alvo, corpos)) as unknown as Contato[]
+function corpo(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return { name: 'Contato Teste', active: true, ...extra }
 }
 
-async function ler(alvo = parceiro): Promise<Contato[]> {
-  return (await contatosDe(cliente, alvo)) as unknown as Contato[]
+async function incluir(
+  dados: Record<string, unknown> = corpo(),
+  alvo = parceiro,
+  cabecalho = cookie,
+): Promise<Contato> {
+  const r = await app.inject({
+    method: 'POST',
+    url: `/api/partners/${alvo}/contacts`,
+    headers: { cookie: cabecalho },
+    payload: dados,
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as Contato
 }
 
-/**
- * O único contato da lista. `const [x] = lista` deixa o tipo anulável, e o caso
- * passaria em SILÊNCIO se a gravação devolvesse zero linha — que é justamente o
- * defeito que estes casos procuram.
- */
-function unico(lista: Contato[]): Contato {
-  expect(lista).toHaveLength(1)
-  return lista[0] as Contato
+async function listar(
+  qs = '',
+  alvo = parceiro,
+  cabecalho = cookie,
+): Promise<{ rows: Contato[]; total: number }> {
+  const r = await app.inject({
+    method: 'GET',
+    url: `/api/partners/${alvo}/contacts${qs}`,
+    headers: { cookie: cabecalho },
+  })
+  expect(r.statusCode, r.body).toBe(200)
+  return r.json()
 }
 
-async function recusa(acao: Promise<unknown>): Promise<ErroHttp> {
-  try {
-    await acao
-  } catch (erro) {
-    return erro as ErroHttp
-  }
-  throw new Error('a escrita passou, e devia ter sido recusada')
-}
+// --- 1. ida e volta ------------------------------------------------------------
 
-describe('1. a lista de pessoas', () => {
-  it('parceiro sem contato é lista vazia, não erro — cadastro novo não tem ninguém ainda', async () => {
-    expect(await ler(vizinho)).toEqual([])
-  })
-
-  it('grava a lista e devolve na ORDEM do array — a posição é que vira `sort_order`', async () => {
-    const lista = await gravar([
-      { name: 'Zulmira Compradora', relationship: 'Compras' },
-      { name: 'Ana Arquiteta', relationship: 'Arquiteta da obra' },
-    ])
-    // Ana vem depois de Zulmira apesar de vir antes no alfabeto: quem manda é a
-    // sequência que a tela arrastou, não o nome.
-    expect(lista.map((c) => c.name)).toEqual(['Zulmira Compradora', 'Ana Arquiteta'])
-    expect(await ler()).toEqual(lista)
-  })
-
-  it('ida e volta CAMPO A CAMPO — asserção por objeto inteiro esconderia troca de posição', async () => {
-    // Valor distinto por campo de propósito: nove marcadores em sequência num
-    // INSERT é exatamente onde `email` gravado em `notes` passa despercebido.
-    const contato = unico(
-      await gravar([
-        {
-          name: 'Nome da Pessoa',
-          relationship: 'Vinculo da Pessoa',
-          mobilePhone: '11 90000-0001',
-          businessPhone: '11 3000-0002',
-          email: 'pessoa@cliente.test',
-          notes: 'So atende de manha',
-          active: false,
-        },
-      ]),
-    )
-    expect(contato).toMatchObject({
-      name: 'Nome da Pessoa',
-      relationship: 'Vinculo da Pessoa',
-      mobilePhone: '11 90000-0001',
-      businessPhone: '11 3000-0002',
-      email: 'pessoa@cliente.test',
-      notes: 'So atende de manha',
-      active: false,
-    })
-  })
-
-  it("o que falta vem `null`, e branco vira `null` — `''` guardado é lixo com dois significados", async () => {
-    const contato = unico(await gravar([{ name: '  Só o Nome  ', relationship: '   ', email: '' }]))
-    expect(contato.name).toBe('Só o Nome')
-    expect(contato.relationship).toBeNull()
-    expect(contato.email).toBeNull()
-    expect(contato.mobilePhone).toBeNull()
-  })
-
-  it('`active` ausente é ATIVO — contato recém-digitado é contato em uso', async () => {
-    const contato = unico(await gravar([{ name: 'Sem active declarado' }]))
-    expect(contato.active).toBe(true)
-  })
-})
-
-describe('2. substituir é substituir', () => {
-  it('a linha que não veio no pedido SOME — o pedido que não a menciona é o que a apaga', async () => {
-    await gravar([{ name: 'Fica' }, { name: 'Sai' }])
-    const depois = await gravar([{ name: 'Fica' }])
-    expect(depois.map((c) => c.name)).toEqual(['Fica'])
-  })
-
-  it('lista vazia apaga todo mundo — é como a tela diz "não tenho contato nenhum"', async () => {
-    await gravar([{ name: 'Alguém' }])
-    expect(await gravar([])).toEqual([])
-    expect(await ler()).toEqual([])
-  })
-
-  it('o `id` MUDA a cada gravação, e isso está declarado — apagar e regravar é o método', async () => {
-    const [antes] = await gravar([{ name: 'Mesma Pessoa' }])
-    const [depois] = await gravar([{ name: 'Mesma Pessoa' }])
-    expect(depois?.id).not.toBe(antes?.id)
-  })
-
-  it('gravar num parceiro não mexe no vizinho — o `DELETE` é recortado por `partner_id`', async () => {
-    await gravar([{ name: 'Do vizinho' }], vizinho)
-    await gravar([{ name: 'Do meu' }])
-    expect((await ler(vizinho)).map((c) => c.name)).toEqual(['Do vizinho'])
-    await gravar([], vizinho)
-  })
-})
-
-describe('3. o que a escrita recusa', () => {
-  it('contato sem nome é 400 com a POSIÇÃO no caminho, não "informe o nome" solto', async () => {
-    const erro = await recusa(gravar([{ name: 'Tem nome' }, { name: '   ' }]))
-    expect(erro.status).toBe(400)
-    expect(erro.extensoes.fields?.map((f) => f.path)).toEqual(['contacts.1.name'])
-  })
-
-  it('duas linhas erradas viram DOIS campos — o formulário destaca as duas de uma vez', async () => {
-    const erro = await recusa(gravar([{ relationship: 'Só o vínculo' }, { name: '' }]))
-    expect(erro.extensoes.fields?.map((f) => f.path)).toEqual([
-      'contacts.0.name',
-      'contacts.1.name',
-    ])
-  })
-
-  it('recusa não apaga o que já estava — a conferência vem ANTES do `DELETE`', async () => {
-    await gravar([{ name: 'Sobrevivente' }])
-    await recusa(gravar([{ name: '' }]))
-    // Sem esta ordem, um pedido inválido esvaziaria a lista e devolveria 400: o
-    // operador veria o erro e perderia os contatos que nem tentou mudar.
-    expect((await ler()).map((c) => c.name)).toEqual(['Sobrevivente'])
-  })
-})
-
-describe('4. o que o BANCO garante, e o módulo não', () => {
-  it('apagar o parceiro leva os contatos junto — `ON DELETE CASCADE`, não faxina no código', async () => {
-    const efemero = await novoParceiro('Cliente que vai embora')
-    await gravar([{ name: 'Vai junto' }], efemero)
-    await banco.dono.query('DELETE FROM partners WHERE id = $1', [efemero])
-    const { rows } = await banco.dono.query(
-      'SELECT 1 FROM partner_contacts WHERE partner_id = $1',
-      [efemero],
-    )
-    expect(rows).toHaveLength(0)
-  })
-
-  it('contato sem nome não entra nem por fora — a coluna é `NOT NULL`', async () => {
-    await expect(
-      banco.dono.query('INSERT INTO partner_contacts (partner_id, name) VALUES ($1, NULL)', [
-        parceiro,
-      ]),
-    ).rejects.toMatchObject({ code: '23502' })
-  })
-
-  it('`sort_order` empatado desempata por nome — a lista não troca de ordem entre dois GET', async () => {
-    // O legado tem linhas com a ordem não preenchida; sem o desempate elas
-    // voltariam na ordem física, que muda depois de um UPDATE.
-    const alvo = await novoParceiro('Cliente do legado')
-    for (const nome of ['Bruna', 'Ana', 'Carlos']) {
-      await banco.dono.query(
-        'INSERT INTO partner_contacts (partner_id, name, sort_order) VALUES ($1, $2, 0)',
-        [alvo, nome],
-      )
+describe('1. a grade do parceiro', () => {
+  it('os sete campos voltam campo a campo, na inclusão e na leitura', async () => {
+    // Valor DISTINTO por campo de propósito: asserção por objeto inteiro montada
+    // do mesmo mapa errado passaria com o fax gravado no telefone. E são
+    // exatamente as duas colunas que a `0028` mexeu — `fax`, que não existia, e
+    // `phone`, que se chamava `business_phone`.
+    const dados = {
+      name: 'Marina Salles',
+      role: 'Compradora',
+      phone: '19 3200-1111',
+      mobilePhone: '19 99999-2222',
+      fax: '19 3200-3333',
+      email: 'marina@cliente.test',
+      active: true,
     }
-    expect((await ler(alvo)).map((c) => c.name)).toEqual(['Ana', 'Bruna', 'Carlos'])
+    const criado = await incluir(dados)
+    expect(criado).toMatchObject(dados)
+    expect(criado.id).toEqual(expect.any(String))
+
+    const lista = await listar(`?q=${encodeURIComponent('Marina Salles')}`)
+    expect(lista.total).toBe(1)
+    expect(lista.rows[0]).toMatchObject(dados)
   })
 
-  it('a tabela é da ORGANIZAÇÃO: sem `tenant_id`, logo fora do pacote de RLS', async () => {
-    // Se um dia ela ganhar `tenant_id`, este caso quebra na hora — e o teste de
-    // isolamento passa a COBRAR o pacote completo (4 políticas, FORCE, GRANT),
-    // porque ele descobre a lista no catálogo do Postgres.
-    const { rows } = await banco.dono.query(
-      `SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'partner_contacts' AND column_name = 'tenant_id'`,
+  it('`PUT` substitui o contato inteiro: campo omitido é campo apagado', async () => {
+    const alvo = (await criarParceiro('Cliente do PUT')).id
+    const criado = await incluir(
+      corpo({ name: 'Antes', role: 'Gerente', phone: '19 1111-1111', email: 'antes@x.test' }),
+      alvo,
     )
-    expect(rows).toHaveLength(0)
+
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${alvo}/contacts/${criado.id}`,
+      headers: { cookie },
+      payload: { name: 'Depois', active: false },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().name).toBe('Depois')
+    // O contrato diz "omitir apaga" em cada campo. Fazer merge aqui tornaria
+    // "limpar o telefone do contato" impossível.
+    expect(r.json().role).toBeNull()
+    expect(r.json().phone).toBeNull()
+    expect(r.json().email).toBeNull()
+    // Desativação LÓGICA: não há DELETE no contrato, e o contato continua legível.
+    expect(r.json().active).toBe(false)
+    expect((await listar('', alvo)).total).toBe(1)
+  })
+
+  it('branco vira null, não string vazia', async () => {
+    const alvo = (await criarParceiro('Cliente em Branco')).id
+    const criado = await incluir(
+      corpo({ name: '  Espaçada  ', role: '   ', phone: '', fax: '  ', email: '' }),
+      alvo,
+    )
+    expect(criado.name).toBe('Espaçada')
+    expect(criado.role).toBeNull()
+    expect(criado.phone).toBeNull()
+    expect(criado.fax).toBeNull()
+    expect(criado.email).toBeNull()
+  })
+
+  it('nome em branco é 400 com o campo apontado', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/partners/${parceiro}/contacts`,
+      headers: { cookie },
+      payload: { name: '   ', active: true },
+    })
+    // `''` passa por `type: string` do schema e chega ao handler — é a fatia que
+    // sobra para ele recusar, e contato sem nome é linha que a tela mostra em
+    // branco e ninguém sabe apagar.
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().fields.map((f: { path: string }) => f.path)).toContain('name')
   })
 })
 
-describe('5. a fiação que ainda falta', () => {
-  it('o contrato ainda NÃO publica `contacts` — quando publicar, este caso cobra as rotas', () => {
-    const contrato = JSON.parse(
-      readFileSync(path.resolve(import.meta.dirname, '../contracts/openapi-v1.json'), 'utf8'),
-    ) as { components: { schemas: Record<string, { properties?: Record<string, unknown> }> } }
+// --- 2. ordem e paginação ------------------------------------------------------
 
-    const comContacts = Object.entries(contrato.components.schemas)
-      .filter(([nome]) => nome.startsWith('Partner'))
-      .filter(([, schema]) => schema.properties && 'contacts' in schema.properties)
-      .map(([nome]) => nome)
+describe('2. a ordem é do servidor, e a listagem é a do contrato', () => {
+  it('contato novo nasce no FIM da grade, sem o cliente mandar ordem', async () => {
+    const alvo = (await criarParceiro('Cliente da Ordem')).id
+    // Nomes em ordem alfabética INVERSA à de inclusão: se a leitura caísse no
+    // desempate por nome, este caso passaria por acidente.
+    await incluir(corpo({ name: 'Zulmira' }), alvo)
+    await incluir(corpo({ name: 'Mauro' }), alvo)
+    await incluir(corpo({ name: 'Ana' }), alvo)
 
-    expect(
-      comContacts,
-      'O contrato publicou `contacts` em parceiro — provavelmente a `cabinet-erp-web#255`. ' +
-        'Este é o commit certo para: (1) apagar este caso, (2) ligar `contatosDe` no ' +
-        '`GetPartner` e `substituirContatos` no `CreatePartner`/`UpdatePartner` de ' +
-        '`src/modules/parceiros/rotas.ts`, (3) conferir se o corpo declarado bate com ' +
-        '`CorpoDeContato` (nome dos campos, `active`, e se a ordem viaja ou é a posição) e ' +
-        '(4) escrever a fatia de HTTP em `tests/parceiros.test.ts`. Os endereços de cobrança ' +
-        'e comercial da issue #43 continuam PENDENTES: eles pedem migração própria.',
-    ).toEqual([])
+    // O contrato não publica `sortOrder`: não há de onde o cliente mandá-la, e
+    // um default fixo faria todo contato novo nascer empatado com o primeiro.
+    const lista = await listar('', alvo)
+    expect(lista.total).toBe(3)
+    expect(lista.rows.map((c) => c.name)).toEqual(['Zulmira', 'Mauro', 'Ana'])
+  })
+
+  it('`sortBy` da whitelist ordena; fora dela é 400 com a lista na mensagem', async () => {
+    const alvo = (await criarParceiro('Cliente do sortBy')).id
+    await incluir(corpo({ name: 'Zulmira', role: 'Arquiteta' }), alvo)
+    await incluir(corpo({ name: 'Ana', role: 'Compradora' }), alvo)
+
+    expect((await listar('?sortBy=name', alvo)).rows.map((c) => c.name)).toEqual(['Ana', 'Zulmira'])
+    // `role` é o nome do CONTRATO; a coluna é `relationship`. O `MapaDeCampos` é
+    // onde os dois se encontram — se ele quebrar, este caso vira 400.
+    expect((await listar('?sortBy=role', alvo)).rows.map((c) => c.role)).toEqual([
+      'Arquiteta',
+      'Compradora',
+    ])
+
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${alvo}/contacts?sortBy=notes`,
+      headers: { cookie },
+    })
+    // `notes` existe na TABELA e não no contrato. Ordenar por ela é 400, e não
+    // silêncio: aparar em silêncio faria a tela achar que ordenou.
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().detail).toContain('name')
+  })
+
+  it('`pageSize` acima do teto é 400, não aparado em silêncio', async () => {
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${parceiro}/contacts?pageSize=500`,
+      headers: { cookie },
+    })
+    expect(r.statusCode, r.body).toBe(400)
+  })
+})
+
+// --- 3. o `partnerId` do caminho recorta ---------------------------------------
+
+describe('3. a grade é DAQUELE parceiro', () => {
+  it('contato de um não aparece na grade do outro', async () => {
+    await incluir(corpo({ name: 'Só do Vizinho' }), vizinho)
+    const daqui = await listar('', parceiro)
+    expect(daqui.rows.map((c) => c.name)).not.toContain('Só do Vizinho')
+  })
+
+  it('`PUT` no contato de OUTRO parceiro é 404, não gravação silenciosa', async () => {
+    const doVizinho = await incluir(corpo({ name: 'Alvo Errado' }), vizinho)
+
+    // O caso que carrega risco deste arquivo: `partner_contacts` é da
+    // ORGANIZAÇÃO e não tem política. Sem `AND partner_id = $1` no `UPDATE`, este
+    // pedido GRAVA — e o `partnerId` do caminho, que é o que a tela usa para
+    // saber de quem é a grade, vira enfeite.
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${parceiro}/contacts/${doVizinho.id}`,
+      headers: { cookie },
+      payload: { name: 'Sequestrado', active: true },
+    })
+    expect(r.statusCode, r.body).toBe(404)
+
+    const relido = await listar(`?q=${encodeURIComponent('Alvo Errado')}`, vizinho)
+    expect(relido.rows[0]?.name).toBe('Alvo Errado')
+  })
+
+  it('contato que não existe é 404', async () => {
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${parceiro}/contacts/${randomUUID()}`,
+      headers: { cookie },
+      payload: { name: 'Fantasma', active: true },
+    })
+    expect(r.statusCode, r.body).toBe(404)
+  })
+})
+
+// --- 4. a borda ----------------------------------------------------------------
+
+describe('4. a borda vale para o sub-recurso inteiro', () => {
+  it('parceiro que esta empresa não enxerga é 404 na leitura e na escrita', async () => {
+    // Ele EXISTE no grupo e não tem vínculo aqui. 404 e não 403: dizer "existe,
+    // mas não é sua" abriria o cadastro da vizinha — a mesma decisão que
+    // `GET /api/partners/{id}` já toma.
+    const lendo = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${semVinculo}/contacts`,
+      headers: { cookie },
+    })
+    expect(lendo.statusCode, lendo.body).toBe(404)
+
+    const gravando = await app.inject({
+      method: 'POST',
+      url: `/api/partners/${semVinculo}/contacts`,
+      headers: { cookie },
+      payload: corpo(),
+    })
+    expect(gravando.statusCode, gravando.body).toBe(404)
+  })
+
+  it('sem empresa ativa: LISTA vazia, escrita 409', async () => {
+    const lendo = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${parceiro}/contacts`,
+      headers: { cookie: cookieSemEmpresa },
+    })
+    // O contrato não declara 409 no `GET` desta operação, só nas duas escritas.
+    // O operador recém-criado, ainda sem vínculo, não é erro de cliente.
+    expect(lendo.statusCode, lendo.body).toBe(200)
+    expect(lendo.json()).toEqual({ rows: [], total: 0 })
+
+    const gravando = await app.inject({
+      method: 'POST',
+      url: `/api/partners/${parceiro}/contacts`,
+      headers: { cookie: cookieSemEmpresa },
+      payload: corpo(),
+    })
+    expect(gravando.statusCode, gravando.body).toBe(409)
+    expect(gravando.json().type).toBe('urn:cabinet:erro:sem-empresa-ativa')
+  })
+
+  it('`viewer` lê a grade e é recusado ao incluir', async () => {
+    const lendo = await listar('', parceiro, cookieViewer)
+    expect(lendo.total).toBeGreaterThan(0)
+
+    const gravando = await app.inject({
+      method: 'POST',
+      url: `/api/partners/${parceiro}/contacts`,
+      headers: { cookie: cookieViewer },
+      payload: corpo({ name: 'Do Viewer' }),
+    })
+    // A família é `/api/partners`, `operator-sales` na matriz — e leitura não é
+    // filtrada por papel, que é para isso que `viewer` existe.
+    expect(gravando.statusCode, gravando.body).toBe(403)
+    expect(gravando.json().type).toBe('urn:cabinet:erro:papel-insuficiente')
+  })
+
+  it('sem sessão é 401, antes de qualquer consulta', async () => {
+    const r = await app.inject({ method: 'GET', url: `/api/partners/${parceiro}/contacts` })
+    expect(r.statusCode, r.body).toBe(401)
   })
 })
