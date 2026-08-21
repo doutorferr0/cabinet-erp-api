@@ -71,7 +71,7 @@ const FILTRAVEIS: MapaDeCampos = {
  * segunda forma de perguntar o que `customerId` já responde (o combo escolhe o
  * cliente e manda o id), enquanto ordenar acontece sobre o que já veio.
  */
-const ORDENAVEIS: MapaDeCampos = {
+export const ORDENAVEIS: MapaDeCampos = {
   ...FILTRAVEIS,
   customerName: { coluna: 'cli.legal_name', variante: 'text' },
 }

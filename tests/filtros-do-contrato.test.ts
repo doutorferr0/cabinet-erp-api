@@ -36,12 +36,18 @@
  * guarda daqui lia a descrição do `filters`, que não tinha mudado. O buraco só
  * apareceu porque alguém tropeçou nele (`api#69`).
  *
- * A assimetria entre as duas metades é do CONTRATO, não deste arquivo: as treze
- * listagens publicam `sortBy` e só duas declaram a whitelist dele. As outras onze
- * são PR no `cabinet-erp-web` (`web#284`), então §6 cobra o que é cobrável deste
- * lado — quem declara serve exatamente o declarado, nem menos nem mais — e trava
- * a CONTAGEM de quem declara por igualdade, para que as onze não entrem sem
- * ninguém conferir campo a campo.
+ * A assimetria entre as duas metades era do CONTRATO, não deste arquivo: as treze
+ * listagens publicam `sortBy` e, até a `web#286`, só duas declaravam a whitelist
+ * dele. As outras onze entraram por PR no front (`web#284`), e a trava de
+ * CONTAGEM deste arquivo foi o que obrigou a conferência campo a campo no MESMO
+ * commit do `sync:contract` — era exatamente para isso que ela existia. Hoje §6
+ * cobra as treze: quem declara serve o declarado, nem menos nem mais.
+ *
+ * A metade que a sonda HTTP não alcança tem arquivo próprio. Campo que o servidor
+ * aceita e que NENHUMA operação publica é invisível daqui — o "nada além" de §6
+ * só sabe perguntar por nomes que alguém declarou. `ordenaveis-do-contrato.test.ts`
+ * lê o `MapaDeCampos` direto e compara por igualdade de conjunto; os dois medem a
+ * mesma regra e falham por motivos diferentes.
  *
  * ## A guarda é guardada
  *
@@ -443,15 +449,15 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
    * nem no front. O buraco só apareceu porque alguém tropeçou nele (`api#69`),
    * e "alguém tropeça" não é guarda.
    *
-   * A assimetria com o `filters` é de propósito e vale escrever: **todas as
-   * treze listagens publicam `sortBy`, e hoje só duas declaram a whitelist**. O
-   * conserto das outras onze é PR de contrato, e o contrato mora no
-   * `cabinet-erp-web` (`web#284`) — não dá para exigi-lo daqui. Então este bloco
-   * cobra o que é cobrável deste lado: **quem declara, serve exatamente o que
-   * declarou**, e a contagem de quem declara não pode cair.
+   * A assimetria com o `filters` durou uma semana e acabou: **todas as treze
+   * listagens publicam `sortBy`, e desde a `web#286` todas as treze declaram a
+   * whitelist**. Enquanto eram duas, este bloco cobrava o que era cobrável deste
+   * lado — quem declara serve o que declarou — e travava a CONTAGEM por
+   * igualdade. Foi essa trava que reprovou no commit do `sync:contract` e forçou
+   * a conferência campo a campo das onze, em vez de deixá-las entrar caladas.
    */
 
-  it('a leitura acha as duas que declaram — e o número é cobrado por IGUALDADE', () => {
+  it('a leitura acha as treze que declaram — e a lista é cobrada por IGUALDADE', () => {
     const declaram = listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,

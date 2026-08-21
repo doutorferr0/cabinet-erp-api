@@ -54,7 +54,7 @@ import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
  * o contrato não o expõe no `CatalogLookupDto`, e whitelist é do que o front
  * pode pedir, não do que a tabela tem.
  */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   kind: { coluna: 'kind', variante: 'text' },
   name: { coluna: 'name', variante: 'text' },
   active: { coluna: 'active', variante: 'boolean' },

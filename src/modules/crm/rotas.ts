@@ -40,7 +40,7 @@ import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 
 /** A whitelist que o contrato publica: "`sortBy` aceita `name`, `sort` e `active`". */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   name: { coluna: 'p.name', variante: 'text' },
   sort: { coluna: 'p.sort', variante: 'number' },
   active: { coluna: 'p.active', variante: 'boolean' },

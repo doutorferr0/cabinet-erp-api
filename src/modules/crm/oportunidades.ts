@@ -56,7 +56,7 @@ import { validadePadrao } from '../orcamento/calculo.ts'
  * `order`, que é a ordem do quadro. Ela não é ordenável a pedido porque não é
  * coluna de grade; é o arranjo do kanban.
  */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   name: { coluna: 'o.name', variante: 'text' },
   partnerName: { coluna: 'parceiro.legal_name', variante: 'text' },
   stageName: { coluna: 's.name', variante: 'text' },
