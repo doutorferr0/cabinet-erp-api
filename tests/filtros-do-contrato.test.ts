@@ -1,5 +1,5 @@
 /**
- * `filters` SÓ ONDE O CONTRATO PUBLICA — E COM A WHITELIST QUE ELE ESCREVE.
+ * `filters` E `sortBy` SÓ ONDE O CONTRATO PUBLICA — E COM A WHITELIST QUE ELE ESCREVE.
  *
  * Medido na issue #62, contra a `main` `3af4f01`: **seis das sete listagens que
  * NÃO publicam `filters` serviam o parâmetro assim mesmo** — não ignoravam,
@@ -27,6 +27,21 @@
  *
  * Mesmo padrão de `papeis.test.ts` (varre o contrato e exige linha na matriz) e
  * de `cobertura-do-contrato.test.ts` (descobre as operações e exige handler).
+ *
+ * ## `sortBy` entrou depois, e por um defeito que passou por aqui (§6)
+ *
+ * Este arquivo nasceu medindo só `filters`, e a metade que faltava custou caro: a
+ * `web#280` publicou `sortBy=customerName` em `/api/works` e o servidor continuou
+ * respondendo 400 com a whitelist velha na mensagem. **Nada ficou vermelho** — a
+ * guarda daqui lia a descrição do `filters`, que não tinha mudado. O buraco só
+ * apareceu porque alguém tropeçou nele (`api#69`).
+ *
+ * A assimetria entre as duas metades é do CONTRATO, não deste arquivo: as treze
+ * listagens publicam `sortBy` e só duas declaram a whitelist dele. As outras onze
+ * são PR no `cabinet-erp-web` (`web#284`), então §6 cobra o que é cobrável deste
+ * lado — quem declara serve exatamente o declarado, nem menos nem mais — e trava
+ * a CONTAGEM de quem declara por igualdade, para que as onze não entrem sem
+ * ninguém conferir campo a campo.
  *
  * ## A guarda é guardada
  *
@@ -63,6 +78,15 @@ type Listagem = {
   caminho: string
   /** `undefined` = a operação NÃO publica `filters`. */
   whitelist: string[] | undefined
+  /**
+   * A whitelist de `sortBy` que a descrição declara — `undefined` quando a
+   * operação nem publica o parâmetro, `[]` quando publica e não declara.
+   *
+   * A distinção importa: TODAS as treze publicam `sortBy`, e hoje só duas
+   * declaram (`ListWorks`, `ListPartnerContacts`). `[]` é o caso comum, e é
+   * dívida do CONTRATO, que mora no outro repo — ver §6.
+   */
+  ordenaveis: string[] | undefined
 }
 
 /**
@@ -88,11 +112,13 @@ function listagensDoContrato(especificacao: string): Listagem[] {
     const parametros = op.parameters ?? []
     if (!parametros.some((p) => p.name === 'pageSize')) continue
     const filtros = parametros.find((p) => p.name === 'filters')
+    const ordem = parametros.find((p) => p.name === 'sortBy')
     achadas.push({
       operationId: op.operationId ?? `GET ${caminho}`,
       caminho,
       whitelist:
         filtros === undefined ? undefined : whitelistDaDescricao(filtros.description ?? ''),
+      ordenaveis: ordem === undefined ? undefined : ordenaveisDaDescricao(ordem.description ?? ''),
     })
   }
   return achadas
@@ -109,6 +135,27 @@ function listagensDoContrato(especificacao: string): Listagem[] {
  * justamente os campos que o contrato está excluindo e cobraria do servidor o
  * contrário do que a frase manda.
  */
+/**
+ * A whitelist de `sortBy`, escrita na descrição do parâmetro depois de
+ * "Whitelist:" — marcador DIFERENTE do de `filters` ("Whitelist deste
+ * recurso:"), e é o que deixa os dois conviverem sem se confundir.
+ *
+ * O corte é o mesmo, e aqui ele não é hipótese: a descrição de `ListWorks`
+ * continua por três parágrafos depois de terminar a lista, citando
+ * `customerName`, `customerId`, `filters` e `partnerName`. Um parser guloso
+ * traria `WorkDto` e `LEFT JOIN partners` como se fossem campos ordenáveis.
+ */
+function ordenaveisDaDescricao(descricao: string): string[] {
+  const texto = descricao.replace(/\s+/g, ' ')
+  const inicio = texto.indexOf('Whitelist:')
+  if (inicio === -1) return []
+  const resto = texto.slice(inicio + 'Whitelist:'.length)
+  const fim = resto.search(/—|\.\s|\*\*/)
+  return [...(fim === -1 ? resto : resto.slice(0, fim)).matchAll(/`([^`]+)`/g)].map(
+    (m) => m[1] as string,
+  )
+}
+
 function whitelistDaDescricao(descricao: string): string[] {
   const texto = descricao.replace(/\s+/g, ' ')
   const inicio = texto.indexOf('Whitelist deste recurso:')
@@ -382,5 +429,112 @@ describe('5. a guarda sabe reprovar (falsificada com contratos de mentira)', () 
 
   it('descrição sem a frase devolve lista vazia — e o §1 reprova isso', () => {
     expect(whitelistDaDescricao('Proposto. Filtro estruturado da listagem.')).toEqual([])
+  })
+})
+
+describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
+  /**
+   * **Por que este bloco existe, e o defeito que ele teria pego.**
+   *
+   * A guarda acima lê a whitelist de `filters`. A de `sortBy` não tinha ninguém,
+   * e isso custou um defeito de verdade: a `web#280` publicou
+   * `sortBy=customerName` em `/api/works` e este servidor continuou respondendo
+   * **400** com a whitelist velha na mensagem. Nada ficou vermelho — nem aqui,
+   * nem no front. O buraco só apareceu porque alguém tropeçou nele (`api#69`),
+   * e "alguém tropeça" não é guarda.
+   *
+   * A assimetria com o `filters` é de propósito e vale escrever: **todas as
+   * treze listagens publicam `sortBy`, e hoje só duas declaram a whitelist**. O
+   * conserto das outras onze é PR de contrato, e o contrato mora no
+   * `cabinet-erp-web` (`web#284`) — não dá para exigi-lo daqui. Então este bloco
+   * cobra o que é cobrável deste lado: **quem declara, serve exatamente o que
+   * declarou**, e a contagem de quem declara não pode cair.
+   */
+
+  it('a leitura acha as duas que declaram — e o número é cobrado por IGUALDADE', () => {
+    const declaram = listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)
+    expect(
+      listagens.filter((l) => l.ordenaveis !== undefined).length,
+      'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
+    ).toBe(13)
+
+    // IGUALDADE, e não piso: quando a `web#284` publicar as outras onze, o
+    // `sync:contract` traz o contrato novo e ESTE número reprova, pedindo que
+    // quem sincronizou confira as whitelists novas contra os `MapaDeCampos` no
+    // MESMO commit. Um piso (`>=`) deixaria as onze entrarem sem ninguém olhar,
+    // que é exatamente como a de `/api/works` ficou errada por dias.
+    expect(
+      declaram.map((l) => l.operationId).sort(),
+      'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
+        'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
+    ).toEqual(['ListPartnerContacts', 'ListWorks'])
+  })
+
+  it('quem declara serve TODOS os campos declarados', async () => {
+    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+      for (const campo of listagem.ordenaveis as string[]) {
+        const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
+        expect(
+          r.statusCode,
+          `${listagem.operationId} declara \`${campo}\` no contrato e recusou: ${r.body}`,
+        ).toBe(200)
+      }
+    }
+  })
+
+  it('campo fora dela é 400, com a whitelist na mensagem', async () => {
+    // A mensagem carrega a lista porque quem lê o 400 está montando a tela e
+    // precisa saber por qual campo dá para ordenar — mesma razão do §3.
+    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+      const r = await pedir(listagem.caminho, 'sortBy=campoQueNenhumRecursoPublica')
+      expect(r.statusCode, `${listagem.operationId}: ${r.body}`).toBe(400)
+      const problema = r.json() as { type?: string; detail?: string }
+      expect(problema.type).toBe('urn:cabinet:erro:ordenacao-invalida')
+      for (const campo of listagem.ordenaveis as string[]) {
+        expect(problema.detail, `${listagem.operationId} omitiu \`${campo}\` do 400`).toContain(
+          campo,
+        )
+      }
+    }
+  })
+
+  it('o servidor não serve NADA ALÉM do que o contrato declara', async () => {
+    // O espelho do §3, e o lado que morde mais: servir a mais é o defeito que a
+    // #62 achou no `filters` (seis listagens recortavam por campo que o contrato
+    // não publica). Aqui a sonda pergunta pelos campos que as OUTRAS listagens
+    // declaram — nomes plausíveis, do mesmo vocabulário, que esta não publica.
+    const universo = [...new Set(listagens.flatMap((l) => l.ordenaveis ?? []))]
+    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+      const alheios = universo.filter((c) => !(listagem.ordenaveis as string[]).includes(c))
+      for (const campo of alheios) {
+        const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
+        expect(
+          r.statusCode,
+          `${listagem.operationId} ordenou por \`${campo}\`, que o contrato NÃO publica nela`,
+        ).toBe(400)
+      }
+    }
+  })
+
+  it('a leitura do `sortBy` sabe reprovar (falsificada com descrições de mentira)', () => {
+    // O marcador é outro, então o primeiro caso é o que garante que os dois
+    // parsers não se atropelam: a frase do `filters` não pode virar `sortBy`.
+    expect(ordenaveisDaDescricao('Whitelist deste recurso: `a`, `b`. Campo fora é 400.')).toEqual(
+      [],
+    )
+    expect(ordenaveisDaDescricao('Whitelist: `name`, `role`, `active`.')).toEqual([
+      'name',
+      'role',
+      'active',
+    ])
+    // A forma de `/api/works`: a descrição segue por parágrafos citando campos
+    // DEPOIS de a lista acabar. Ler além traria `WorkDto` e `partnerName`.
+    expect(
+      ordenaveisDaDescricao(
+        'Whitelist: `customerId`, `active` e `customerName`. Campo fora dela é 400.\n\n' +
+          '`customerName` ordena pela razão social, e o `WorkDto` diz por quê. Ver `partnerName`.',
+      ),
+    ).toEqual(['customerId', 'active', 'customerName'])
+    expect(ordenaveisDaDescricao('Proposto. Ordenação da listagem.')).toEqual([])
   })
 })
