@@ -458,16 +458,35 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
     ).toBe(13)
 
-    // IGUALDADE, e não piso: quando a `web#284` publicar as outras onze, o
-    // `sync:contract` traz o contrato novo e ESTE número reprova, pedindo que
-    // quem sincronizou confira as whitelists novas contra os `MapaDeCampos` no
-    // MESMO commit. Um piso (`>=`) deixaria as onze entrarem sem ninguém olhar,
-    // que é exatamente como a de `/api/works` ficou errada por dias.
+    // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
+    // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
+    // (`>=`) deixaria whitelist nova entrar sem ninguém olhar, que é exatamente
+    // como a de `/api/works` ficou errada por dias.
+    //
+    // A lista virou AS TREZE em 2026-08-21: a `web#286` publicou as onze que
+    // faltavam, e este caso reprovou no `sync:contract` exatamente como foi
+    // desenhado para reprovar. As onze foram conferidas uma a uma contra o
+    // `MapaDeCampos` do módulo correspondente — os casos abaixo são a
+    // conferência, e não a promessa dela.
     expect(
       declaram.map((l) => l.operationId).sort(),
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
-    ).toEqual(['ListPartnerContacts', 'ListWorks'])
+    ).toEqual([
+      'ListActivities',
+      'ListCatalogLookups',
+      'ListCrmLostReasons',
+      'ListCrmOpportunities',
+      'ListCrmPipelines',
+      'ListEmployees',
+      'ListOrders',
+      'ListPartnerContacts',
+      'ListPartners',
+      'ListProducts',
+      'ListQuotes',
+      'ListStockMovements',
+      'ListWorks',
+    ])
   })
 
   it('quem declara serve TODOS os campos declarados', async () => {
