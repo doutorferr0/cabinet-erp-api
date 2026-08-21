@@ -34,6 +34,8 @@ let app: FastifyInstance
 let pessoas: Pessoas
 let cookie: string
 let lookups: { tipoId: string; marcaId: string; fabricaId: string }
+/** Um `SETOR` — a lista ERRADA para qualquer um dos três campos do produto. */
+let setorId: string
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
@@ -56,6 +58,15 @@ beforeAll(async () => {
   )
   const por = (kind: string) => rows.find((l) => l.kind === kind)?.id as string
   lookups = { tipoId: por('TIPO_PRODUTO'), marcaId: por('MARCA'), fabricaId: por('FABRICA') }
+
+  // O uuid que EXISTE em `catalog_lookups` e não serve em nenhum dos três: é
+  // com ele que a conferência de `kind` se prova, porque a FK o aceita.
+  const { rows: setores } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name)
+     VALUES ('SETOR', $1, 'Administrativo') RETURNING id`,
+    [`SET-${sufixo}`],
+  )
+  setorId = setores[0]?.id as string
 })
 
 afterAll(async () => {
@@ -214,6 +225,96 @@ describe('1. CreateProduct', () => {
     const problema = r.json()
     expect(problema.type).toBe('urn:cabinet:erro:campos-invalidos')
     expect(problema.fields).toEqual([expect.objectContaining({ path: 'unitInQty' })])
+  })
+
+  /**
+   * OS TRÊS APOIOS DO PRODUTO — as duas faltas que a FK não cobria (#72).
+   *
+   * Medido no par local ANTES do conserto, contra `edef47f`: uuid inexistente
+   * em `brandId` respondia **500 `Erro interno.`** (violação de FK chegando
+   * crua), e um id de `SETOR` era aceito com **200** nos TRÊS campos — a ficha
+   * imprimia "Administrativo" como Marca. O segundo é o pior: grava calado.
+   *
+   * O caso do kind errado é o que a FK NUNCA pegaria, porque o uuid existe em
+   * `catalog_lookups`; ele só cai com a conferência de `kind`.
+   */
+  it.each([{ campo: 'productTypeId' }, { campo: 'brandId' }, { campo: 'factoryId' }])(
+    '$campo com uuid inexistente é 400 com fields[], não 500',
+    async ({ campo }) => {
+      await trocarPara(banco.cenario.abacaxi)
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/products',
+        headers: { cookie },
+        payload: { ...corpoDeProduto(`P-${randomUUID().slice(0, 8)}`), [campo]: randomUUID() },
+      })
+
+      expect(r.statusCode, r.body).toBe(400)
+      const problema = r.json()
+      expect(problema.type).toBe('urn:cabinet:erro:campos-invalidos')
+      expect(problema.fields).toEqual([expect.objectContaining({ path: campo })])
+    },
+  )
+
+  it.each([{ campo: 'productTypeId' }, { campo: 'brandId' }, { campo: 'factoryId' }])(
+    '$campo com lookup de OUTRO kind é 400 — a FK não distingue',
+    async ({ campo }) => {
+      await trocarPara(banco.cenario.abacaxi)
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/products',
+        headers: { cookie },
+        payload: { ...corpoDeProduto(`P-${randomUUID().slice(0, 8)}`), [campo]: setorId },
+      })
+
+      expect(r.statusCode, r.body).toBe(400)
+      const problema = r.json()
+      expect(problema.type).toBe('urn:cabinet:erro:campos-invalidos')
+      expect(problema.fields).toEqual([expect.objectContaining({ path: campo })])
+    },
+  )
+
+  it('os TRÊS errados de uma vez saem juntos em fields[] — não um por rodada', async () => {
+    // `fields[]` existe para o operador consertar tudo numa passada. Recusar no
+    // primeiro erro faria a tela pedir três gravações para o mesmo formulário.
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/products',
+      headers: { cookie },
+      payload: {
+        ...corpoDeProduto(`P-${randomUUID().slice(0, 8)}`),
+        productTypeId: setorId,
+        brandId: setorId,
+        factoryId: randomUUID(),
+      },
+    })
+
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().fields.map((f: { path: string }) => f.path)).toEqual([
+      'productTypeId',
+      'brandId',
+      'factoryId',
+    ])
+  })
+
+  it('os três NULOS continuam passando — apoio é opcional', async () => {
+    // A guarda não pode transformar campo opcional em obrigatório: produto sem
+    // marca é o caso comum do legado.
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/products',
+      headers: { cookie },
+      payload: {
+        ...corpoDeProduto(`P-${randomUUID().slice(0, 8)}`),
+        productTypeId: null,
+        brandId: null,
+        factoryId: null,
+      },
+    })
+
+    expect(r.statusCode, r.body).toBe(201)
   })
 })
 
