@@ -16,6 +16,9 @@ const FONTE = path.join(RAIZ, 'src')
 
 const PONTO_UNICO = 'src/core/tenancy/contexto.ts'
 
+/** Arquivos que uma ferramenta escreve. Ninguém os edita, ninguém pode desalinhá-los. */
+const GERADOS = [path.join('api', 'contrato.ts'), path.join('core', 'db', 'schema.gerado.ts')]
+
 async function arquivosDe(diretorio: string): Promise<string[]> {
   const entradas = await readdir(diretorio, { withFileTypes: true })
   const saida: string[] = []
@@ -40,9 +43,13 @@ async function fontes(): Promise<Array<{ caminho: string; texto: string }>> {
   const todos = await arquivosDe(FONTE)
   return Promise.all(
     todos
-      // `src/api/contrato.ts` é gerado pelo codegen. Não é código que alguém
-      // escreve, então não é código que alguém pode desalinhar.
-      .filter((c) => !c.endsWith(path.join('api', 'contrato.ts')))
+      // Artefato GERADO não é código que alguém escreve, então não é código que
+      // alguém pode desalinhar: `src/api/contrato.ts` sai do codegen do contrato
+      // e `src/core/db/schema.gerado.ts` sai do `pnpm db:pull`. O segundo entrou
+      // nesta lista por medida, não por precaução — ele carrega o predicado das
+      // políticas de RLS, `current_setting('app.current_tenant')` inclusive, e
+      // sem a isenção o teste do PONTO ÚNICO acusaria a foto do próprio banco.
+      .filter((c) => !GERADOS.some((g) => c.endsWith(g)))
       .map(async (caminho) => ({
         caminho: path.relative(RAIZ, caminho),
         texto: semComentarios(await readFile(caminho, 'utf8')),
