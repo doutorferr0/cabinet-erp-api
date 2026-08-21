@@ -38,6 +38,12 @@ import {
 } from '../../core/http/problema.ts'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
+// `ehLookupDoKind` mora em `pessoas/` desde a ficha do colaborador, e o
+// comentário de lá prevê este dia: "quando um TERCEIRO recurso precisar dela,
+// ela muda de casa para `catalogo/`". O produto é o terceiro — mas mudá-la
+// agora tocaria `pessoas/` e `parceiros/`, fora da zona declarada nesta PR.
+// Fica o import e o aviso; a mudança de casa é PR própria, e está no hub.
+import { ehLookupDoKind } from '../pessoas/consulta.ts'
 
 /**
  * A whitelist que o contrato publica para `/api/products` — uma só para `sortBy`
@@ -235,6 +241,7 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
       conferirProduto(corpo)
       const codigo = (corpo.code as string).trim()
       await conferirCodigoLivre(cliente, codigo, null)
+      await conferirApoiosDoProduto(cliente, corpo)
 
       const { rows } = await cliente.query<{ id: string }>(
         `INSERT INTO products (code, description, active,
@@ -256,6 +263,7 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
       conferirProduto(corpo)
       const codigo = (corpo.code as string).trim()
       await conferirCodigoLivre(cliente, codigo, id)
+      await conferirApoiosDoProduto(cliente, corpo)
 
       // `PUT` substitui o registro INTEIRO: campo ausente é campo apagado, e é
       // por isso que TODOS os campos entram no `SET` — a mesma regra de
@@ -521,6 +529,63 @@ function conferirProduto(corpo: CorpoDeProduto): void {
       erros.push({ path: campo, message: 'Quantidade em decimal com até 3 casas.' })
     }
   }
+  if (erros.length > 0) throw camposInvalidos(erros)
+}
+
+/**
+ * Os `kind` das três listas de apoio do produto. Constantes e não literais
+ * soltos: o mesmo nome viaja para `catalog_lookups`, para o vocabulário de
+ * escrita de `lookups.ts` e para o combo do front, e um erro de digitação aqui
+ * viraria "não encontrada" para toda gravação, sem dizer por quê.
+ */
+const KIND_DO_TIPO = 'TIPO_PRODUTO'
+const KIND_DA_MARCA = 'MARCA'
+const KIND_DA_FABRICA = 'FABRICA'
+
+/**
+ * OS TRÊS APOIOS DO PRODUTO — tipo, marca e fábrica.
+ *
+ * Mesma guarda que `conferirApoios` faz por `categoryId` no parceiro, e pela
+ * mesma razão, escrita lá: *"chave errada tem de ser 400 com o campo apontado —
+ * não 500 de violação vinda do banco"*. Aqui faltavam as DUAS metades, e cada
+ * uma falhava de um jeito (medido contra o par local, `edef47f`):
+ *
+ * - **uuid inexistente → 500.** A FK da `0001` recusa, mas a violação chega crua
+ *   ao cliente como `Erro interno.`, no meio de uma gravação que o operador não
+ *   tem como consertar sem saber qual campo errou.
+ * - **uuid do kind ERRADO → 200, gravado.** A FK só garante que o uuid existe em
+ *   `catalog_lookups`; ela não distingue um `SETOR` de uma `MARCA`. Um id de
+ *   setor em `brandId` era aceito nos três campos, e a ficha imprimia
+ *   "Administrativo" como Marca do produto. Este é o pior dos dois: tem cara de
+ *   dado, não de erro.
+ *
+ * As três em PARALELO — são idas independentes, e encadeá-las triplicaria a
+ * latência da escrita por nada. Mesmo padrão do parceiro.
+ */
+async function conferirApoiosDoProduto(cliente: PoolClient, corpo: CorpoDeProduto): Promise<void> {
+  const apoios = [
+    {
+      path: 'productTypeId',
+      id: corpo.productTypeId ?? null,
+      kind: KIND_DO_TIPO,
+      oque: 'Tipo de produto',
+    },
+    { path: 'brandId', id: corpo.brandId ?? null, kind: KIND_DA_MARCA, oque: 'Marca' },
+    { path: 'factoryId', id: corpo.factoryId ?? null, kind: KIND_DA_FABRICA, oque: 'Fábrica' },
+  ] as const
+
+  const ok = await Promise.all(
+    apoios.map((a) => (a.id === null ? true : ehLookupDoKind(cliente, a.id, a.kind))),
+  )
+
+  const erros: ErroDeCampo[] = []
+  apoios.forEach((a, i) => {
+    // Uma frase só para "não existe" e "é de outra lista": do lado de fora as
+    // duas são a mesma coisa — o id que a tela mandou não serve NESTE campo —, e
+    // dizer qual das duas é entregaria ao cliente que o uuid existe em outro
+    // kind, que é informação da organização e não da resposta.
+    if (!ok[i]) erros.push({ path: a.path, message: `${a.oque} não encontrada para este campo.` })
+  })
   if (erros.length > 0) throw camposInvalidos(erros)
 }
 
