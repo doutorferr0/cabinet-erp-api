@@ -96,6 +96,41 @@ describe('1. sem sessão o pedido para em 401', () => {
     // Mensagens diferentes contariam a um anônimo quais e-mails têm conta aqui.
     expect(inexistente.json().detail).toBe(senhaErrada.json().detail)
   })
+
+  // Os dois 401 do servidor, um caso para cada `type`. O status é o mesmo e o
+  // vocabulário do contrato existe justamente porque ele é grosso demais: quem
+  // trata o 401 pelo tipo tem de saber se a sessão sumiu ou se a credencial não
+  // serve. Confundir os dois fecha um laço — a resposta do próprio login manda
+  // ir para o login.
+
+  it('sem sessão, o 401 de domínio se declara `sem-sessao`', async () => {
+    const r = await app.inject({ method: 'GET', url: '/api/products' })
+
+    expect(r.statusCode).toBe(401)
+    expect(r.json().type).toBe('urn:cabinet:erro:sem-sessao')
+  })
+
+  it('credencial recusada é `about:blank`, nunca `sem-sessao`', async () => {
+    const inexistente = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: 'ninguem@cabinet.test', password: 'seja-la-o-que-for' },
+    })
+    const senhaErrada = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: pessoas.operador.email, password: 'senha-errada-mesmo' },
+    })
+
+    // O contrato reserva a URN para sessão ausente/expirada e escreve na tabela
+    // do `ProblemType` que o 401 do login NÃO é ela. `about:blank` porque o
+    // vocabulário não tem tipo de credencial recusada, e inventar um aqui seria
+    // emitir o que a tela não pode tratar.
+    for (const r of [inexistente, senhaErrada]) {
+      expect(r.statusCode, r.body).toBe(401)
+      expect(r.json().type).toBe('about:blank')
+    }
+  })
 })
 
 // --- 2. sessão: o que ela sabe e o que ela troca --------------------------------

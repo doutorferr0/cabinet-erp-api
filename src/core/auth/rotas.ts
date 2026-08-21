@@ -25,6 +25,23 @@ import { conferirSenha, gastarTempoDeConferencia, protegerSenha } from './senha.
  */
 const LOGIN_FALHOU = 'E-mail ou senha inválidos.'
 
+/**
+ * O 401 do login é `about:blank`, e NÃO `urn:cabinet:erro:sem-sessao`.
+ *
+ * A URN significa "sua sessão sumiu ou expirou — autentique de novo", e é assim
+ * que a tela a trata: manda para o login. Na resposta do PRÓPRIO login ela manda
+ * reautenticar quem acabou de tentar autenticar, e o laço fecha. A distinção
+ * entre "não tenho sessão" e "sua credencial não serve" existe exatamente para
+ * isso, e o contrato a escreve na tabela do `ProblemType`.
+ *
+ * `about:blank` e não uma URN nova: o vocabulário é fechado e não tem tipo de
+ * credencial recusada. Aqui não há nada a discriminar — a tela já está no login,
+ * a saída é digitar de novo, e distinguir "senha errada" de "usuário não existe"
+ * seria enumeração de contas, que é o que `LOGIN_FALHOU` impede. Se um dia
+ * precisar de URN própria, ela nasce por PR no `cabinet-erp-web`.
+ */
+const LOGIN_RECUSADO = TIPO.generico
+
 const TAMANHO_MINIMO_DE_SENHA = 8
 
 export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMethod> {
@@ -38,11 +55,11 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
         // tempo do argon2. A diferença é medível de fora e enumera contas, mesmo
         // com a mensagem idêntica.
         await gastarTempoDeConferencia()
-        throw naoAutenticado(LOGIN_FALHOU)
+        throw naoAutenticado(LOGIN_FALHOU, LOGIN_RECUSADO)
       }
       const senhaConfere = await conferirSenha(pessoa.password_hash, password)
       if (!senhaConfere || !pessoa.active) {
-        throw naoAutenticado(LOGIN_FALHOU)
+        throw naoAutenticado(LOGIN_FALHOU, LOGIN_RECUSADO)
       }
 
       // Id novo depois de autenticar: sem isto, um id plantado antes do login
