@@ -107,6 +107,17 @@ type CorpoDeEscrita = {
   businessRole?: string | null
   businessDocument?: string | null
   foundedOn?: string | null
+  // Bloco 3: os quatro campos da aba `Principal` que descrevem a PESSOA. O RG
+  // leva três (`identityDocument`/`identityIssuer`/`identityIssuerState`), como
+  // no formulário do legado, e continuam campos SOLTOS — não viram objeto, ao
+  // contrário do endereço: quem sabe o número do RG sem saber o órgão continua
+  // sabendo, e colapsá-los para `null` junto perderia isso.
+  personType?: string | null
+  identityDocument?: string | null
+  identityIssuer?: string | null
+  identityIssuerState?: string | null
+  gender?: string | null
+  birthDate?: string | null
   // Os seis da fase 1. `categoryName` e `specifierName` NÃO entram: são
   // derivados do JOIN, e aceitá-los de volta abriria a porta para o nome
   // divergir do id — a mesma decisão que o contrato já tomou em `parentName`.
@@ -494,6 +505,19 @@ function colunasDoCadastro(
     // antes do handler, como o `format: uuid` — está medido no bloco 10. O que
     // chega é data ISO ou `null`, e `null` é o campo em branco.
     ['founded_on', corpo.foundedOn ?? null],
+    // Bloco 3. `person_type` vai por `vazioVira` como os outros textos, e não com
+    // `?? null`: `''` é o que um `<select>` vazio manda, e o `enum` do contrato o
+    // recusaria com 400 antes daqui — mas o handler não depende disso para nunca
+    // gravar string vazia numa coluna que tem `CHECK` de vocabulário.
+    ['person_type', vazioVira(corpo.personType)],
+    ['identity_document', vazioVira(corpo.identityDocument)],
+    ['identity_issuer', vazioVira(corpo.identityIssuer)],
+    ['identity_issuer_state', vazioVira(corpo.identityIssuerState)],
+    ['gender', vazioVira(corpo.gender)],
+    // `birth_date` é `date`, como `founded_on`: `''` não chega porque
+    // `format: date` do contrato recusa antes do handler. O que chega é data ISO
+    // ou `null`, e `null` é o campo em branco.
+    ['birth_date', corpo.birthDate ?? null],
     ['parent_id', corpo.parentId ?? null],
   ]
 }
@@ -626,6 +650,15 @@ function paraDto(linha: LinhaDeParceiro): Record<string, unknown> {
     businessRole: linha.business_role,
     businessDocument: linha.business_document,
     foundedOn: linha.founded_on,
+    // Bloco 3: a pessoa. `birthDate` anda ao lado de `foundedOn` no DTO e NÃO se
+    // confunde com ela — uma é o nascimento de quem está cadastrado, a outra a
+    // fundação da empresa onde essa pessoa trabalha.
+    personType: linha.person_type,
+    identityDocument: linha.identity_document,
+    identityIssuer: linha.identity_issuer,
+    identityIssuerState: linha.identity_issuer_state,
+    gender: linha.gender,
+    birthDate: linha.birth_date,
     stateRegistration: linha.state_registration,
     ruralProducerRegistration: linha.rural_producer_registration,
     // `categoryId`+`categoryName` e `specifierId`+`specifierName` são pares que

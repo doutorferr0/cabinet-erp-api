@@ -1267,6 +1267,256 @@ describe('10. os três endereços e a empregadora', () => {
 
 /** Uma linha de apoio no `kind` pedido. Vai pelo DONO: `catalog_lookups` é da
  * ORGANIZAÇÃO, e este arquivo não exercita a escrita dela. */
+// --- 11. a pessoa: tipo, RG, sexo e nascimento -------------------------------
+
+describe('11. os seis campos do bloco 3', () => {
+  // Valor DISTINTO por campo, pela terceira vez e pelo mesmo motivo: seis
+  // marcadores novos entram num INSERT que já tinha quarenta e nove, e é aí que
+  // uma troca de posição grava o sexo na coluna do órgão expedidor sem o banco
+  // reclamar. `identityIssuer` e `identityIssuerState` são o par mais fácil de
+  // trocar — os dois descrevem o mesmo órgão. Falsificado à mão: trocando os
+  // dois no mapeador, este bloco reprova com `expected 'MG' to be 'SSP'`.
+  const PESSOA = {
+    personType: 'individual',
+    identityDocument: '289456123',
+    identityIssuer: 'SSP',
+    identityIssuerState: 'MG',
+    gender: 'Feminino',
+    birthDate: '1979-11-04',
+  }
+
+  it('os seis voltam campo a campo, pelos três caminhos de leitura', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Pessoa Inteira LTDA', ...PESSOA }))
+
+    expect(criado.personType).toBe(PESSOA.personType)
+    expect(criado.identityDocument).toBe(PESSOA.identityDocument)
+    expect(criado.identityIssuer).toBe(PESSOA.identityIssuer)
+    expect(criado.identityIssuerState).toBe(PESSOA.identityIssuerState)
+    expect(criado.gender).toBe(PESSOA.gender)
+    expect(criado.birthDate).toBe(PESSOA.birthDate)
+
+    // Os três caminhos, não só a resposta do POST — e aqui isso tem uma razão a
+    // mais que nos blocos anteriores: o serializador do Fastify PODA o que o
+    // response schema não declara. Campo com nome trocado no mapeador não
+    // explode, ele SOME, e some igual nos três. Só o teste por HTTP pega isso;
+    // `paraDto` devolve `Record<string, unknown>` e o `tsc` fica verde.
+    const detalhe = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+    })
+    expect(detalhe.statusCode, detalhe.body).toBe(200)
+    expect(detalhe.json().identityDocument).toBe(PESSOA.identityDocument)
+    expect(detalhe.json().identityIssuer).toBe(PESSOA.identityIssuer)
+    expect(detalhe.json().identityIssuerState).toBe(PESSOA.identityIssuerState)
+    expect(detalhe.json().gender).toBe(PESSOA.gender)
+
+    const lista = await app.inject({
+      method: 'GET',
+      url: `/api/partners?q=${encodeURIComponent(String(criado.document))}`,
+      headers: { cookie },
+    })
+    expect(lista.statusCode, lista.body).toBe(200)
+    expect(lista.json().rows[0].personType).toBe(PESSOA.personType)
+    expect(lista.json().rows[0].birthDate).toBe(PESSOA.birthDate)
+  })
+
+  it('`birthDate` e `foundedOn` convivem na mesma linha e não se confundem', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // O ponto do bloco inteiro. `foundedOn` é a fundação da EMPRESA onde a
+    // pessoa trabalha (bloco 2); `birthDate` é o nascimento da PESSOA. Reusar
+    // uma pela outra pareceria economia e apagaria um dos dois — a arquiteta
+    // nasceu em 1979 e a empregadora dela foi fundada em 1998.
+    const criado = await criar(
+      base({
+        legalName: 'Duas Datas LTDA',
+        birthDate: '1979-11-04',
+        foundedOn: '1998-03-17',
+        businessName: 'Metalúrgica Andrade S.A.',
+      }),
+    )
+    expect(criado.birthDate).toBe('1979-11-04')
+    expect(criado.foundedOn).toBe('1998-03-17')
+  })
+
+  it('`birthDate` volta como `YYYY-MM-DD`', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Este caso guarda o FORMATO de saída, e é honesto dizer o que ele NÃO
+    // guarda. O `::text` da consulta segue `founded_on` e `hired_at`, mas o
+    // deslocamento de fuso que ele evita **não é observável por aqui**: medido
+    // nesta branch, sem o `::text` a resposta sai `1979-11-04` tanto em `-03`
+    // quanto em `TZ=Asia/Tokyo`, porque o serializador do Fastify formata a
+    // `Date` por componentes LOCAIS.
+    //
+    // O risco existe uma camada abaixo e foi medido: o driver entrega
+    // `date` como `Date` à meia-noite LOCAL, e `JSON.stringify` puro sobre ela
+    // dá `1979-11-03T15:00:00.000Z` em Tóquio — dia anterior. É a LESTE de
+    // Greenwich, não a oeste como diz o comentário herdado de `consulta.ts`.
+    // Quem depender de `JSON.stringify` em vez do serializador do schema perde
+    // o dia; o `::text` é o que torna isso impossível de acontecer.
+    const criado = await criar(base({ legalName: 'Dia Exato LTDA', birthDate: '1979-11-04' }))
+    expect(criado.birthDate).toBe('1979-11-04')
+
+    const detalhe = await app.inject({
+      method: 'GET',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+    })
+    expect(detalhe.json().birthDate).toBe('1979-11-04')
+  })
+
+  it('`birthDate` que não é data é 400 no schema, antes do handler', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Sem o `format: date` aplicado, `'abacaxi'` chegaria ao INSERT e o Postgres
+    // responderia `22007` — 500 no lugar de um campo recusado.
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({ legalName: 'Data Torta LTDA', birthDate: 'abacaxi' }),
+    })
+    expect(r.statusCode, r.body).toBe(400)
+  })
+
+  it('`personType` fora do vocabulário é 400 no schema, não 500 do CHECK', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // O contrato fecha o vocabulário (`individual`/`company`) e o `CHECK` da
+    // `0029` o guarda no banco. Quem tem de responder é o SCHEMA, com 400: se o
+    // `enum` não fosse aplicado, o `CHECK` reprovaria com `23514` e a tela
+    // receberia 500 por um combo mal preenchido. O contraste com o caso de cima
+    // é o que prova que o 400 vem do vocabulário e não do corpo inteiro —
+    // `individual` passa e grava.
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({ legalName: 'Terceiro Tipo LTDA', personType: 'juridica' }),
+    })
+    expect(r.statusCode, r.body).toBe(400)
+  })
+
+  it('a UF do RG é separada da UF do endereço — as duas divergem na mesma linha', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Quem tirou o RG em Minas e mora em São Paulo. Reusar `address.state`
+    // apagaria uma das duas, e o operador não teria como perceber: a tela
+    // mostraria `SP` nos dois combos e pareceria certo.
+    const criado = await criar(
+      base({
+        legalName: 'Mudou de Estado LTDA',
+        identityIssuerState: 'MG',
+        address: {
+          zipCode: '01310100',
+          street: 'Av. Paulista',
+          number: '1000',
+          complement: null,
+          district: 'Bela Vista',
+          city: 'São Paulo',
+          state: 'SP',
+        },
+      }),
+    )
+    expect(criado.identityIssuerState).toBe('MG')
+    expect((criado.address as unknown as { state: string }).state).toBe('SP')
+  })
+
+  it('gravar sem tocar nos seis NÃO apaga nenhum deles', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Mantém a Pessoa LTDA', ...PESSOA }))
+
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: { ...corpoDe(criado), legalName: 'Manteve a Pessoa LTDA' },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().legalName).toBe('Manteve a Pessoa LTDA')
+    expect(r.json().personType).toBe(PESSOA.personType)
+    expect(r.json().identityDocument).toBe(PESSOA.identityDocument)
+    expect(r.json().identityIssuer).toBe(PESSOA.identityIssuer)
+    expect(r.json().identityIssuerState).toBe(PESSOA.identityIssuerState)
+    expect(r.json().gender).toBe(PESSOA.gender)
+    expect(r.json().birthDate).toBe(PESSOA.birthDate)
+  })
+
+  it('omitidos são apagados — o PUT é integral no bloco 3 também', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Perde a Pessoa LTDA', ...PESSOA }))
+
+    const corpo = corpoDe(criado)
+    for (const campo of [
+      'personType',
+      'identityDocument',
+      'identityIssuer',
+      'identityIssuerState',
+      'gender',
+      'birthDate',
+    ]) {
+      delete corpo[campo]
+    }
+
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: corpo,
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json().personType).toBeNull()
+    expect(r.json().identityDocument).toBeNull()
+    expect(r.json().identityIssuer).toBeNull()
+    expect(r.json().identityIssuerState).toBeNull()
+    expect(r.json().gender).toBeNull()
+    expect(r.json().birthDate).toBeNull()
+  })
+
+  it('texto em branco vira null, não string vazia', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // Campo limpo pelo operador chega como `''`. Gravado como string vazia, ele
+    // deixa de ser "em branco" para toda consulta que testa `IS NULL` — e no
+    // `person_type` seria pior: `''` não está no `CHECK`, e o INSERT viraria
+    // `23514`, ou seja 500 por um combo limpo.
+    const criado = await criar(
+      base({
+        legalName: 'Tudo em Branco LTDA',
+        identityDocument: '',
+        identityIssuer: '',
+        identityIssuerState: '',
+        gender: '',
+      }),
+    )
+    expect(criado.identityDocument).toBeNull()
+    expect(criado.identityIssuer).toBeNull()
+    expect(criado.gender).toBeNull()
+  })
+
+  it('nenhum dos seis é ordenável nem filtrável — publicar dado não é publicar consulta', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    // A decisão está escrita na `0029` (sem índice) e na whitelist de
+    // `consulta.ts`. Sem este caso, "não entra em sortBy" é comentário; com ele,
+    // acrescentar `birthDate` à whitelist sem querer fica vermelho. E a recusa é
+    // em VOZ ALTA: devolver a lista inteira com a tela mostrando o filtro
+    // aplicado seria pior que 400.
+    const ordenada = await app.inject({
+      method: 'GET',
+      url: '/api/partners?sortBy=birthDate',
+      headers: { cookie },
+    })
+    expect(ordenada.statusCode, ordenada.body).toBe(400)
+
+    const filtros = encodeURIComponent(
+      JSON.stringify([{ id: 'identityDocument', operator: 'iLike', value: '289' }]),
+    )
+    const filtrada = await app.inject({
+      method: 'GET',
+      url: `/api/partners?filters=${filtros}`,
+      headers: { cookie },
+    })
+    expect(filtrada.statusCode, filtrada.body).toBe(400)
+  })
+})
+
 async function criarLookup(kind: string, nome: string): Promise<string> {
   // `code` é UNIQUE por `kind` (`uq_catalog_lookups_kind_code`) e os casos
   // dividem o mesmo banco: dois "Arquiteto" colidiriam no segundo caso.
@@ -1308,6 +1558,15 @@ function corpoDe(linha: Record<string, unknown>): Record<string, unknown> {
     businessRole: linha.businessRole ?? null,
     businessDocument: linha.businessDocument ?? null,
     foundedOn: linha.foundedOn ?? null,
+    // Bloco 3: a pessoa. Mesma razão dos de cima — a tela devolve a linha
+    // inteira, e sem eles o caso de "gravar sem tocar" mediria um corpo que
+    // nenhum formulário manda.
+    personType: linha.personType ?? null,
+    identityDocument: linha.identityDocument ?? null,
+    identityIssuer: linha.identityIssuer ?? null,
+    identityIssuerState: linha.identityIssuerState ?? null,
+    gender: linha.gender ?? null,
+    birthDate: linha.birthDate ?? null,
     // Os seis da fase 1 entram aqui porque é isto que o front faz: devolve a
     // linha inteira e muda uma coisa só. Sem eles, o caso de "gravar sem tocar"
     // testaria um corpo que nenhuma tela manda.
