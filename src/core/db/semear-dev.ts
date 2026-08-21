@@ -28,6 +28,7 @@
  */
 
 import { Pool } from 'pg'
+import type { Kind } from '../../modules/catalogo/lookups.ts'
 import { protegerSenha } from '../auth/senha.ts'
 import { comEmpresa } from '../tenancy/contexto.ts'
 import { urlDoBanco } from './ambiente.ts'
@@ -60,6 +61,8 @@ export type Semeadura = {
   colaborador: { id: string; email: string; senha: string }
   produtos: number
   parceiros: number
+  /** Itens de `catalog_lookups`, e em quantos kinds — o resumo imprime os dois. */
+  apoios: { itens: number; kinds: number }
   grafo: Array<{ empresa: string; resumo: ResumoDaEmpresa }>
 }
 
@@ -117,6 +120,10 @@ export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
     colaborador: { ...colaborador, senha: SENHA },
     produtos: produtos.length,
     parceiros: 4,
+    apoios: {
+      itens: APOIOS_SEMEADOS.length,
+      kinds: new Set(APOIOS_SEMEADOS.map(([kind]) => kind)).size,
+    },
     grafo,
   }
 }
@@ -197,19 +204,85 @@ async function vincular(pool: Pool, empresaId: string, colaboradorId: string): P
   })
 }
 
-/** Os apoios que os combos da tela pedem. Da ORGANIZAÇÃO — valem para o grupo. */
+/**
+ * Os apoios que os combos da tela pedem. Da ORGANIZAÇÃO — valem para o grupo.
+ *
+ * **`Record<Kind, …>`, e é aí que está a guarda.** A semente cobria quatro dos
+ * dez kinds; `MARCA`, `FABRICA`, `TIPO_PRODUTO`, `CATEGORIA_CLIENTE`,
+ * `ORGAO_REGISTRO` e `CATEGORIA_PROFISSIONAL` abriam VAZIOS no par local. Combo
+ * vazio não tem cara de "falta semente", tem cara de tela quebrada — e o único
+ * caminho que sobrava era o `+...`, cadastrando à mão o que devia vir pronto.
+ *
+ * O tipo vem de `KINDS`, no módulo, por `import type` — apagado na execução,
+ * então não há aresta de runtime de `core` para `modules`, só a cobrança do
+ * compilador. **Kind novo na lista de lá não compila aqui até ganhar semente**,
+ * que é o oposto de uma cópia da lista envelhecendo em silêncio.
+ *
+ * Os nomes são de mentira e do domínio (iluminação): quem abre o par local
+ * precisa reconhecer o combo, não decorar um `Item 1`.
+ */
+const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
+  SETOR: [
+    ['COM', 'Comercial'],
+    ['ADM', 'Administrativo'],
+  ],
+  CARGO: [
+    ['CONS', 'Consultor(a) de Vendas'],
+    ['GER', 'Gerente'],
+  ],
+  AMBIENTE: [
+    ['SALA', 'Sala de Estar'],
+    ['COZ', 'Cozinha'],
+  ],
+  TIPO_PECA: [
+    ['PEND', 'Pendente'],
+    ['SPOT', 'Spot'],
+  ],
+  // Os três do produto. Sem eles, o formulário de produto abre com marca,
+  // fábrica e tipo em branco — e desde que a escrita de produto saiu do mock
+  // (web#282) isso é a primeira coisa que quem mede o par local encontra.
+  MARCA: [
+    ['EVOLED', 'EvoLED'],
+    ['STELLA', 'Stella Iluminação'],
+  ],
+  FABRICA: [
+    ['EVOLED', 'EvoLED Indústria'],
+    ['LUMBR', 'Lumen Brasil'],
+  ],
+  TIPO_PRODUTO: [
+    ['LUM', 'Luminária'],
+    ['FITA', 'Fita de LED'],
+    ['PERF', 'Perfil de Alumínio'],
+    ['DRV', 'Driver / Fonte'],
+  ],
+  // Os três da fase 1 dos Cadastros (ADR-011).
+  CATEGORIA_CLIENTE: [
+    ['ARQ', 'Arquiteto(a)'],
+    ['CONSTR', 'Construtora'],
+    ['FINAL', 'Consumidor Final'],
+  ],
+  // CREA, CAU e CFT são os órgãos que o legado usa neste campo.
+  ORGAO_REGISTRO: [
+    ['CREA', 'CREA'],
+    ['CAU', 'CAU'],
+    ['CFT', 'CFT'],
+  ],
+  CATEGORIA_PROFISSIONAL: [
+    ['ARQ', 'Arquiteto(a)'],
+    ['DESIGN', 'Designer de Interiores'],
+    ['ENG', 'Engenheiro(a)'],
+  ],
+}
+
+/** Achatado para a inserção — a forma de tabela que o `INSERT` pede. */
+export const APOIOS_SEMEADOS: Array<[kind: Kind, code: string, nome: string]> = Object.entries(
+  APOIOS,
+).flatMap(([kind, itens]) =>
+  itens.map(([code, nome]) => [kind as Kind, code, nome] as const),
+) as Array<[kind: Kind, code: string, nome: string]>
+
 async function lookups(pool: Pool): Promise<void> {
-  const apoios: Array<[kind: string, code: string, nome: string]> = [
-    ['SETOR', 'COM', 'Comercial'],
-    ['SETOR', 'ADM', 'Administrativo'],
-    ['CARGO', 'CONS', 'Consultor(a) de Vendas'],
-    ['CARGO', 'GER', 'Gerente'],
-    ['AMBIENTE', 'SALA', 'Sala de Estar'],
-    ['AMBIENTE', 'COZ', 'Cozinha'],
-    ['TIPO_PECA', 'PEND', 'Pendente'],
-    ['TIPO_PECA', 'SPOT', 'Spot'],
-  ]
-  for (const [kind, code, nome] of apoios) {
+  for (const [kind, code, nome] of APOIOS_SEMEADOS) {
     const { rowCount } = await pool.query(
       'SELECT 1 FROM catalog_lookups WHERE kind = $1 AND code = $2',
       [kind, code],
@@ -408,6 +481,9 @@ if (process.argv[1] === import.meta.filename) {
         `  empresas:    ${s.empresas.map((e) => `${e.code} (${e.nome})`).join(' · ')}`,
         `  colaborador: ${s.colaborador.email} / ${s.colaborador.senha}`,
         `  produtos:    ${s.produtos} × 2 variantes · parceiros: ${s.parceiros}`,
+        // Impresso porque combo vazio no par local parece defeito de tela, e a
+        // primeira pergunta de quem o vê tem de ter resposta AQUI.
+        `  apoios:      ${s.apoios.itens} item(ns) em ${s.apoios.kinds} kind(s)`,
         ...s.grafo.map(
           ({ empresa, resumo }) =>
             `  ${empresa.padEnd(11)}${resumo.orcamentos} orçamento(s) · ${resumo.pedidos} pedido(s) · ` +
