@@ -2938,6 +2938,11 @@ export interface operations {
             query?: {
                 q?: string;
                 kind?: string;
+                /**
+                 * @description Whitelist: `kind`, `name`, `active`. Campo fora dela é 400.
+                 *
+                 *     Esta operação NÃO publica `filters` — o recorte por `kind` é parâmetro próprio, porque toda tela que abre uma lista de apoio já sabe qual quer.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -3234,6 +3239,11 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /**
+                 * @description Whitelist: `code`, `description`, `active`. Campo fora dela é 400.
+                 *
+                 *     É a MESMA de `filters` — os três campos planos do `ProductDto`. `productTypeName`/`brandName` ficam de fora dos dois: vêm de junção com a lista de apoio, e o par `id`+`name` publicado no DTO existe para a tela MOSTRAR, não para o servidor indexar.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -3537,6 +3547,11 @@ export interface operations {
             query?: {
                 role?: string;
                 q?: string;
+                /**
+                 * @description Whitelist: `code`, `legalName`, `tradeName`, `document`, `active`, `parentId`. Campo fora dela é 400.
+                 *
+                 *     É a MESMA de `filters`. `categoryName`, `parentName` e `specifierName` ficam de fora dos dois — são junções, como em produtos. `parentId` está aqui porque a hierarquia sai por `filters`, e não por um caminho aninhado.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -3773,6 +3788,11 @@ export interface operations {
     ListStockMovements: {
         parameters: {
             query?: {
+                /**
+                 * @description Whitelist: `occurredAt`, `delta`, `reason`. Campo fora dela é 400.
+                 *
+                 *     `occurredAt` é o padrão, e descendente: kardex se lê do mais recente para trás.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -4380,6 +4400,11 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /**
+                 * @description Whitelist: `name`, `sector`, `jobTitle`, `active`. Campo fora dela é 400.
+                 *
+                 *     `sector` e `jobTitle` são listas de apoio resolvidas por junção, e entram porque a listagem de pessoas é organizada por elas — é a exceção que o par `id`+`name` justifica quando a coluna É o critério de leitura.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -4656,6 +4681,11 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /**
+                 * @description Whitelist: `number`, `customerName`, `projectName`, `issuedAt`, `expiresAt`. Campo fora dela é 400.
+                 *
+                 *     É a MESMA de `filters` — inclusive `customerName` e `projectName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -4871,6 +4901,11 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /**
+                 * @description Whitelist: `name`, `sort`, `active`. Campo fora dela é 400.
+                 *
+                 *     `sort` é a ordem manual do funil, e é por ela que o quadro desenha as colunas.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -5192,6 +5227,11 @@ export interface operations {
                 /** @description `true` = só as ABERTAS (estágio sem `isWon` nem `isLost`). Ausente = todas. É filtro por PROPRIEDADE do estágio, não por lista de ids: a tela não pode montar a lista de estágios ganhos de cada funil para depois pedir o resto. */
                 open?: boolean;
                 q?: string;
+                /**
+                 * @description Whitelist: `name`, `partnerName`, `stageName`, `expectedValueCents`, `expectedCloseDate`, `stageChangedAt`. Campo fora dela é 400.
+                 *
+                 *     **NÃO é a mesma de `filters`:** `expectedValueCents` ordena e não filtra. A ordem por centavos é a mesma que por reais, mas o FILTRO não tem variante de dinheiro — `1000` traria R$ 10,00 para quem procura mil reais. É a primeira das duas subtrações do contrato; a outra é a obra, ao contrário.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -5476,6 +5516,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description Whitelist: `name`, `active`. Campo fora dela é 400. */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -5671,6 +5712,11 @@ export interface operations {
                 /** @description Proposto. Só as atividades deste responsável. É o recorte que uma tela de "minhas atividades" pede, e ele não se monta no cliente: o front não tem a lista inteira em mãos. */
                 assigneeEmployeeId?: string;
                 q?: string;
+                /**
+                 * @description Whitelist: `dueDate`, `doneAt`, `kind`, `title`. Campo fora dela é 400.
+                 *
+                 *     `assigneeName` fica de fora: é junção com o colaborador. Esta operação NÃO publica `filters`, e pedir o parâmetro é 400 — a agenda recorta por `entityType`/`entityId`, que são caminho, não filtro.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
@@ -6056,6 +6102,11 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /**
+                 * @description Whitelist: `number`, `customerName`, `projectName`, `issuedAt`. Campo fora dela é 400.
+                 *
+                 *     A MESMA de `filters`, e a mesma do orçamento menos `expiresAt` — pedido não vence.
+                 */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
