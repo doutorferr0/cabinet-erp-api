@@ -256,6 +256,81 @@ describe('4. a listagem e a sua fronteira', () => {
     expect(lista.rows.every((o) => o.customerId === banco.cenario.parceiroAbacaxi)).toBe(true)
   })
 
+  it('`sortBy=customerName` ordena pelo nome que a TELA lê, não pelo uuid', async () => {
+    // O contrato publica `customerName` no `sortBy` (web#280) porque o próprio
+    // `WorkDto` diz que o campo existe "para a listagem de obras mostrar de quem
+    // é". Ordenar por `customerId` não substitui: é uuid, e ordem de uuid não
+    // significa nada para quem lê a tela.
+    //
+    // O campo sai de `cli.legal_name`, do `LEFT JOIN partners` — mesma forma que
+    // `partnerName` em `/api/crm/opportunities`, que já ordenava assim.
+    //
+    // **O cenário tem UM parceiro por empresa**, e com um nome só a comparação
+    // com a lista ordenada passa sem medir nada. Por isso o segundo cliente é
+    // criado aqui, pela rota de verdade, e a asserção de nomes distintos vem
+    // ANTES da de ordem: sem ela, este caso seria decoração.
+    const segundo = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: {
+        document: '99000000000191',
+        legalName: 'AAA Cliente da Ordem LTDA',
+        tradeName: null,
+        email: null,
+        isCustomer: true,
+        isSupplier: false,
+        isProfessional: false,
+        code: null,
+        paymentTerms: null,
+        active: true,
+      },
+    })
+    expect(segundo.statusCode, segundo.body).toBe(201)
+    const { id: clienteDaOrdem } = segundo.json() as { id: string }
+
+    await criada({ description: 'OBRA DA ORDEM A' })
+    await criada({ customerId: clienteDaOrdem, description: 'OBRA DA ORDEM B' })
+
+    const crescente = await app.inject({
+      method: 'GET',
+      url: '/api/works?sortBy=customerName&pageSize=100',
+      headers: { cookie },
+    })
+    expect(crescente.statusCode, crescente.body).toBe(200)
+    const nomes = (crescente.json() as { rows: Obra[] }).rows.map((o) => o.customerName ?? '')
+
+    expect(new Set(nomes).size, 'sem dois nomes distintos a ordem não se prova').toBeGreaterThan(1)
+    expect(nomes).toEqual([...nomes].sort((a, b) => a.localeCompare(b)))
+    expect(nomes[0]).toBe('AAA Cliente da Ordem LTDA')
+
+    const decrescente = await app.inject({
+      method: 'GET',
+      url: '/api/works?sortBy=customerName&sortDesc=true&pageSize=100',
+      headers: { cookie },
+    })
+    expect(decrescente.statusCode, decrescente.body).toBe(200)
+    expect((decrescente.json() as { rows: Obra[] }).rows.map((o) => o.customerName ?? '')).toEqual(
+      [...nomes].reverse(),
+    )
+  })
+
+  it('`customerName` ordena mas NÃO filtra — as duas listas do contrato divergem', async () => {
+    // Enquanto `sortBy` e `filters` foram o MESMO mapa, acrescentar um campo à
+    // ordenação ligava o filtro de brinde. O contrato publica os dois diferentes
+    // desde a web#280, e é esta asserção que trava a volta do mapa único.
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/works?filters=${encodeURIComponent(
+        JSON.stringify([
+          { field: 'customerName', operator: 'eq', value: 'AAA Cliente da Ordem LTDA' },
+        ]),
+      )}`,
+      headers: { cookie },
+    })
+    expect(r.statusCode, r.body).toBe(400)
+  })
+
   it('as três recusas que não viram silêncio: whitelist, vocabulário e teto de página', async () => {
     for (const qs of [
       '?sortBy=address', // objeto no DTO, não resolve caminho pontuado

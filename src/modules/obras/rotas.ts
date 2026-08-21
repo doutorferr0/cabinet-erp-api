@@ -32,7 +32,7 @@ import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 
 /**
- * A whitelist que o contrato publica — a MESMA para `sortBy` e `filters`.
+ * O que o `filters` deste recurso aceita — e SÓ ele, desde a web#280.
  *
  * `customerId` está aqui porque é assim que a tela pede "as obras deste cliente":
  * por `filters`, e não por um caminho aninhado em parceiro. É também o único
@@ -40,14 +40,40 @@ import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
  *
  * `address` NÃO entra, e pela razão de sempre: é objeto no DTO, `sortBy` não sabe
  * resolver caminho pontuado, e publicar um `addressCity` plano só para ordenar
- * daria dois nomes para o mesmo dado. `customerName` também não: é derivado do
- * JOIN, e ordenar por ele exigiria índice numa coluna que não existe aqui.
+ * daria dois nomes para o mesmo dado.
  */
-const CAMPOS: MapaDeCampos = {
+const FILTRAVEIS: MapaDeCampos = {
   customerId: { coluna: 'w.customer_id', variante: 'uuid' },
   description: { coluna: 'w.description', variante: 'text' },
   workType: { coluna: 'w.work_type', variante: 'text' },
   active: { coluna: 'w.active', variante: 'boolean' },
+}
+
+/**
+ * O que o `sortBy` aceita: os quatro de cima MAIS `customerName`.
+ *
+ * **As duas listas eram a mesma constante, e o comentário dela dizia que
+ * `customerName` não entrava porque "ordenar por ele exigiria índice numa coluna
+ * que não existe aqui".** A objeção não se sustentava: `/api/crm/opportunities`
+ * ordena por `partnerName`, que é `parceiro.legal_name` de um `LEFT JOIN
+ * partners` — exatamente a forma deste `cli.legal_name`. O que faltava era a
+ * SEPARAÇÃO dos dois mapas, que só existe desde a #58/#62; com um mapa só,
+ * acrescentar ao `sortBy` ligava o filtro de brinde, e aí a objeção certa não
+ * era o índice, era o filtro que o contrato não publica.
+ *
+ * O motivo de ele entrar está escrito no contrato, no próprio `WorkDto`:
+ * `customerName` existe "para a listagem de obras mostrar de quem é". Coluna
+ * feita para a listagem que a listagem não ordena obriga a tela a escolher entre
+ * cabeçalho morto e 400 no clique. `customerId` não substitui — é uuid, e ordem
+ * de uuid não significa nada para quem lê.
+ *
+ * **Ordenar e filtrar não são a mesma pergunta:** filtrar por nome seria a
+ * segunda forma de perguntar o que `customerId` já responde (o combo escolhe o
+ * cliente e manda o id), enquanto ordenar acontece sobre o que já veio.
+ */
+const ORDENAVEIS: MapaDeCampos = {
+  ...FILTRAVEIS,
+  customerName: { coluna: 'cli.legal_name', variante: 'text' },
 }
 
 /** `q` procura pelo nome que o operador deu à obra — é o que ele decorou. */
@@ -113,10 +139,11 @@ export function rotasDeObras(): Record<string, RouteHandlerMethod> {
       // mesmo sem empresa, senão o mesmo pedido errado responderia 400 numa
       // sessão e 200 vazio na outra.
       const recorte = recortar(req.query as PedidoDeLista, {
-        campos: CAMPOS,
-        // `/api/works` publica `filters`, e a whitelist é a MESMA do `sortBy` —
-        // o contrato diz isso na descrição do parâmetro. Explícito, não herdado.
-        filtraveis: CAMPOS,
+        campos: ORDENAVEIS,
+        // As duas listas DIVERGEM aqui, e o contrato diz isso nas duas
+        // descrições: `sortBy` aceita `customerName`, `filters` não. Passar o
+        // mesmo mapa nos dois ligaria o filtro que o contrato não publica.
+        filtraveis: FILTRAVEIS,
         buscaEm: BUSCA_EM,
         ordemPadrao: 'description',
       })
