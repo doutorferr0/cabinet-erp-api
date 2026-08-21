@@ -44,7 +44,6 @@ import {
   conflito,
   type ErroDeCampo,
   naoEncontrado,
-  pedidoInvalido,
   semEmpresaAtiva,
   TIPO,
 } from '../../core/http/problema.ts'
@@ -163,7 +162,6 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
   return {
     ListEmployees: async (req, reply) => {
       const consulta = req.query as PedidoDeLista
-      recusarFiltroNaoPublicado(consulta)
 
       // O recorte é calculado ANTES de olhar a conexão, como nas outras
       // listagens: `sortBy` inválido é 400 mesmo sem empresa ativa, senão o
@@ -381,27 +379,6 @@ async function exigirFicha(cliente: PoolClient, id: string): Promise<LinhaDaFich
   const linha = await fichaPorId(cliente, id)
   if (linha === null) throw naoEncontrado('Colaborador não encontrado.')
   return linha
-}
-
-/**
- * `filters` não é parâmetro desta operação — e recusar é melhor que servir.
- *
- * `/api/partners` e `/api/products` publicam `filters` no contrato; **este
- * caminho declara só `q`, `sortBy`, `sortDesc`, `page` e `pageSize`**. O
- * `recortar` aplicaria o filtro se ele chegasse, porque a fronteira é uma só e
- * não sabe qual recurso a chamou — então quem sabe é o recurso, aqui, do mesmo
- * jeito que `/api/partners` recusa `role` desconhecido.
- *
- * 400 e não silêncio: aceitar faria este servidor oferecer uma capacidade que o
- * contrato não descreve e que o cliente gerado não sabe pedir — e ignorar faria a
- * lista voltar inteira com a tela exibindo a condição que ninguém aplicou.
- */
-function recusarFiltroNaoPublicado(consulta: PedidoDeLista): void {
-  if (consulta.filters === undefined && consulta.joinOperator === undefined) return
-  throw pedidoInvalido(
-    '`/api/employees` não publica `filters`; o contrato declara q, sortBy, sortDesc, page e pageSize.',
-    TIPO.filtroInvalido,
-  )
 }
 
 /** O nível ORGANIZAÇÃO. Nome e e-mail são obrigatórios; o e-mail é a credencial. */

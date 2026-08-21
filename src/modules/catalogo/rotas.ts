@@ -159,6 +159,8 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
       // 200 vazio na outra.
       const recorte = recortar(req.query as PedidoDeLista, {
         campos: CAMPOS,
+        // `/api/products` publica `filters` com a MESMA whitelist do `sortBy`.
+        filtraveis: CAMPOS,
         buscaEm: BUSCA_EM,
         ordemPadrao: 'code',
       })

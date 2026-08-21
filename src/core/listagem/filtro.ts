@@ -47,8 +47,9 @@ type Condicao = { field?: string; operator?: string; value?: unknown }
  * `filters` (array JSON url-encoded) + `joinOperator` → uma expressão SQL, ou
  * `null` quando não veio filtro nenhum.
  *
- * `campos` indefinido = **o recurso não publica `filters`**. Aí o filtro que
- * chegar é 400, em vez de resposta larga demais.
+ * `campos` indefinido = **o recurso não publica `filters`** (é o
+ * `PlanoDeLista.filtraveis` ausente). Aí o filtro que chegar é 400, em vez de
+ * resposta larga demais.
  */
 export function sqlDoFiltro(
   bruto: string | undefined,
@@ -56,10 +57,16 @@ export function sqlDoFiltro(
   campos: MapaDeCampos | undefined,
   p: Parametros,
 ): string | null {
-  if (bruto === undefined || bruto === '') return null
+  // A recusa vem ANTES do atalho de "não veio filtro", e a ordem é o que faz
+  // `joinOperator` sozinho também ser 400 em recurso que não publica nenhum dos
+  // dois. Invertida, ele passaria calado: `bruto` é `undefined`, a função
+  // devolveria `null` e o parâmetro não publicado teria sido aceito — que é
+  // metade do defeito da #62, e a metade que não deixa rastro na resposta.
   if (campos === undefined) {
+    if (bruto === undefined && juncaoBruta === undefined) return null
     throw pedidoInvalido('Este recurso não publica o parâmetro filters.', TIPO.filtroInvalido)
   }
+  if (bruto === undefined || bruto === '') return null
 
   let pedidos: unknown
   try {

@@ -65,6 +65,29 @@ const CAMPOS: MapaDeCampos = {
   stageChangedAt: { coluna: 'o.stage_changed_at', variante: 'date' },
 }
 
+/**
+ * O que `/api/crm/opportunities` publica em `filters`: **`CAMPOS` MENOS
+ * `expectedValueCents`**.
+ *
+ * A subtração é do CONTRATO, que a escreve na descrição do parâmetro e diz o
+ * porquê: dinheiro trafega em centavos e o filtro não tem variante que converta
+ * na borda, então `1000` procuraria R$ 10,00 enquanto quem digitou procurava mil
+ * reais — resultado errado sem sintoma nenhum, que é o pior modo de falhar.
+ *
+ * **Ordenar por valor continua permitido**, e isso não é incoerência: ordenação
+ * não interpreta o número que o operador digita, porque ele não digita número
+ * nenhum — clica no cabeçalho.
+ *
+ * Escrito por SUBTRAÇÃO e não como lista à parte de propósito: lista nova
+ * copiada à mão sairia de sincronia com `CAMPOS` na primeira coluna
+ * acrescentada, e o campo novo ficaria filtrável sem ninguém decidir isso. Assim,
+ * campo novo entra nos dois e quem quiser tirá-lo do filtro tem de vir aqui e
+ * escrever o nome — que é exatamente o peso que a decisão merece.
+ */
+const FILTRAVEIS: MapaDeCampos = Object.fromEntries(
+  Object.entries(CAMPOS).filter(([nome]) => nome !== 'expectedValueCents'),
+)
+
 const BUSCA_EM = ['o.name', 'parceiro.legal_name', 'o.contact_name'] as const
 
 const COLUNAS = `o.id, o.name, o.pipeline_id, f.name AS pipeline_name,
@@ -146,6 +169,7 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
 
       const recorte = recortar(consulta, {
         campos: CAMPOS,
+        filtraveis: FILTRAVEIS,
         buscaEm: BUSCA_EM,
         ordemPadrao: 'name',
         // Filtros combináveis, todos opcionais — e todos com valor LIGADO, nunca

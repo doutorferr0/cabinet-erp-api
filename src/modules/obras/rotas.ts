@@ -114,6 +114,9 @@ export function rotasDeObras(): Record<string, RouteHandlerMethod> {
       // sessão e 200 vazio na outra.
       const recorte = recortar(req.query as PedidoDeLista, {
         campos: CAMPOS,
+        // `/api/works` publica `filters`, e a whitelist é a MESMA do `sortBy` —
+        // o contrato diz isso na descrição do parâmetro. Explícito, não herdado.
+        filtraveis: CAMPOS,
         buscaEm: BUSCA_EM,
         ordemPadrao: 'description',
       })

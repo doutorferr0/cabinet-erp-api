@@ -192,6 +192,8 @@ export async function listar(
 ): Promise<{ linhas: LinhaDeParceiro[]; total: number }> {
   const recorte = recortar(pedido, {
     campos: CAMPOS,
+    // `/api/partners` publica `filters` com a MESMA whitelist do `sortBy`.
+    filtraveis: CAMPOS,
     buscaEm: BUSCA_EM,
     ordemPadrao: 'legalName',
     // O recorte de papel não leva valor ligado: a coluna sai da whitelist
