@@ -73,7 +73,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
   })
 
   app.setNotFoundHandler((req, reply) => {
-    const erro = new ErroHttp(404, 'Not Found', 'Este caminho não existe no contrato.')
+    const erro = new ErroHttp(404, 'Este caminho não existe no contrato.')
     return reply.code(404).type('application/problem+json').send(corpoDoProblema(erro, req.url))
   })
 
@@ -151,11 +151,9 @@ function traduzir(erro: unknown): ErroHttp {
   if (typeof comStatus?.statusCode === 'number' && comStatus.statusCode < 500) {
     // Erro de validação do próprio Fastify (schema do contrato): a mensagem dele
     // é útil e não expõe nada — diz qual campo está errado.
-    return new ErroHttp(
-      comStatus.statusCode,
-      comStatus.statusCode === 400 ? 'Bad Request' : 'Error',
-      comStatus.message ?? 'Pedido inválido.',
-    )
+    // O título sai do status, e não mais de um `'Error'` escrito aqui — quem
+    // decide o texto é a tabela do contrato. Ver `tituloDe`.
+    return new ErroHttp(comStatus.statusCode, comStatus.message ?? 'Pedido inválido.')
   }
-  return new ErroHttp(500, 'Internal Server Error', 'Erro interno.')
+  return new ErroHttp(500, 'Erro interno.')
 }
