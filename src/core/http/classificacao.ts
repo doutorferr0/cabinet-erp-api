@@ -66,14 +66,30 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Quem dá acesso a quem. Vínculo é o que decide o papel dos outros, então ele
   // não pode ser escrito por quem o papel limita.
   ['/api/employees', 'admin'],
-  // Lookups são do grupo: setor, cargo, unidade. Sem escrita no contrato de hoje
-  // — a linha existe para que a primeira já nasça no lugar certo.
-  ['/api/catalog-lookups', 'admin'],
 
   // Cadastro-mestre: produto, variante e estoque valem para a organização
   // inteira, e o preço/saldo por empresa pende deles.
   ['/api/products', 'operator-full'],
   ['/api/variants', 'operator-full'],
+  // As LISTAS DE APOIO entram aqui pelo mesmo critério, e a linha desceu para
+  // este bloco em 2026-08-20 para que ele fique visível (issue #66). Ela nasceu
+  // em `admin` quando não havia escrita no contrato — "nasce FECHADA", a regra
+  // do bloco de baixo, que funcionou. A segunda metade dela é que faltou: a
+  // escrita chegou na #38 e ninguém abriu a linha de propósito, então `admin`
+  // era herança, não decisão.
+  //
+  // Decidido com o user: `operator-full`. `catalog_lookups` é tabela GLOBAL —
+  // sem `tenant_id` e sem RLS, e a `0022` diz isso por escrito. Um nome digitado
+  // errado no `+...` não fica na empresa de quem errou: reaparece no combo de
+  // todas elas, nas 19 telas, e o RLS não recorta nada porque não há coluna a
+  // recortar. Isso é, palavra por palavra, o critério de `operator-full` — "o
+  // cadastro que vale para o grupo inteiro, onde o erro de um vaza para todo
+  // mundo" —, o mesmo que já põe `/api/products` e `/api/variants` aqui.
+  //
+  // NÃO é `operator-sales`, e o argumento da OBRA (abaixo) é justamente o que
+  // mostra por quê: ele vale lá porque obra TEM `tenant_id`, e o erro fica dentro
+  // do tenant de quem errou. Aqui não fica.
+  ['/api/catalog-lookups', 'operator-full'],
 
   // Operacional de venda.
   ['/api/quotes', 'operator-sales'],

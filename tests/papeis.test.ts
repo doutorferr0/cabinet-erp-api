@@ -317,6 +317,21 @@ const produto = () => ({
   active: true,
 })
 
+/**
+ * O `+...` do combo. `catalog_lookups` é tabela GLOBAL — sem `tenant_id`, sem
+ * RLS —, e é por isso que ela cai no mesmo degrau de produto e variante: o nome
+ * errado não fica na empresa de quem errou.
+ *
+ * Nome irrepetível por caso porque `uq_catalog_lookups_kind_nome` (`0022`) é
+ * único entre os ATIVOS do kind, e é global — dois casos com "Marca Nova"
+ * dariam 409 no segundo, e o 409 pareceria a recusa que se está medindo.
+ */
+const lookup = () => ({
+  kind: 'MARCA',
+  name: `Marca do Papel ${randomUUID().slice(0, 8)}`,
+  active: true,
+})
+
 const colaborador = () => ({
   name: 'Pessoa criada por papel',
   document: null,
@@ -372,6 +387,17 @@ describe('2. `operator-sales` vende e não mexe no cadastro-mestre', () => {
   it('é recusado em produto — catálogo vale para o grupo inteiro', async () => {
     esperarRecusaPorPapel(await escrever(porPapel['operator-sales'], '/api/products', produto()))
   })
+
+  it('é recusado na LISTA DE APOIO pelo mesmo motivo que em produto', async () => {
+    // Decidido com o user em 2026-08-20 (issue #66), e é a metade da decisão que
+    // custa: quem vende NÃO cadastra o setor que faltou no meio do atendimento.
+    // O argumento contrário é o de `/api/works` — e ele não transfere, porque
+    // obra tem `tenant_id` e lookup não. Aqui o item errado vaza para todas as
+    // empresas do grupo, nas 19 telas que usam o `+...`.
+    esperarRecusaPorPapel(
+      await escrever(porPapel['operator-sales'], '/api/catalog-lookups', lookup()),
+    )
+  })
 })
 
 // --- 3. operator-full, admin, owner --------------------------------------------
@@ -379,6 +405,15 @@ describe('2. `operator-sales` vende e não mexe no cadastro-mestre', () => {
 describe('3. `operator-full` alcança o catálogo e para no colaborador', () => {
   it('escreve produto', async () => {
     const r = await escrever(porPapel['operator-full'], '/api/products', produto())
+    expect(r.statusCode, r.body).toBe(201)
+  })
+
+  it('escreve LISTA DE APOIO — foi a decisão da #66, não a herança de `admin`', async () => {
+    // Este caso é o que fica VERMELHO se alguém devolver a linha para `admin`
+    // por engano — que é exatamente como ela ficou em `admin` da primeira vez:
+    // sem ninguém decidir. A matriz é dado; isto é a mesma afirmação medida no
+    // HTTP, com papel saindo do vínculo.
+    const r = await escrever(porPapel['operator-full'], '/api/catalog-lookups', lookup())
     expect(r.statusCode, r.body).toBe(201)
   })
 

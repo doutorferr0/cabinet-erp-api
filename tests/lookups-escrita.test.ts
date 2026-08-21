@@ -1,17 +1,13 @@
 /**
  * A ESCRITA das listas de apoio — `criarLookup`/`atualizarLookup`.
  *
- * Esta bateria não passa por HTTP, e isso é a consequência declarada de entrar
- * antes do contrato: `POST`/`PUT /api/catalog-lookups` ainda não existem em
- * `contracts/openapi-v1.json`, o glue só registra o que o contrato declara, e
- * `app.inject` num caminho inexistente mediria o 404 do servidor, não a regra.
- * Então ela bate direto nas funções — com o Postgres de verdade e com a
- * identidade de RUNTIME, que é a que a aplicação usa.
- *
- * O que se prova aqui é o que carrega risco e não depende do contrato: o
- * vocabulário fechado de `kind`, a normalização do nome (a MESMA da busca `q`),
- * o 409 que espelha o índice parcial da `0022`, `kind` imutável na edição — e
- * que a garantia do nome único é do BANCO, não deste arquivo.
+ * Os blocos 1 a 3 batem DIRETO nas funções, sem HTTP — herança de terem entrado
+ * antes de o contrato declarar as rotas, e que ficou de propósito: é o que
+ * carrega risco e não depende do contrato (o vocabulário fechado de `kind`, a
+ * normalização do nome — a MESMA da busca `q` —, o 409 que espelha o índice
+ * parcial da `0022`, `kind` imutável na edição, e que a garantia do nome único é
+ * do BANCO e não deste arquivo). Com o Postgres de verdade e com a identidade de
+ * RUNTIME, que é a que a aplicação usa.
  *
  * A última fatia ERA a fiação que faltava — um caso que ficava vermelho no dia em
  * que o contrato ganhasse as operações. Ele cumpriu o papel: reprovou no
@@ -54,10 +50,16 @@ const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
 
 let app: FastifyInstance
-/** `admin` — o papel que a matriz exige para escrever em `/api/catalog-lookups`. */
-let cookieAdmin: string
-/** `operator-full`, o degrau imediatamente abaixo. É a recusa que interessa. */
-let cookieOperador: string
+/**
+ * `operator-full` — o papel que a matriz exige para escrever em
+ * `/api/catalog-lookups` desde a issue #66. Era `admin`, e era herança: a linha
+ * nasceu fechada sem escrita no contrato e ninguém a abriu quando a escrita
+ * chegou. Lista de apoio é do GRUPO (tabela sem `tenant_id`), que é o critério
+ * de `operator-full`, o mesmo de produto e variante.
+ */
+let cookieEscritor: string
+/** `operator-sales`, o degrau imediatamente abaixo. É a recusa que interessa. */
+let cookieAbaixo: string
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
@@ -84,10 +86,10 @@ beforeAll(async () => {
     })
     return entrar(nova.email)
   }
-  cookieAdmin = await pessoa('admin')
-  cookieOperador = await pessoa('operator-full')
-  await trocarPara(cookieAdmin, banco.cenario.abacaxi)
-  await trocarPara(cookieOperador, banco.cenario.abacaxi)
+  cookieEscritor = await pessoa('operator-full')
+  cookieAbaixo = await pessoa('operator-sales')
+  await trocarPara(cookieEscritor, banco.cenario.abacaxi)
+  await trocarPara(cookieAbaixo, banco.cenario.abacaxi)
 }, 120_000)
 
 afterAll(async () => {
@@ -299,7 +301,7 @@ describe('4. a rota, agora que o contrato a declara', () => {
 
   async function criarPeloHttp(
     corpo: Record<string, unknown>,
-    cookie = cookieAdmin,
+    cookie = cookieEscritor,
   ): Promise<ReturnType<FastifyInstance['inject']>> {
     return app.inject({
       method: 'POST',
@@ -351,7 +353,7 @@ describe('4. a rota, agora que o contrato a declara', () => {
     const r = await app.inject({
       method: 'PUT',
       url: `/api/catalog-lookups/${criado.json().id}`,
-      headers: { cookie: cookieAdmin },
+      headers: { cookie: cookieEscritor },
       payload: { name: depois, active: true },
     })
     expect(r.statusCode, r.body).toBe(200)
@@ -362,21 +364,25 @@ describe('4. a rota, agora que o contrato a declara', () => {
     const ausente = await app.inject({
       method: 'PUT',
       url: `/api/catalog-lookups/${randomUUID()}`,
-      headers: { cookie: cookieAdmin },
+      headers: { cookie: cookieEscritor },
       payload: { name: nomeNovo(), active: true },
     })
     expect(ausente.statusCode, ausente.body).toBe(404)
   })
 
-  it('papel abaixo de `admin` é 403 com a URN própria', async () => {
+  it('papel abaixo de `operator-full` é 403 com a URN própria', async () => {
     const r = await criarPeloHttp(
-      { kind: 'MARCA', name: nomeNovo('Do Operador'), active: true },
-      cookieOperador,
+      { kind: 'MARCA', name: nomeNovo('Do Vendedor'), active: true },
+      cookieAbaixo,
     )
-    // `operator-full` é o degrau imediatamente abaixo, e escreve produto e
-    // estoque — a recusa aqui é sobre a LISTA de apoio, que vale para o grupo
-    // inteiro. A URN própria é o que permite à tela dizer "peça a um admin" em
-    // vez de mandar tentar de novo para sempre.
+    // `operator-sales` é o degrau imediatamente abaixo: escreve parceiro, obra e
+    // orçamento, e para aqui. A recusa é sobre a lista de apoio valer para o
+    // grupo inteiro — `catalog_lookups` não tem `tenant_id`, então o item errado
+    // não fica na empresa de quem o incluiu.
+    //
+    // Este par de casos é o que mede a decisão da #66 nos DOIS sentidos: o de
+    // cima escreve, este é recusado. Um só não bastaria — com apenas a recusa,
+    // devolver a linha para `admin` continuaria verde.
     expect(r.statusCode, r.body).toBe(403)
     expect(r.json().type).toBe('urn:cabinet:erro:papel-insuficiente')
   })

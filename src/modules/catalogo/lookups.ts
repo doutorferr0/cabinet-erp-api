@@ -20,19 +20,19 @@
  * calculado ANTES de olhar a sessão, senão o mesmo pedido errado responderia
  * 400 numa sessão e 200 vazio na outra.
  *
- * ## A ESCRITA, e o degrau que falta
+ * ## A ESCRITA
  *
  * Todo combo do legado tem `+...` (incluir na hora): sem escrita de lookup,
  * cadastrar produto ou cliente novo trava no primeiro combo vazio. A regra dessa
  * escrita está aqui embaixo, em `criarLookup`/`atualizarLookup`, e os handlers
- * `CreateCatalogLookup`/`UpdateCatalogLookup` já estão no mapa de `servidor.ts`.
+ * `CreateCatalogLookup`/`UpdateCatalogLookup` estão no mapa de `servidor.ts`.
  *
- * **Só que as duas operações ainda não estão no contrato** (elas entram por PR no
- * `cabinet-erp-web` — a `#250`). O glue registra o que o contrato declara, então
- * hoje não existe caminho `POST`/`PUT` para chegar nestes handlers: a rota nasce
- * no primeiro `pnpm sync:contract` depois que a `#250` mergear, sem mais nenhuma
- * linha de fiação. Foi por isso que a regra saiu de dentro do handler — sem a
- * rota ela seria inalcançável, e regra inalcançável não é exercitável.
+ * `POST /api/catalog-lookups` e `PUT /api/catalog-lookups/{id}` **estão no
+ * contrato** desde a `#38`/`cabinet-erp-web#252`, e as duas rotas existem. A
+ * regra continua fora do handler, onde nasceu por necessidade — ela entrou antes
+ * da rota e precisava ser exercitável sem ela —, e fica: é o que permite a
+ * `tests/lookups-escrita.test.ts` medir vocabulário, normalização e conflito sem
+ * montar servidor para cada caso.
  */
 
 import type { RouteHandlerMethod } from 'fastify'
@@ -107,9 +107,14 @@ export function rotasDeLookups(): Record<string, RouteHandlerMethod> {
     },
 
     /**
-     * O `+...` do combo. Papel mínimo é `admin` (matriz de `classificacao.ts`):
-     * lista de apoio é do GRUPO, e o erro de quem inclui reaparece na tela de
-     * todas as empresas.
+     * O `+...` do combo. Papel mínimo é `operator-full` (matriz de
+     * `classificacao.ts`): lista de apoio é do GRUPO — `catalog_lookups` não tem
+     * `tenant_id` nem RLS —, e o erro de quem inclui reaparece na tela de todas
+     * as empresas. É o mesmo critério de produto e variante.
+     *
+     * Esta linha valeu `admin` até 2026-08-20, e não por decisão: ela nasceu
+     * fechada quando não havia escrita no contrato, e ninguém a abriu quando a
+     * escrita chegou. A issue #66 é onde isso foi medido e decidido.
      */
     CreateCatalogLookup: async (req, reply) => {
       const cliente = exigirCliente(req.db)
@@ -168,11 +173,12 @@ export type CorpoDeLookup = {
 /**
  * A REGRA da escrita, fora do handler de propósito.
  *
- * Enquanto `POST`/`PUT /api/catalog-lookups` não estiverem no contrato, o glue
- * não registra caminho nenhum e handler não é alcançável — mas a regra é
- * exercitável, e é ela que carrega o risco: vocabulário, normalização e o
- * conflito de nome. `tests/lookups-escrita.test.ts` bate aqui, contra Postgres
- * de verdade.
+ * Ela nasceu aqui porque entrou ANTES da rota: sem caminho no contrato, o glue
+ * não registrava nada e o handler era inalcançável — regra dentro dele não seria
+ * exercitável. A rota existe desde a `#38`, e a regra fica onde está: é ela que
+ * carrega o risco (vocabulário, normalização, conflito de nome), e
+ * `tests/lookups-escrita.test.ts` bate aqui contra Postgres de verdade, sem
+ * montar servidor por caso.
  */
 export async function criarLookup(
   cliente: PoolClient,
