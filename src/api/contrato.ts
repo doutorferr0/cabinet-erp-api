@@ -1209,6 +1209,24 @@ export interface components {
              * @description Proposto. Data de fundação da empresa comercial (`Cli_DataFundacao_cor`). ISO no dado, exibição pt-BR na borda.
              */
             foundedOn?: null | string;
+            /**
+             * @description Proposto. Pessoa FÍSICA ou JURÍDICA — o radio da aba `Principal` do cadastro de cliente. **Campo próprio e não inferência de `document`:** dá para adivinhar pelo tamanho (11 dígitos CPF, 14 CNPJ), mas desde 31/07/2026 o CNPJ é ALFANUMÉRICO, e regra que lê formato de documento envelhece junto com a Receita. O legado também não infere: o radio é preenchido antes do documento, porque o cadastro nasce com o nome e ganha o CPF depois. `null` é o cadastro que nunca respondeu, não um terceiro tipo.
+             * @enum {null|string}
+             */
+            personType?: "individual" | "company" | null;
+            /** @description Proposto. RG da pessoa física (aba `Principal`). Sem máscara no dado, como `document`. A coluna do legado não foi capturada na extração — este campo vem do print da tela, não do schema. */
+            identityDocument?: null | string;
+            /** @description Proposto. Órgão expedidor do RG (`SSP`, `DETRAN`, `Ministério da Defesa`). Texto livre e NÃO lista de apoio por ora, pela mesma razão de `workType`: o legado guarda string e a extração não fixou o vocabulário. Vira lookup no dia em que a lista for conhecida, e o campo não muda de nome quando isso acontecer. */
+            identityIssuer?: null | string;
+            /** @description Proposto. UF do órgão expedidor — combo PRÓPRIO na tela do legado, separado da UF do endereço. São coisas diferentes: quem tirou o RG em Minas e mora em São Paulo tem as duas divergindo, e reusar `address.state` apagaria uma delas. */
+            identityIssuerState?: null | string;
+            /** @description Proposto. Sexo, combo na aba `Principal`. Texto livre e não `enum`: a captura mostra o combo mas NÃO os valores dele, e fechar o vocabulário aqui seria inventar o legado em vez de copiá-lo. **Dado pessoal (LGPD)** — o contrato publica porque o legado já coleta; quem decide exibição e permissão é a tela. */
+            gender?: null | string;
+            /**
+             * Format: date
+             * @description Proposto. Data de nascimento da pessoa física (`Dt. de Nasc.`, aba `Principal`). **Não confundir com `foundedOn`**, que é a fundação da EMPRESA onde a pessoa trabalha e entrou no bloco 2: uma descreve a pessoa, a outra o vínculo de trabalho, e o mesmo cadastro pode ter as duas preenchidas. ISO no dado, exibição pt-BR na borda. **Dado pessoal (LGPD).**
+             */
+            birthDate?: null | string;
         };
         PartnerLinkRequest: {
             code: null | string;
@@ -1280,6 +1298,24 @@ export interface components {
              * @description Proposto. Data de fundação da empresa comercial (`Cli_DataFundacao_cor`). ISO no dado, exibição pt-BR na borda. `PUT` substitui o registro inteiro: omitir apaga.
              */
             foundedOn?: null | string;
+            /**
+             * @description Proposto. Pessoa FÍSICA ou JURÍDICA — o radio da aba `Principal` do cadastro de cliente. **Campo próprio e não inferência de `document`:** dá para adivinhar pelo tamanho (11 dígitos CPF, 14 CNPJ), mas desde 31/07/2026 o CNPJ é ALFANUMÉRICO, e regra que lê formato de documento envelhece junto com a Receita. O legado também não infere: o radio é preenchido antes do documento, porque o cadastro nasce com o nome e ganha o CPF depois. `null` é o cadastro que nunca respondeu, não um terceiro tipo. `PUT` substitui o registro inteiro: omitir apaga.
+             * @enum {null|string}
+             */
+            personType?: "individual" | "company" | null;
+            /** @description Proposto. RG da pessoa física (aba `Principal`). Sem máscara no dado, como `document`. A coluna do legado não foi capturada na extração — este campo vem do print da tela, não do schema. `PUT` substitui o registro inteiro: omitir apaga. */
+            identityDocument?: null | string;
+            /** @description Proposto. Órgão expedidor do RG (`SSP`, `DETRAN`, `Ministério da Defesa`). Texto livre e NÃO lista de apoio por ora, pela mesma razão de `workType`: o legado guarda string e a extração não fixou o vocabulário. Vira lookup no dia em que a lista for conhecida, e o campo não muda de nome quando isso acontecer. `PUT` substitui o registro inteiro: omitir apaga. */
+            identityIssuer?: null | string;
+            /** @description Proposto. UF do órgão expedidor — combo PRÓPRIO na tela do legado, separado da UF do endereço. São coisas diferentes: quem tirou o RG em Minas e mora em São Paulo tem as duas divergindo, e reusar `address.state` apagaria uma delas. `PUT` substitui o registro inteiro: omitir apaga. */
+            identityIssuerState?: null | string;
+            /** @description Proposto. Sexo, combo na aba `Principal`. Texto livre e não `enum`: a captura mostra o combo mas NÃO os valores dele, e fechar o vocabulário aqui seria inventar o legado em vez de copiá-lo. **Dado pessoal (LGPD)** — o contrato publica porque o legado já coleta; quem decide exibição e permissão é a tela. `PUT` substitui o registro inteiro: omitir apaga. */
+            gender?: null | string;
+            /**
+             * Format: date
+             * @description Proposto. Data de nascimento da pessoa física (`Dt. de Nasc.`, aba `Principal`). **Não confundir com `foundedOn`**, que é a fundação da EMPRESA onde a pessoa trabalha e entrou no bloco 2: uma descreve a pessoa, a outra o vínculo de trabalho, e o mesmo cadastro pode ter as duas preenchidas. ISO no dado, exibição pt-BR na borda. **Dado pessoal (LGPD).** `PUT` substitui o registro inteiro: omitir apaga.
+             */
+            birthDate?: null | string;
         };
         /**
          * @description O formato ÚNICO de erro do contrato — RFC 9457 Problem Details, servido como `application/problem+json`. Toda resposta 4xx/5xx aponta para cá: sem formato único, cada caminho inventaria o seu e a tela trataria caso a caso. **`title` e `status` são obrigatórios** — `title` é o rótulo estável do TIPO de erro (não muda com a instância) e `status` repete o da resposta, porque o corpo circula fora dela (log, fila, tela). `detail` é a frase daquele caso, e é a única informação acionável que o servidor escolheu dar: a tela mostra o que veio, nunca \"algo deu errado\".\n\nA RFC permite MEMBROS DE EXTENSÃO, e o contrato usa dois: `fields` (validação por campo) e `existingPartnerId` (no 409 de documento repetido, que é o que habilita a oferta de vincular). Extensão nova entra aqui, documentada — não solta na resposta de um caminho só.

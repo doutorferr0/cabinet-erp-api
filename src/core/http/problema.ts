@@ -73,6 +73,81 @@ export const TIPO = {
   naoImplementado: 'urn:cabinet:erro:nao-implementado',
 } as const
 
+/** Um `type` que ESTE servidor emite. O contrato conhece um a mais — ver abaixo. */
+export type TipoDeProblema = (typeof TIPO)[keyof typeof TIPO]
+
+/**
+ * O TÍTULO canônico de cada tipo (RFC 9457 §3.1.2) — o texto da tabela do
+ * `ProblemType`, no contrato.
+ *
+ * Em PT-BR porque **a tela imprime o `title` como veio**: não há camada de
+ * tradução, e o cabeçalho é o que o operador lê. Título derivado do STATUS, que
+ * é o que este arquivo fazia até aqui, devolve a informação que o status já deu
+ * — `Conflict` em cima de sete conflitos com saídas diferentes na tela não
+ * distingue nenhum deles.
+ *
+ * **Isto é uma segunda cópia da tabela do contrato, e cópia envelhece calada.**
+ * Por isso ela é conferida contra o `contracts/openapi-v1.json` em
+ * `tests/titulos-do-contrato.test.ts`, texto a texto: título trocado aqui, ou
+ * URN nova lá, reprova nomeando qual.
+ */
+export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generico>, string> = {
+  [TIPO.semSessao]: 'Sem sessão',
+  [TIPO.senhaPrecisaTrocar]: 'Senha precisa ser trocada',
+  [TIPO.semVinculoComEmpresa]: 'Sem vínculo com a empresa',
+  [TIPO.papelInsuficiente]: 'Papel insuficiente',
+  [TIPO.semEmpresaAtiva]: 'Sem empresa ativa',
+  [TIPO.ordenacaoInvalida]: 'Ordenação inválida',
+  [TIPO.paginacaoInvalida]: 'Paginação inválida',
+  [TIPO.filtroInvalido]: 'Filtro inválido',
+  [TIPO.papelInvalido]: 'Papel inválido',
+  [TIPO.camposInvalidos]: 'Campos inválidos',
+  [TIPO.documentoJaCadastrado]: 'Documento já cadastrado',
+  [TIPO.emailJaCadastrado]: 'E-mail já cadastrado',
+  [TIPO.vinculoJaExiste]: 'Vínculo já existe',
+  [TIPO.pedidoJaConvertido]: 'Pedido já gerado',
+  [TIPO.codigoJaCadastrado]: 'Código já cadastrado',
+  [TIPO.hierarquiaEmLaco]: 'Hierarquia em laço',
+  [TIPO.naoEncontrado]: 'Não encontrado',
+  [TIPO.senhaAtualInvalida]: 'Senha atual não confere',
+  [TIPO.senhaFraca]: 'Senha fraca',
+  [TIPO.naoImplementado]: 'Não implementado',
+}
+
+/**
+ * `about:blank` é o tipo que NÃO distingue nada — ali o tipo é o próprio status,
+ * e o título é a frase dele, também escrita na tabela do contrato.
+ *
+ * São estes seis porque são os que o contrato publica. Status fora da lista cai
+ * no balde de `tituloDe`, e isso é decisão, não descuido — ver lá.
+ */
+export const TITULO_GENERICO_POR_STATUS: Record<number, string> = {
+  400: 'Requisição inválida',
+  401: 'Não autenticado',
+  403: 'Sem permissão',
+  404: 'Não encontrado',
+  409: 'Conflito',
+  500: 'Erro interno',
+}
+
+/**
+ * O título que sai na resposta. **Do TIPO primeiro, do status só quando o tipo é
+ * `about:blank`** — que é a regra inteira desta mudança.
+ *
+ * O balde do fim existe para status que a tabela não cobre e o Fastify produz
+ * sozinho: `415` quando o `content-type` não casa com o que a operação aceita
+ * (`FST_ERR_CTP_INVALID_MEDIA_TYPE`). Ele é uma recusa de pedido malformado, e a
+ * frase honesta para ele é a de 4xx — não um `'Error'` que não é frase de nada.
+ * Status novo que MEREÇA título próprio entra na tabela do contrato, por PR no
+ * front, e daí nesta lista.
+ */
+export function tituloDe(tipo: TipoDeProblema, status: number): string {
+  if (tipo !== TIPO.generico) return TITULO_POR_TIPO[tipo]
+  return (
+    TITULO_GENERICO_POR_STATUS[status] ?? (status < 500 ? 'Requisição inválida' : 'Erro interno')
+  )
+}
+
 /** Um campo que a validação recusou, do jeito que o contrato descreve. */
 export type ErroDeCampo = {
   /** Caminho no CORPO da requisição (`legalName`, `variants.0.priceCents`) —
@@ -90,21 +165,26 @@ export type Extensoes = {
 export class ErroHttp extends Error {
   readonly status: number
   readonly titulo: string
-  readonly tipo: string
+  readonly tipo: TipoDeProblema
   readonly extensoes: Extensoes
 
+  /**
+   * **O título não é parâmetro.** Ele sai do TIPO, e quem escolhe o tipo já
+   * disse tudo o que havia para escolher: passar os dois deixaria a mesma URN
+   * sair com dois cabeçalhos diferentes, em dois caminhos diferentes, sem nada
+   * reprovando.
+   */
   constructor(
     status: number,
-    titulo: string,
     detalhe: string,
-    tipo: string = TIPO.generico,
+    tipo: TipoDeProblema = TIPO.generico,
     extensoes: Extensoes = {},
   ) {
     super(detalhe)
     this.name = 'ErroHttp'
     this.status = status
-    this.titulo = titulo
     this.tipo = tipo
+    this.titulo = tituloDe(tipo, status)
     this.extensoes = extensoes
   }
 }
@@ -112,9 +192,9 @@ export class ErroHttp extends Error {
 /** Sem sessão. Nunca usado para "logado, mas não pode" — isso é 403. */
 export function naoAutenticado(
   detalhe = 'Sessão ausente ou expirada.',
-  tipo: string = TIPO.semSessao,
+  tipo: TipoDeProblema = TIPO.semSessao,
 ): ErroHttp {
-  return new ErroHttp(401, 'Unauthorized', detalhe, tipo)
+  return new ErroHttp(401, detalhe, tipo)
 }
 
 /**
@@ -126,8 +206,8 @@ export function naoAutenticado(
  * propósito a existência da empresa, e o `tenantId` não é segredo — ele viaja em
  * `/auth/tenants`. O que é controlado é o acesso, não a existência.
  */
-export function proibido(detalhe: string, tipo: string = TIPO.generico): ErroHttp {
-  return new ErroHttp(403, 'Forbidden', detalhe, tipo)
+export function proibido(detalhe: string, tipo: TipoDeProblema = TIPO.generico): ErroHttp {
+  return new ErroHttp(403, detalhe, tipo)
 }
 
 /**
@@ -143,10 +223,10 @@ export function papelInsuficiente(papel: string): ErroHttp {
 
 export function pedidoInvalido(
   detalhe: string,
-  tipo: string = TIPO.generico,
+  tipo: TipoDeProblema = TIPO.generico,
   extensoes: Extensoes = {},
 ): ErroHttp {
-  return new ErroHttp(400, 'Bad Request', detalhe, tipo, extensoes)
+  return new ErroHttp(400, detalhe, tipo, extensoes)
 }
 
 /**
@@ -158,15 +238,15 @@ export function camposInvalidos(fields: ErroDeCampo[]): ErroHttp {
 }
 
 export function naoEncontrado(detalhe: string): ErroHttp {
-  return new ErroHttp(404, 'Not Found', detalhe, TIPO.naoEncontrado)
+  return new ErroHttp(404, detalhe, TIPO.naoEncontrado)
 }
 
 export function conflito(
   detalhe: string,
-  tipo: string = TIPO.generico,
+  tipo: TipoDeProblema = TIPO.generico,
   extensoes: Extensoes = {},
 ): ErroHttp {
-  return new ErroHttp(409, 'Conflict', detalhe, tipo, extensoes)
+  return new ErroHttp(409, detalhe, tipo, extensoes)
 }
 
 /**
@@ -184,7 +264,6 @@ export function semEmpresaAtiva(): ErroHttp {
 export function naoImplementado(operacao: string): ErroHttp {
   return new ErroHttp(
     501,
-    'Not Implemented',
     `A operação \`${operacao}\` está no contrato e este servidor ainda não a implementa.`,
     TIPO.naoImplementado,
   )

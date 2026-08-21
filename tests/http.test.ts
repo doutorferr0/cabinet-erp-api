@@ -69,7 +69,8 @@ describe('1. sem sessão o pedido para em 401', () => {
     const r = await app.inject({ method: 'GET', url: '/api/products' })
     expect(r.statusCode).toBe(401)
     expect(r.headers['content-type']).toContain('application/problem+json')
-    expect(r.json()).toMatchObject({ status: 401, title: 'Unauthorized' })
+    // O título é o do TIPO, em PT-BR, e a tela o imprime como veio.
+    expect(r.json()).toMatchObject({ status: 401, title: 'Sem sessão' })
   })
 
   it('401 vem ANTES do 400 de validação', async () => {
@@ -107,7 +108,10 @@ describe('1. sem sessão o pedido para em 401', () => {
     const r = await app.inject({ method: 'GET', url: '/api/products' })
 
     expect(r.statusCode).toBe(401)
-    expect(r.json().type).toBe('urn:cabinet:erro:sem-sessao')
+    expect(r.json()).toMatchObject({
+      type: 'urn:cabinet:erro:sem-sessao',
+      title: 'Sem sessão',
+    })
   })
 
   it('credencial recusada é `about:blank`, nunca `sem-sessao`', async () => {
@@ -128,8 +132,25 @@ describe('1. sem sessão o pedido para em 401', () => {
     // emitir o que a tela não pode tratar.
     for (const r of [inexistente, senhaErrada]) {
       expect(r.statusCode, r.body).toBe(401)
-      expect(r.json().type).toBe('about:blank')
+      // `about:blank` não tem título próprio: ele é a frase do STATUS, e é o
+      // outro cabeçalho que o operador lê no mesmo 401.
+      expect(r.json()).toMatchObject({ type: 'about:blank', title: 'Não autenticado' })
     }
+  })
+
+  it('o 415 do Fastify também sai com frase, não com `Error`', async () => {
+    // `application/xml` não tem parser (`text/plain` tem, e por isso não serve
+    // para medir isto). O status não está na tabela do contrato e cai no balde
+    // da FAIXA — ver `tituloDe`, em `src/core/http/problema.ts`.
+    const r = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      headers: { 'content-type': 'application/xml' },
+      payload: '<login/>',
+    })
+
+    expect(r.statusCode).toBe(415)
+    expect(r.json()).toMatchObject({ type: 'about:blank', title: 'Requisição inválida' })
   })
 })
 
