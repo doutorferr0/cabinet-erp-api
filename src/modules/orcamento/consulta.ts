@@ -111,7 +111,15 @@ export type LinhaDeItem = {
  * existe.
  */
 export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
-  return recortar(pedido, { campos: CAMPOS, buscaEm: BUSCA_EM, ordemPadrao: 'number' })
+  // `/api/quotes` publica `filters` com a MESMA whitelist do `sortBy`. O que o
+  // contrato deixa de fora (`series`, `totalCents`, `discountPercent`) também
+  // está fora de `CAMPOS`, então aqui não há subtração a fazer.
+  return recortar(pedido, {
+    campos: CAMPOS,
+    filtraveis: CAMPOS,
+    buscaEm: BUSCA_EM,
+    ordemPadrao: 'number',
+  })
 }
 
 export async function listar(

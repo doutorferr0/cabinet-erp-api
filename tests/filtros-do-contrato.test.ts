@@ -1,0 +1,386 @@
+/**
+ * `filters` SÓ ONDE O CONTRATO PUBLICA — E COM A WHITELIST QUE ELE ESCREVE.
+ *
+ * Medido na issue #62, contra a `main` `3af4f01`: **seis das sete listagens que
+ * NÃO publicam `filters` serviam o parâmetro assim mesmo** — não ignoravam,
+ * executavam. `/api/partners/{partnerId}/contacts` recortava por `name` e por
+ * `role`; `/api/variants/{variantId}/stock-movements` recortava por `reason`;
+ * `catalog-lookups`, `crm/lost-reasons`, `crm/pipelines` e `activities` também.
+ * A suíte inteira ficava verde: 542 casos e nenhum olhava para isso.
+ *
+ * ## Por que ninguém tinha escrito a regra errada
+ *
+ * `PlanoDeLista` tinha UM `campos`, entregue ao `sortBy` e ao `sqlDoFiltro`. Todo
+ * recurso que quisesse ordenação validada era obrigado a passá-lo, e ao passá-lo
+ * ligava o filtro de brinde. A guarda de `filtro.ts` que recusa "este recurso não
+ * publica `filters`" existia e era **inalcançável** por esse caminho — só
+ * `/api/employees` recusava, com uma checagem escrita à mão antes do `recortar`.
+ * Remendo por recurso, não guarda.
+ *
+ * ## A régua deste arquivo é o CONTRATO, e ele é lido, não copiado
+ *
+ * Guarda que carrega a própria lista envelhece calada — é o parágrafo do
+ * `CLAUDE.md` que nasceu da #58. Então aqui a lista das operações de listagem, o
+ * fato de publicarem ou não `filters` e **a whitelist de cada uma** saem de
+ * `contracts/openapi-v1.json`, da descrição do parâmetro. Operação nova entra na
+ * cobrança sozinha; whitelist que mudar no contrato cobra o servidor no mesmo dia.
+ *
+ * Mesmo padrão de `papeis.test.ts` (varre o contrato e exige linha na matriz) e
+ * de `cobertura-do-contrato.test.ts` (descobre as operações e exige handler).
+ *
+ * ## A guarda é guardada
+ *
+ * Leitura que para de casar acha zero e fica verde para sempre. Por isso há piso
+ * de leitura (§1) e os modos de reprovar são exercidos contra especificações de
+ * mentira (§5), sem depender do contrato de verdade.
+ *
+ * ## Sondagem em SÉRIE, nunca `Promise.all`
+ *
+ * Todas as sondas usam o MESMO cookie e a sessão é `rolling`: cada request
+ * atualiza a mesma linha de `sessions`, dentro da transação da borda. Em
+ * paralelo, os requests disputam essa linha com um pool de 10 conexões e o
+ * conjunto trava — quem tem conexão espera o lock, quem tem o lock espera
+ * conexão. Medido em `cobertura-do-contrato.test.ts`: passa de 6 minutos e
+ * estoura o timeout, contra 434ms em série.
+ */
+
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { construirServidor } from '../src/core/http/servidor.ts'
+import { comEmpresa } from '../src/core/tenancy/contexto.ts'
+import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+
+const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
+const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
+/** Uuid que não existe em tabela nenhuma — serve aos caminhos com `{id}`. */
+const ID_INEXISTENTE = '00000000-0000-4000-8000-000000000000'
+
+type Listagem = {
+  operationId: string
+  caminho: string
+  /** `undefined` = a operação NÃO publica `filters`. */
+  whitelist: string[] | undefined
+}
+
+/**
+ * As listagens do contrato, com a whitelist que cada descrição declara.
+ *
+ * "Listagem" = operação `GET` que publica `pageSize`. É o traço que o contrato
+ * usa para as treze, e não uma lista de nomes mantida aqui.
+ */
+function listagensDoContrato(especificacao: string): Listagem[] {
+  const spec = JSON.parse(especificacao) as {
+    paths: Record<
+      string,
+      Record<
+        string,
+        { operationId?: string; parameters?: { name?: string; description?: string }[] }
+      >
+    >
+  }
+  const achadas: Listagem[] = []
+  for (const [caminho, item] of Object.entries(spec.paths)) {
+    const op = item.get
+    if (op === undefined) continue
+    const parametros = op.parameters ?? []
+    if (!parametros.some((p) => p.name === 'pageSize')) continue
+    const filtros = parametros.find((p) => p.name === 'filters')
+    achadas.push({
+      operationId: op.operationId ?? `GET ${caminho}`,
+      caminho,
+      whitelist:
+        filtros === undefined ? undefined : whitelistDaDescricao(filtros.description ?? ''),
+    })
+  }
+  return achadas
+}
+
+/**
+ * A whitelist escrita na descrição do parâmetro: os nomes em crase logo depois
+ * de "Whitelist deste recurso:", até o fim da frase.
+ *
+ * O corte no travessão ou no ponto NÃO é enfeite: as descrições continuam falando
+ * de campos depois de terminar a lista — `/api/crm/opportunities` diz "é a do
+ * `sortBy` MENOS `expectedValueCents`", e `/api/quotes` enumera o que **ficou de
+ * fora** (`series`, `totalCents`, `discountPercent`). Um parser guloso leria
+ * justamente os campos que o contrato está excluindo e cobraria do servidor o
+ * contrário do que a frase manda.
+ */
+function whitelistDaDescricao(descricao: string): string[] {
+  const texto = descricao.replace(/\s+/g, ' ')
+  const inicio = texto.indexOf('Whitelist deste recurso:')
+  if (inicio === -1) return []
+  const resto = texto.slice(inicio + 'Whitelist deste recurso:'.length)
+  const fim = resto.search(/—|\.\s|\*\*/)
+  return [...(fim === -1 ? resto : resto.slice(0, fim)).matchAll(/`([^`]+)`/g)].map(
+    (m) => m[1] as string,
+  )
+}
+
+let banco: Banco
+let app: FastifyInstance
+let pessoas: Pessoas
+let cookie: string
+let listagens: Listagem[]
+/** Parceiro DE VERDADE: `ListPartnerContacts` responde 404 antes de olhar o filtro. */
+let parceiroId: string
+
+beforeAll(async () => {
+  listagens = listagensDoContrato(readFileSync(CONTRATO, 'utf8'))
+  banco = await subirBanco('nenhuma')
+  pessoas = await semearPessoas(banco)
+  // `owner` pelo mesmo motivo da sonda de cobertura: com papel menor, a listagem
+  // de família alheia sairia 403 na BORDA e mascararia o 400 que se procura.
+  await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
+    await cliente.query(
+      `UPDATE employee_company SET role = 'owner' WHERE tenant_id = $1 AND employee_id = $2`,
+      [banco.cenario.abacaxi, pessoas.operador.id],
+    )
+  })
+  esquecerOrganizacao()
+  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  await app.ready()
+  cookie = await entrar()
+  const trocou = await app.inject({
+    method: 'PUT',
+    url: '/auth/active-tenant',
+    headers: { cookie },
+    payload: { tenantId: banco.cenario.abacaxi },
+  })
+  expect(trocou.statusCode, trocou.body).toBe(204)
+  parceiroId = await criarParceiro()
+})
+
+afterAll(async () => {
+  await app?.close()
+  await banco?.encerrar()
+})
+
+async function entrar(): Promise<string> {
+  const r = await app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    payload: { email: pessoas.operador.email, password: pessoas.senha },
+  })
+  expect(r.statusCode, r.body).toBe(200)
+  const c = r.cookies.find((x) => x.name === 'cabinet_sessao')
+  if (!c) throw new Error('login não devolveu cookie')
+  return `${c.name}=${c.value}`
+}
+
+async function criarParceiro(): Promise<string> {
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/partners',
+    headers: { cookie },
+    // O corpo INTEIRO, como em `parceiros.test.ts`: o schema do contrato exige
+    // as chaves anuláveis presentes, e um 400 aqui apareceria como "a sonda não
+    // conseguiu montar cenário", não como defeito de filtro.
+    payload: {
+      document: '77665544000199',
+      legalName: 'Sonda de Filtro LTDA',
+      tradeName: 'Sonda de Filtro',
+      email: 'sonda@filtro.test',
+      isCustomer: true,
+      isSupplier: false,
+      isProfessional: false,
+      code: null,
+      paymentTerms: null,
+      active: true,
+    },
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json().id as string
+}
+
+/** O caminho do contrato com os `{param}` preenchidos. */
+function url(caminho: string, consulta: string): string {
+  const pronto = caminho.replace('{partnerId}', parceiroId).replace(/\{[^}]+\}/g, ID_INEXISTENTE)
+  return `${pronto}?${consulta}`
+}
+
+/**
+ * `isNotEmpty` de propósito: é o único operador que não carrega valor, então a
+ * sonda mede a WHITELIST sem esbarrar na variante do campo. `eq` num booleano
+ * ou numa data exigiria valor plausível por tipo, e um 400 de valor mal formado
+ * se confundiria com o 400 de campo não publicado — os dois têm o mesmo `type`.
+ */
+function condicao(campo: string): string {
+  return `filters=${encodeURIComponent(JSON.stringify([{ field: campo, operator: 'isNotEmpty' }]))}`
+}
+
+async function pedir(caminho: string, consulta: string) {
+  return app.inject({ method: 'GET', url: url(caminho, consulta), headers: { cookie } })
+}
+
+describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
+  it('acha as listagens, e quantas publicam `filters`', () => {
+    // Piso de leitura: se o formato mudar e a extração parar de casar, ela acha
+    // zero e todo o resto do arquivo passa a percorrer lista vazia — verde para
+    // sempre, medindo nada. É o defeito que `procedencia.test.ts` já pagou.
+    expect(listagens.length, 'nenhuma listagem achada no contrato').toBeGreaterThanOrEqual(13)
+    const publicam = listagens.filter((l) => l.whitelist !== undefined)
+    expect(publicam.length, 'nenhuma operação publicando filters').toBeGreaterThanOrEqual(6)
+    expect(
+      listagens.length - publicam.length,
+      'nenhuma operação SEM filters',
+    ).toBeGreaterThanOrEqual(7)
+  })
+
+  it('toda operação que publica `filters` declara a whitelist na descrição', () => {
+    // Whitelist vazia aqui não é "recurso sem campos": é a frase do contrato que
+    // deixou de ser parseável. Sem este caso, ela viraria "nenhum campo é
+    // filtrável" e a sonda cobraria 400 de tudo — vermelho no lugar errado.
+    const mudas = listagens
+      .filter((l) => l.whitelist !== undefined && l.whitelist.length === 0)
+      .map((l) => l.operationId)
+    expect(
+      mudas,
+      'Operação publica `filters` e a descrição não diz a whitelist (ou o texto ' +
+        'mudou de forma e a leitura parou de casar "Whitelist deste recurso:").',
+    ).toEqual([])
+  })
+})
+
+describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
+  it('todas recusam com 400, e o corpo diz por quê', async () => {
+    // Em série — ver o cabeçalho.
+    const servindo: string[] = []
+    for (const listagem of listagens.filter((l) => l.whitelist === undefined)) {
+      const r = await pedir(listagem.caminho, condicao('name'))
+      // **400 não basta, e isto foi medido:** com a regressão reintroduzida à
+      // mão, `/api/activities` e `…/stock-movements` respondiam 400 por OUTRO
+      // motivo — `name` não está na whitelist de `sortBy` deles, então saía
+      // "Campo não filtrável" de um filtro que o recurso nem devia aceitar. Os
+      // dois erros têm o MESMO `type`, e uma sonda que olhasse só o status daria
+      // as duas por corretas enquanto elas serviam o parâmetro.
+      const corpo = r.json()
+      const recusouCerto =
+        r.statusCode === 400 && String(corpo.detail).includes('não publica o parâmetro filters')
+      if (!recusouCerto) {
+        servindo.push(
+          `${listagem.operationId} ${listagem.caminho} → ${r.statusCode} ${String(corpo.detail).slice(0, 60)}`,
+        )
+        continue
+      }
+      expect(corpo, listagem.operationId).toMatchObject({
+        type: 'urn:cabinet:erro:filtro-invalido',
+      })
+    }
+    expect(
+      servindo.sort(),
+      'Operação que o contrato NÃO declara com `filters` e que aceitou o parâmetro. ' +
+        'Isso não é permissividade inofensiva: ela EXECUTA uma consulta que o ' +
+        'contrato não descreve, e o cliente gerado não sabe pedir.',
+    ).toEqual([])
+  })
+
+  it('`joinOperator` sozinho também é 400 — a metade sem rastro', async () => {
+    // `joinOperator` sem `filters` não muda resposta nenhuma, e é justamente por
+    // isso que passaria calado: aceitar um parâmetro não publicado que não altera
+    // o corpo é a metade do defeito que nenhuma medição de resultado pega.
+    const servindo: string[] = []
+    for (const listagem of listagens.filter((l) => l.whitelist === undefined)) {
+      const r = await pedir(listagem.caminho, 'joinOperator=or')
+      if (r.statusCode !== 400) servindo.push(`${listagem.operationId} → ${r.statusCode}`)
+    }
+    expect(servindo.sort()).toEqual([])
+  })
+})
+
+describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
+  it('todo campo declarado é aceito', async () => {
+    const recusados: string[] = []
+    for (const listagem of listagens.filter((l) => l.whitelist !== undefined)) {
+      for (const campo of listagem.whitelist as string[]) {
+        const r = await pedir(listagem.caminho, condicao(campo))
+        if (r.statusCode !== 200) {
+          recusados.push(
+            `${listagem.operationId}.${campo} → ${r.statusCode} ${r.body.slice(0, 120)}`,
+          )
+        }
+      }
+    }
+    expect(
+      recusados.sort(),
+      'Campo que o contrato promete filtrável e o servidor recusa. A tela manda a ' +
+        'condição e recebe 400 — a promessa está publicada e não é cumprida.',
+    ).toEqual([])
+  })
+
+  it('campo fora dela é 400, com a whitelist na mensagem', async () => {
+    for (const listagem of listagens.filter((l) => l.whitelist !== undefined)) {
+      const r = await pedir(listagem.caminho, condicao('campoQueNaoExiste'))
+      expect(r.statusCode, `${listagem.operationId} aceitou campo inventado`).toBe(400)
+      // A mensagem carrega a whitelist porque quem lê o 400 está montando a
+      // chamada e precisa saber o que PODE pedir, sem abrir o contrato.
+      expect(r.json().detail, listagem.operationId).toContain('Campo não filtrável')
+    }
+  })
+})
+
+describe('4. a subtração que o contrato escreveu, e que o servidor não conseguia obedecer', () => {
+  // A prova mais dura da #62. `/api/crm/opportunities` publica
+  // `expectedValueCents` em `sortBy` e NÃO em `filters`, com o motivo escrito:
+  // dinheiro trafega em centavos e o filtro não converte na borda, então `1000`
+  // procuraria R$ 10,00 enquanto quem digitou procurava mil reais.
+  //
+  // Enquanto as duas whitelists foram o mesmo objeto, essa regra era
+  // INEXPRIMÍVEL — não havia onde escrever "ordena por este, não filtra por
+  // este". Este bloco é o que impede a subtração de ser desfeita por descuido.
+  const OPORTUNIDADES = '/api/crm/opportunities'
+
+  it('o contrato realmente subtrai `expectedValueCents` do filtro', () => {
+    const op = listagens.find((l) => l.caminho === OPORTUNIDADES)
+    expect(op?.whitelist, 'oportunidades sumiram do contrato').toBeDefined()
+    expect(op?.whitelist).not.toContain('expectedValueCents')
+  })
+
+  it('ordenar por valor: 200 — ordenação não interpreta o que o operador digita', async () => {
+    const r = await pedir(OPORTUNIDADES, 'sortBy=expectedValueCents')
+    expect(r.statusCode, r.body).toBe(200)
+  })
+
+  it('filtrar por valor: 400 — e é o mesmo campo, na mesma operação', async () => {
+    const r = await pedir(OPORTUNIDADES, condicao('expectedValueCents'))
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().detail).toContain('Campo não filtrável')
+  })
+})
+
+describe('5. a guarda sabe reprovar (falsificada com contratos de mentira)', () => {
+  const spec = (parametros: unknown[]) =>
+    JSON.stringify({
+      paths: { '/api/coisas': { get: { operationId: 'ListCoisas', parameters: parametros } } },
+    })
+
+  it('operação sem `pageSize` não é listagem', () => {
+    expect(listagensDoContrato(spec([{ name: 'q' }]))).toEqual([])
+  })
+
+  it('sem o parâmetro `filters`, a whitelist é `undefined` — que é "não publica"', () => {
+    expect(listagensDoContrato(spec([{ name: 'pageSize' }]))[0]?.whitelist).toBeUndefined()
+  })
+
+  it('lê a whitelist da descrição, e para no travessão', () => {
+    // A forma de `/api/crm/opportunities`: a frase continua citando campos DEPOIS
+    // de terminar a lista, e ler além inverteria a regra.
+    const descricao =
+      'Whitelist deste recurso: `name`, `stageName` — é a do `sortBy` MENOS `expectedValueCents`.'
+    expect(whitelistDaDescricao(descricao)).toEqual(['name', 'stageName'])
+  })
+
+  it('para no ponto final, e não engole o que ficou de FORA', () => {
+    // A forma de `/api/quotes`, que enumera as exclusões na frase seguinte.
+    const descricao =
+      'Whitelist deste recurso: `number`, `issuedAt`. Ficam de fora `series` e `totalCents`.'
+    expect(whitelistDaDescricao(descricao)).toEqual(['number', 'issuedAt'])
+  })
+
+  it('descrição sem a frase devolve lista vazia — e o §1 reprova isso', () => {
+    expect(whitelistDaDescricao('Proposto. Filtro estruturado da listagem.')).toEqual([])
+  })
+})

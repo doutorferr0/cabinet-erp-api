@@ -119,7 +119,13 @@ export type LinhaDeItem = {
  * existe.
  */
 export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
-  return recortar(pedido, { campos: CAMPOS, buscaEm: BUSCA_EM, ordemPadrao: 'number' })
+  // `/api/orders` publica `filters` com a MESMA whitelist do `sortBy`.
+  return recortar(pedido, {
+    campos: CAMPOS,
+    filtraveis: CAMPOS,
+    buscaEm: BUSCA_EM,
+    ordemPadrao: 'number',
+  })
 }
 
 export async function listar(

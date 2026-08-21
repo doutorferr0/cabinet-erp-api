@@ -5,6 +5,10 @@
  * da whitelist é 400 · `q` é texto livre sobre os campos que o recurso escolheu e
  * se soma a `filters` com AND.
  *
+ * **`sortBy` e `filters` têm whitelists SEPARADAS** (`campos` e `filtraveis`).
+ * Enquanto foram a mesma, todo recurso que quisesse ordenação validada servia
+ * filtro que o contrato não publica — ver `PlanoDeLista.filtraveis`.
+ *
  * **Nada aqui escreve `WHERE tenant_id`.** Quem recorta é a política do Postgres,
  * sobre a empresa que a borda declarou na transação. A listagem só acrescenta o
  * que o operador pediu.
@@ -44,7 +48,38 @@ export type Recorte = {
 }
 
 export type PlanoDeLista = {
+  /**
+   * O que o recurso publica em `sortBy`. Fora dela é 400.
+   *
+   * **Não vale mais como whitelist do `filters`** — ver `filtraveis`.
+   */
   campos: MapaDeCampos
+  /**
+   * O que o recurso publica em `filters`. **Ausente = o recurso NÃO publica
+   * `filters`**, e o filtro que chegar é 400 em voz alta.
+   *
+   * Separado de `campos` porque as duas listas não são a mesma coisa, e o
+   * contrato já escreveu duas diferenças que um mapa só não expressa:
+   *
+   * 1. **Recurso que ordena mas não filtra.** Sete das treze listagens publicam
+   *    `sortBy` e NÃO publicam `filters`. Enquanto os dois saíam do mesmo mapa,
+   *    quem quisesse `sortBy` validado ligava o `filters` de brinde — a guarda de
+   *    `filtro.ts` que recusa "este recurso não publica filters" era
+   *    INALCANÇÁVEL por este caminho, e `/api/employees` só recusava porque tinha
+   *    uma checagem escrita à mão antes do `recortar`. Medido na issue #62: seis
+   *    operações serviam `filters` fora do contrato.
+   * 2. **Subtração dentro do mesmo recurso.** `/api/crm/opportunities` publica
+   *    `expectedValueCents` em `sortBy` e deliberadamente NÃO em `filters`, com
+   *    o motivo escrito no contrato: dinheiro trafega em centavos e o filtro não
+   *    tem variante que converta na borda, então `1000` procuraria R$ 10,00
+   *    enquanto quem digitou procurava mil reais. Com um mapa só, essa regra era
+   *    inexprimível — não foi esquecida, não cabia.
+   *
+   * Quem publica os dois com a MESMA lista passa o mesmo mapa nos dois campos, e
+   * isso é explícito de propósito: `filtraveis: CAMPOS` é uma decisão que se lê,
+   * enquanto herdar por omissão era a decisão que ninguém tomou.
+   */
+  filtraveis?: MapaDeCampos
   /** Colunas do `q`. Vazio = o recurso não oferece busca livre. */
   buscaEm: readonly string[]
   /** Campo do DTO usado quando `sortBy` não vem, e desempate estável sempre. */
@@ -93,7 +128,10 @@ export function recortar(pedido: PedidoDeLista, plano: PlanoDeLista): Recorte {
     condicoes.push(`(${alvos.join(' OR ')})`)
   }
 
-  const doFiltro = sqlDoFiltro(pedido.filters, pedido.joinOperator, plano.campos, p)
+  // `plano.filtraveis`, NÃO `plano.campos`: é esta linha que decidia servir
+  // `filters` em recurso que não o publica. `undefined` aqui é o que faz
+  // `sqlDoFiltro` recusar em voz alta.
+  const doFiltro = sqlDoFiltro(pedido.filters, pedido.joinOperator, plano.filtraveis, p)
   if (doFiltro !== null) condicoes.push(doFiltro)
 
   const padrao = plano.campos[plano.ordemPadrao]
