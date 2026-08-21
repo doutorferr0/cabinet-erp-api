@@ -1,0 +1,122 @@
+-- Bloco 3 do comparativo Softlux × Cabinet: os quatro campos da aba `Principal`
+-- que descrevem a PESSOA, e não o cadastro.
+--
+-- Os blocos 1 e 2 fecharam quatro das seis abas do Cliente. A `Principal` — a
+-- única de que existe captura — ficou pela metade: tipo de pessoa, RG (com órgão
+-- expedidor e UF), sexo e data de nascimento aparecem no formulário do legado e
+-- não tinham onde parar aqui. Mesma classe do defeito da `0021`/`0023`: o corpo
+-- do POST/PUT é montado a partir do contrato, e campo sem lastro é descartado no
+-- caminho, sem erro e sem aviso.
+--
+-- `birth_date` NÃO é `founded_on` (`0026`). A fundação é da EMPRESA comercial
+-- onde a pessoa trabalha (`Cli_DataFundacao_cor`, bloco 2) e descreve o vínculo
+-- de trabalho; o nascimento descreve a pessoa. O mesmo cadastro pode ter as duas
+-- preenchidas, e é por isso que são colunas distintas em vez de um reuso que
+-- pareceria econômico e apagaria uma delas.
+--
+-- **Dado pessoal (LGPD).** RG, sexo e nascimento são coletados pelo legado hoje;
+-- o api GUARDA, e quem decide exibição e permissão é a tela — decisão escrita na
+-- `cabinet-erp-web#270`, não tomada aqui.
+--
+-- `partners` é tabela da ORGANIZAÇÃO — sem `tenant_id`, como `employees` e
+-- `catalog_lookups`. Não há pacote de RLS a acrescentar e nenhuma política,
+-- `FORCE` ou `GRANT` é tocada: `ADD COLUMN` é da TABELA, e a permissão já foi
+-- dada na `0004`. Logo o piso da prova negativa não muda — MEDIDO nesta branch,
+-- `rls-off` 23 e `sem-force` 32, os mesmos de `MODOS` em `scripts/prova-negativa.mjs`.
+--
+-- Sem índice, e é decisão como foi na `0023`: NENHUM dos seis entra na whitelist
+-- de `sortBy`/`filters` de `/api/partners`. Publicar o dado não é publicar a
+-- consulta (`web#246`), e índice para consulta que o contrato não publica é custo
+-- de escrita sem leitor. Vale a pena dizer em voz alta no caso do RG: ele é o
+-- campo que MAIS pareceria merecer busca, e não a tem porque o contrato não a
+-- publicou.
+--
+-- Nenhum destes nomes existia neste banco — conferido por `grep` em `migrations/`,
+-- `src/modules/` e `src/core/` antes de escolher. Isso importa porque o defeito
+-- que a `0028` teve de consertar não foi nome errado, foi nome REPETIDO com
+-- sentido diferente em tabela vizinha (`business_phone` em `partners` e em
+-- `partner_contacts`), e ninguém percebe até o dado sair trocado na tela.
+--
+-- Colunas novas em tabela existente, então a procedência é das COLUNAS e fica
+-- aqui em cima: a guarda (`pnpm check:procedencia`) só olha `CREATE TABLE`.
+--
+-- fonte: OFBiz applications/datamodel/entitydef/party-entitymodel.xml — PartyType/Person/PartyIdentification (Apache-2.0)
+-- tomado: física e jurídica são o MESMO cadastro com o tipo DECLARADO (`PartyType` PERSON × PARTY_GROUP), e sexo/nascimento são atributos só da pessoa (`Person`), não do party
+-- divergido: quatro colunas na própria `partners` em vez de uma `Person` à parte e `PartyIdentification` tipada — o contrato publica UM RG com órgão e UF, não N documentos por tipo, e o legado guarda tudo na mesma ficha
+ALTER TABLE partners
+  -- Tipo de pessoa: o radio `● FÍSICA` `○ JURÍDICA` da aba `Principal`.
+  --
+  -- **Coluna própria e não inferência de `document`.** Dava para adivinhar pelo
+  -- tamanho — 11 dígitos CPF, 14 CNPJ — e não ter coluna nenhuma. Duas razões
+  -- para não fazer isso, e as duas vêm do contrato: **desde 31/07/2026 o CNPJ é
+  -- ALFANUMÉRICO**, então regra que lê formato de documento envelhece junto com a
+  -- Receita; e o legado também não infere — o radio é preenchido ANTES do
+  -- documento, porque o cadastro nasce com o nome e ganha o CPF depois.
+  --
+  -- `CHECK` com o vocabulário do contrato, como `ck_tasks_status` (`0009`) e
+  -- `ck_orders_status` (`0016`) fazem com os `enum` deles. O schema do contrato
+  -- já recusa valor fora da lista com 400 antes do handler; o `CHECK` é a segunda
+  -- guarda, para o dia em que a escrita chegar por migração de dados do legado —
+  -- que não passa por schema nenhum.
+  --
+  -- `NULL` é o cadastro que nunca respondeu, e não um terceiro tipo: o contrato
+  -- põe `null` no próprio `enum` e diz isso na descrição.
+  ADD COLUMN person_type            varchar(10),
+  -- RG (`[texto]` na aba `Principal`). `varchar(20)` como `document`, e sem
+  -- máscara pelo mesmo motivo: quem tira a pontuação do que o operador digitou é
+  -- o front, na saída. Não há `UNIQUE` — diferente de `document`, o contrato não
+  -- promete unicidade de RG e o legado tem a mesma pessoa repetida entre filiais.
+  --
+  -- A coluna do legado NÃO foi capturada na extração: este campo vem do print da
+  -- tela, e o contrato diz isso na descrição. Nome escolhido pelo contrato
+  -- (`identityDocument`), não inventado aqui.
+  ADD COLUMN identity_document      varchar(20),
+  -- Órgão expedidor do RG (`SSP`, `DETRAN`, `Ministério da Defesa`).
+  --
+  -- **Texto livre e NÃO lista de apoio**, pela mesma razão de `business_role` no
+  -- bloco 2: o print mostra o combo e NÃO os valores dele, e promover a
+  -- `catalog_lookups` agora obrigaria a inventar o vocabulário do legado em vez
+  -- de copiá-lo. Vira lookup no dia em que a lista for conhecida, e a coluna não
+  -- muda de nome quando isso acontecer — só ganha um `_id` ao lado.
+  --
+  -- `varchar(60)` cabe a sigla e também o nome por extenso, que é como parte do
+  -- legado guarda. Não é `text`: o campo é combo, o vocabulário é curto, e teto
+  -- nenhum aqui esconderia colagem acidental de parágrafo.
+  ADD COLUMN identity_issuer        varchar(60),
+  -- UF do órgão expedidor — combo PRÓPRIO na tela, **separado da UF do
+  -- endereço**: quem tirou o RG em Minas e mora em São Paulo tem as duas
+  -- divergindo, e reusar `address_state` apagaria uma delas.
+  --
+  -- `varchar(2)` espelha `address_state` (`0021`) porque é o MESMO domínio — UF
+  -- brasileira, duas letras. O paralelo aqui é verdadeiro, e o nome sai
+  -- qualificado (`identity_issuer_state`) justamente para que ninguém o confunda
+  -- com o do endereço ao ler uma consulta.
+  --
+  -- Consequência assumida, igual à do endereço: UF por extenso não trunca em
+  -- silêncio, ela estoura `22001` e vira 500. Recusar alto é melhor que guardar
+  -- `Mi` e ninguém descobrir, e o contrato descreve o campo como UF.
+  ADD COLUMN identity_issuer_state  varchar(2),
+  -- Sexo, combo na aba `Principal`.
+  --
+  -- Texto livre e **não** `CHECK` como `person_type`: lá o contrato fechou o
+  -- vocabulário (`individual`/`company`), aqui ele deliberadamente NÃO fechou —
+  -- a captura mostra o combo e não os valores. Fixar `('M','F')` no banco seria
+  -- inventar o legado, e seria a decisão mais cara de desfazer, porque `CHECK`
+  -- rejeita linha na migração de dados.
+  --
+  -- `varchar(30)` cabe `Masculino`/`Feminino` por extenso, que é como a
+  -- transcrição mostra o combo irmão da ficha de colaborador.
+  ADD COLUMN gender                 varchar(30),
+  -- Data de nascimento (`Dt. de Nasc.`). `date` e não `timestamptz`: é dia civil,
+  -- não instante. Sai da consulta com `::text` (ver `consulta.ts`), como
+  -- `founded_on` e `hired_at`: o driver entrega `date` como `Date` do JS à
+  -- meia-noite LOCAL, e quem serializar isso sem passar pelo schema perde o dia
+  -- a LESTE de Greenwich. Medido no bloco 3 dos testes, junto com o achado de
+  -- que o serializador do Fastify já protege a resposta HTTP sozinho.
+  ADD COLUMN birth_date             date,
+  -- O vocabulário do contrato, guardado no banco. `IS NULL OR` porque a coluna
+  -- nasce nula em todas as linhas existentes: `CHECK` em Postgres já deixa passar
+  -- `NULL`, e escrever a condição inteira é o que faz a regra ser legível sem
+  -- consultar a semântica de três valores.
+  ADD CONSTRAINT ck_partners_tipo_de_pessoa
+    CHECK (person_type IS NULL OR person_type IN ('individual', 'company'));

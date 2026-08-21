@@ -16,10 +16,25 @@
  * JOINs são `LEFT` e batem na PK do outro lado: o par `id`+`name` é sempre nulo
  * junto, e a linha do parceiro não some porque a categoria foi desativada.
  *
- * `founded_on` sai com `::text`, como `hired_at` faz na ficha do colaborador: o
- * driver entrega `date` como `Date` do JS, e serializar isso passaria pelo fuso —
- * a data de fundação viraria o dia anterior para quem lê a oeste de Greenwich. O
- * contrato declara `format: date`, e `date::text` no Postgres já é `YYYY-MM-DD`.
+ * `founded_on` e `birth_date` saem com `::text`, como `hired_at` faz na ficha do
+ * colaborador: o driver entrega `date` como `Date` do JS à meia-noite LOCAL, e
+ * `JSON.stringify` sobre ela dá `1979-11-03T15:00:00.000Z` para um nascimento em
+ * `1979-11-04` lido de Tóquio — o dia anterior. O contrato declara `format: date`
+ * nas duas, e `date::text` no Postgres já é `YYYY-MM-DD`.
+ *
+ * Duas correções de fato, MEDIDAS no bloco 3 (`tests/parceiros.test.ts`, caso
+ * "`birthDate` volta como `YYYY-MM-DD`"), porque o texto que estava aqui errava
+ * as duas: o deslocamento é a LESTE de Greenwich (fuso positivo), não a oeste; e
+ * **o serializador do Fastify já protege sozinho** — sem o `::text` a resposta
+ * sai certa tanto em `-03` quanto em `TZ=Asia/Tokyo`, porque `fast-json-stringify`
+ * formata a `Date` por componentes locais. O `::text` continua, e o motivo real é
+ * mais estreito do que se dizia: ele tira a `Date` do caminho antes que qualquer
+ * consumidor que NÃO passe pelo schema (um log, um `JSON.stringify` de
+ * diagnóstico) perca o dia.
+ *
+ * As duas datas são coisas diferentes e continuam separadas: `founded_on` é a
+ * fundação da EMPRESA onde a pessoa trabalha (bloco 2), `birth_date` é o
+ * nascimento da PESSOA (bloco 3). O mesmo cadastro pode ter as duas.
  *
  * `esp` é um segundo `LEFT JOIN partners`, ao lado de `pai`, e isso é de
  * propósito: `parent_id` é a hierarquia do cadastro (escritório ↔ profissional
@@ -117,6 +132,8 @@ const COLUNAS = `p.id, pt.code, p.legal_name, p.trade_name, p.document, p.email,
        p.business_address_state,
        p.business_name, p.business_role, p.business_document,
        p.founded_on::text AS founded_on,
+       p.person_type, p.identity_document, p.identity_issuer, p.identity_issuer_state,
+       p.gender, p.birth_date::text AS birth_date,
        p.parent_id, pai.legal_name AS parent_name`
 
 const DE = `FROM partner_tenant pt
@@ -181,6 +198,12 @@ export type LinhaDeParceiro = {
   business_role: string | null
   business_document: string | null
   founded_on: string | null
+  person_type: string | null
+  identity_document: string | null
+  identity_issuer: string | null
+  identity_issuer_state: string | null
+  gender: string | null
+  birth_date: string | null
   parent_id: string | null
   parent_name: string | null
 }
