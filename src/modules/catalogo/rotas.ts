@@ -50,7 +50,7 @@ import { ehLookupDoKind } from '../pessoas/consulta.ts'
  * e `filters`. Nome em inglês porque é o nome que o front manda: traduzir aqui
  * quebraria a ordenação com 400 no primeiro clique de cabeçalho.
  */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   code: { coluna: 'p.code', variante: 'text' },
   description: { coluna: 'p.description', variante: 'text' },
   active: { coluna: 'p.active', variante: 'boolean' },

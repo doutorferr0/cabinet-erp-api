@@ -52,7 +52,7 @@ import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 
 /** A whitelist que o contrato publica: "`sortBy` aceita `dueDate`, `doneAt`, `kind` e `title`". */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   dueDate: { coluna: 'a.due_date', variante: 'date' },
   doneAt: { coluna: 'a.done_at', variante: 'date' },
   kind: { coluna: 'a.kind', variante: 'text' },

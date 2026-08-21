@@ -1,0 +1,263 @@
+/**
+ * O `MapaDeCampos` DE CADA MÓDULO É IGUAL À WHITELIST QUE O CONTRATO PUBLICA.
+ *
+ * ## Por que este arquivo existe, se §6 de `filtros-do-contrato.test.ts` já sonda
+ *
+ * A sonda de lá pergunta ao servidor, por HTTP, campo a campo — e é o que prova
+ * que a promessa do contrato vira 200 de verdade. Mas ela só consegue perguntar
+ * por nomes que ALGUÉM declarou: o "não serve nada além" percorre o universo dos
+ * campos declarados nas OUTRAS listagens. Campo que o servidor aceita e que
+ * nenhuma operação publica é invisível para ela — não há como enumerar por HTTP
+ * o que um servidor aceita; só dá para perguntar por candidatos.
+ *
+ * Aqui a régua é outra: o mapa do servidor é lido DIRETO, e o teste é de
+ * IGUALDADE DE CONJUNTO contra a whitelist do contrato. Chave a mais reprova
+ * mesmo sendo um nome que ninguém mais usa (`id`, `tenantId`, `createdAt`);
+ * chave a menos reprova sem precisar subir banco. Os dois arquivos medem a mesma
+ * regra por caminhos que falham por motivos diferentes — e esta metade roda em
+ * milissegundos, sem Testcontainers.
+ *
+ * ## A régua é o contrato, e ele é LIDO, não copiado
+ *
+ * A lista de operações, o fato de publicarem `sortBy` e a whitelist de cada uma
+ * saem de `contracts/openapi-v1.json`. Nenhuma lista de campos mora neste
+ * arquivo — guarda que carrega a própria cópia envelhece calada, que é o
+ * parágrafo do `CLAUDE.md` nascido da #58.
+ *
+ * O ÚNICO dado escrito aqui é o índice `operationId → mapa`, e ele não é
+ * derivável: o vínculo entre a operação do contrato e a constante do módulo não
+ * está escrito em lugar nenhum que dê para ler. Por isso ele tem guarda própria
+ * (§1): operação de listagem que apareça no contrato sem entrada no índice
+ * reprova, em vez de sair da cobrança em silêncio — que é exatamente como
+ * `/api/works` ficou com a whitelist velha por dias (`api#69`).
+ *
+ * ## O que este arquivo NÃO cobra
+ *
+ * `filters`. A whitelist do filtro tem marcador próprio no contrato
+ * ("Whitelist deste recurso:"), mora em `plano.filtraveis` e já é cobrada em
+ * `filtros-do-contrato.test.ts` §2–§4. Misturar as duas aqui reintroduziria, no
+ * teste, a confusão que a issue #62 desfez no código.
+ */
+
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import type { MapaDeCampos } from '../src/core/listagem/campos.ts'
+import { CAMPOS as ATIVIDADES } from '../src/modules/atividades/rotas.ts'
+import { CAMPOS as LOOKUPS } from '../src/modules/catalogo/lookups.ts'
+import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
+import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
+import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
+import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
+import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
+import { ORDENAVEIS as OBRAS } from '../src/modules/obras/rotas.ts'
+import { CAMPOS as ORCAMENTOS } from '../src/modules/orcamento/consulta.ts'
+import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
+import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
+import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
+import { CAMPOS as PEDIDOS } from '../src/modules/vendas/consulta.ts'
+
+const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
+
+/**
+ * Qual constante o `PlanoDeLista` de cada operação entrega em `campos`.
+ *
+ * É o mapa do `sortBy` — não o de `filters`. Onde os dois coincidem, o módulo
+ * passa a mesma constante duas vezes; onde não (`/api/crm/opportunities`,
+ * `/api/works`), é `campos` que manda aqui.
+ */
+const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
+  ListActivities: ATIVIDADES,
+  ListCatalogLookups: LOOKUPS,
+  ListCrmLostReasons: PERDAS,
+  ListCrmOpportunities: OPORTUNIDADES,
+  ListCrmPipelines: PIPELINES,
+  ListEmployees: PESSOAS,
+  ListOrders: PEDIDOS,
+  ListPartnerContacts: CONTATOS,
+  ListPartners: PARCEIROS,
+  ListProducts: PRODUTOS,
+  ListQuotes: ORCAMENTOS,
+  ListStockMovements: MOVIMENTOS,
+  ListWorks: OBRAS,
+}
+
+type Listagem = { operationId: string; ordenaveis: string[] }
+
+/**
+ * As listagens do contrato com a whitelist de `sortBy` que cada descrição
+ * declara. "Listagem" = `GET` que publica `pageSize`, o mesmo traço que
+ * `filtros-do-contrato.test.ts` usa — e não uma lista de nomes mantida à mão.
+ */
+function listagensDoContrato(especificacao: string): Listagem[] {
+  const spec = JSON.parse(especificacao) as {
+    paths: Record<
+      string,
+      Record<
+        string,
+        { operationId?: string; parameters?: { name?: string; description?: string }[] }
+      >
+    >
+  }
+  const achadas: Listagem[] = []
+  for (const [caminho, item] of Object.entries(spec.paths)) {
+    const op = item.get
+    if (op === undefined) continue
+    const parametros = op.parameters ?? []
+    if (!parametros.some((p) => p.name === 'pageSize')) continue
+    const ordem = parametros.find((p) => p.name === 'sortBy')
+    if (ordem === undefined) continue
+    achadas.push({
+      operationId: op.operationId ?? `GET ${caminho}`,
+      ordenaveis: ordenaveisDaDescricao(ordem.description ?? ''),
+    })
+  }
+  return achadas
+}
+
+/**
+ * A whitelist escrita depois de "Whitelist:" — os nomes em crase até o fim da
+ * frase.
+ *
+ * Mesma leitura de `filtros-do-contrato.test.ts`, e o corte no travessão, no
+ * ponto ou no `**` não é enfeite: as descrições SEGUEM falando de campos depois
+ * de a lista acabar. A de `/api/crm/opportunities` explica que
+ * `expectedValueCents` ordena e não filtra; a de `/api/works` cita `WorkDto` e
+ * `partnerName` por três parágrafos. Um parser guloso cobraria do servidor
+ * justamente os nomes que a frase está EXCLUINDO.
+ */
+function ordenaveisDaDescricao(descricao: string): string[] {
+  const texto = descricao.replace(/\s+/g, ' ')
+  const inicio = texto.indexOf('Whitelist:')
+  if (inicio === -1) return []
+  const resto = texto.slice(inicio + 'Whitelist:'.length)
+  const fim = resto.search(/—|\.\s|\*\*/)
+  return [...(fim === -1 ? resto : resto.slice(0, fim)).matchAll(/`([^`]+)`/g)].map(
+    (m) => m[1] as string,
+  )
+}
+
+const listagens = listagensDoContrato(readFileSync(CONTRATO, 'utf8'))
+
+describe('1. a guarda alcança TODAS as listagens (a guarda se guarda)', () => {
+  it('acha as treze listagens do contrato', () => {
+    // Piso de leitura: se o formato mudar e a extração parar de casar, ela acha
+    // zero, o `it.each` abaixo não roda caso nenhum e o arquivo fica verde para
+    // sempre medindo nada. É o defeito que `procedencia.test.ts` já pagou.
+    expect(listagens.length, 'nenhuma listagem achada no contrato').toBeGreaterThanOrEqual(13)
+  })
+
+  it('toda listagem do contrato tem entrada no índice deste arquivo', () => {
+    // Sem este caso, operação de listagem nova entra no contrato e sai da
+    // cobrança sem ninguém notar — o mapa dela nunca é comparado com nada.
+    const fora = listagens
+      .map((l) => l.operationId)
+      .filter((id) => MAPA_DO_SERVIDOR[id] === undefined)
+      .sort()
+    expect(
+      fora,
+      'Listagem no contrato sem entrada em `MAPA_DO_SERVIDOR`. Aponte a operação ' +
+        'para a constante que o `PlanoDeLista` dela entrega em `campos`.',
+    ).toEqual([])
+  })
+
+  it('o índice não guarda operação que o contrato não conhece mais', () => {
+    // O espelho: caminho removido do contrato deixa entrada órfã aqui, e uma
+    // entrada órfã é uma comparação que nunca reprova — cobertura de mentira.
+    const conhecidas = new Set(listagens.map((l) => l.operationId))
+    const orfas = Object.keys(MAPA_DO_SERVIDOR)
+      .filter((id) => !conhecidas.has(id))
+      .sort()
+    expect(orfas, 'entrada no índice para operação que sumiu do contrato').toEqual([])
+  })
+
+  it('toda listagem declara a whitelist na descrição', () => {
+    // Lista vazia aqui não é "recurso sem campos ordenáveis": é a frase do
+    // contrato que deixou de ser parseável, ou uma operação que voltou a
+    // publicar `sortBy` sem dizer por qual campo dá para ordenar. Sem este caso,
+    // a comparação de §2 exigiria mapa VAZIO do servidor — vermelho no lugar
+    // errado, culpando o módulo por um buraco do contrato.
+    const mudas = listagens.filter((l) => l.ordenaveis.length === 0).map((l) => l.operationId)
+    expect(
+      mudas,
+      'Operação publica `sortBy` e a descrição não diz a whitelist (ou o texto ' +
+        'mudou de forma e a leitura parou de casar "Whitelist:"). Isso é PR no ' +
+        '`cabinet-erp-web` — o contrato é dono da frase.',
+    ).toEqual([])
+  })
+})
+
+describe('2. mapa do servidor = whitelist do contrato, nos DOIS sentidos', () => {
+  it.each(listagens.filter((l) => MAPA_DO_SERVIDOR[l.operationId] !== undefined))(
+    '$operationId',
+    ({ operationId, ordenaveis }) => {
+      const servidos = Object.keys(MAPA_DO_SERVIDOR[operationId] as MapaDeCampos).sort()
+      const publicados = [...ordenaveis].sort()
+
+      // As duas metades separadas, e não um `toEqual` só, porque elas falham por
+      // motivos opostos e o consertos é em repositórios diferentes:
+      //
+      // - servido e NÃO publicado → a tela não sabe pedir, e o campo entra na
+      //   consulta sem estar no contrato. Conserto: tirar do `MapaDeCampos`
+      //   daqui, ou publicar por PR no front.
+      // - publicado e NÃO servido → é o defeito da `web#280`/`api#69`: o
+      //   contrato promete `sortBy=customerName` e o servidor responde 400 com a
+      //   whitelist velha na mensagem. Conserto: neste repositório, no mapa.
+      const aMais = servidos.filter((c) => !publicados.includes(c))
+      const aMenos = publicados.filter((c) => !servidos.includes(c))
+
+      expect(
+        aMais,
+        `${operationId}: o servidor ordena por campo que o contrato NÃO publica. ` +
+          'A tela não tem como saber que ele existe, e ele já entra na consulta.',
+      ).toEqual([])
+      expect(
+        aMenos,
+        `${operationId}: o contrato promete ordenar por campo que o servidor recusa ` +
+          'com 400. A promessa está publicada e não é cumprida.',
+      ).toEqual([])
+    },
+  )
+})
+
+describe('3. a leitura sabe reprovar (falsificada com contratos de mentira)', () => {
+  const spec = (parametros: unknown[]) =>
+    JSON.stringify({
+      paths: { '/api/coisas': { get: { operationId: 'ListCoisas', parameters: parametros } } },
+    })
+
+  it('operação sem `pageSize` não é listagem', () => {
+    expect(listagensDoContrato(spec([{ name: 'sortBy', description: 'Whitelist: `a`.' }]))).toEqual(
+      [],
+    )
+  })
+
+  it('listagem sem `sortBy` fica de fora — não há whitelist a comparar', () => {
+    expect(listagensDoContrato(spec([{ name: 'pageSize' }]))).toEqual([])
+  })
+
+  it('lê a whitelist e para no travessão, no ponto e no `**`', () => {
+    expect(
+      ordenaveisDaDescricao('Whitelist: `name`, `sort` — `active` fica de fora por ora.'),
+    ).toEqual(['name', 'sort'])
+    expect(
+      ordenaveisDaDescricao('Whitelist: `code`, `active`. Ficam de fora `brandName`.'),
+    ).toEqual(['code', 'active'])
+    expect(
+      ordenaveisDaDescricao('Whitelist: `dueDate`, `kind`. **NÃO é a mesma de `filters`.**'),
+    ).toEqual(['dueDate', 'kind'])
+  })
+
+  it('não confunde a frase do `filters` com a do `sortBy`', () => {
+    // Marcadores diferentes de propósito ("Whitelist deste recurso:" é do
+    // filtro). Se esta leitura casasse com a do filtro, `/api/works` passaria a
+    // ser cobrado pela lista errada — e as duas divergem lá por decisão escrita.
+    expect(ordenaveisDaDescricao('Whitelist deste recurso: `a`, `b`. Campo fora é 400.')).toEqual(
+      [],
+    )
+  })
+
+  it('descrição sem a frase devolve lista vazia — e §1 reprova isso', () => {
+    expect(ordenaveisDaDescricao('Proposto. Ordenação da listagem.')).toEqual([])
+  })
+})

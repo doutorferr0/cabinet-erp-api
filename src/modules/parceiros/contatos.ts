@@ -76,7 +76,7 @@ export type CorpoDeContato = {
  * `sort_order` não entra, como em `catalog_lookups`: whitelist é do que o front
  * pode pedir, não do que a tabela tem.
  */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   name: { coluna: 'name', variante: 'text' },
   role: { coluna: 'relationship', variante: 'text' },
   active: { coluna: 'active', variante: 'boolean' },

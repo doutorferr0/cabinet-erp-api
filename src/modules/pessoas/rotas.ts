@@ -69,7 +69,7 @@ import {
  *
  * `active` é expressão e não coluna crua — ver `ATIVO`.
  */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   name: { coluna: 'e.name', variante: 'text' },
   sector: { coluna: 'setor.name', variante: 'text' },
   jobTitle: { coluna: 'cargo.name', variante: 'text' },

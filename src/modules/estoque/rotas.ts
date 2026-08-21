@@ -46,7 +46,7 @@ import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
  * consulta é de uma tabela só, e a lista de colunas abaixo serve ao `SELECT` e
  * ao `RETURNING` do INSERT sem duas cópias.
  */
-const CAMPOS: MapaDeCampos = {
+export const CAMPOS: MapaDeCampos = {
   occurredAt: { coluna: 'occurred_at', variante: 'date' },
   delta: { coluna: 'delta', variante: 'number' },
   reason: { coluna: 'reason', variante: 'text' },
