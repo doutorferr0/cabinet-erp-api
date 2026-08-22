@@ -10,7 +10,7 @@
  * ## O que é da ORGANIZAÇÃO, e o que isso muda
  *
  * As duas tabelas não têm `tenant_id`: papel é da organização, e quem o recorta
- * por empresa é o VÍNCULO (`employee_company.role`). Logo não há RLS aqui, e
+ * por empresa é o VÍNCULO (`employee_company.role_id`). Logo não há RLS aqui, e
  * nenhuma consulta deste arquivo é recortada por política — o que também quer
  * dizer que um erro aqui vaza para todas as empresas do grupo de uma vez. É o
  * mesmo peso de `catalog_lookups`, e é por isso que a matriz exige
@@ -285,8 +285,8 @@ async function gravarPermissoes(
 /**
  * O `slug` de um papel criado pelo admin.
  *
- * Ele existe porque `employee_company.role` aponta para ele por FK (`0031`) —
- * não é enfeite, é a chave do vínculo. Derivado do nome e desambiguado por
+ * Ele existe como chave humana estável; `employee_company.role_id` aponta para
+ * o id do papel por FK (`0033`). Derivado do nome e desambiguado por
  * sufixo: dois papéis podem ter nomes que colapsam no mesmo slug sem que os
  * NOMES sejam iguais ("Vendedor externo" e "Vendedor Externo!" já são barrados
  * pelo índice de nome, mas "Vendedor/externo" e "Vendedor externo" não).

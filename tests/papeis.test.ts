@@ -532,6 +532,83 @@ describe('4. a mesma pessoa, papel diferente por empresa', () => {
   })
 })
 
+// --- 4a. papel customizado atravessa CRUD, vínculo e autorização ----------------
+
+describe('4a. papel customizado é atribuível pela identidade estável', () => {
+  it('Financeiro cria orçamento e não cria produto depois de atribuído por roleId', async () => {
+    const sufixo = randomUUID().slice(0, 8)
+    const email = `financeiro-e2e-${sufixo}@cabinet.test`
+    const hash = await protegerSenha(SENHA)
+    const { rows } = await banco.dono.query<{ id: string }>(
+      `INSERT INTO employees (email, name, password_hash, must_change_password)
+       VALUES ($1, $2, $3, false) RETURNING id`,
+      [email, `Financeiro E2E ${sufixo}`, hash],
+    )
+    const employeeId = rows[0]?.id
+    if (!employeeId) throw new Error('pessoa do Financeiro não foi criada')
+    await comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
+      vincularNoBanco(cliente, banco.cenario.abacaxi, employeeId, 'viewer'),
+    )
+
+    const criacaoDoPapel = await app.inject({
+      method: 'POST',
+      url: '/api/roles',
+      headers: { cookie: cookieDoPapel('admin') },
+      payload: {
+        name: `Financeiro ${sufixo}`,
+        description: 'Pode editar somente orçamentos.',
+        permissions: ['orcamento:editar'],
+        active: true,
+      },
+    })
+    expect(criacaoDoPapel.statusCode, criacaoDoPapel.body).toBe(201)
+    const papel = criacaoDoPapel.json() as {
+      id: string
+      name: string
+      permissions: string[]
+    }
+    expect(papel.permissions).toEqual(['orcamento:editar'])
+
+    const atribuicao = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${employeeId}/link`,
+      headers: { cookie: cookieDoPapel('admin') },
+      payload: { roleId: papel.id, active: true },
+    })
+    expect(atribuicao.statusCode, atribuicao.body).toBe(200)
+    expect(atribuicao.json()).toMatchObject({
+      id: employeeId,
+      role: null,
+      roleId: papel.id,
+      roleName: papel.name,
+    })
+
+    const financeiro = await entrar(email)
+    const ambiente = randomUUID()
+    const orcamento = await escrever(financeiro, '/api/quotes', {
+      customerId: banco.cenario.parceiroAbacaxi,
+      issuedAt: '2026-08-22',
+      projectName: 'Obra do Financeiro',
+      discountMode: 'product',
+      discountPercent: 0,
+      environments: [{ code: ambiente, name: 'Sala', order: 1 }],
+      items: [
+        {
+          lineNumber: 1,
+          environmentCode: ambiente,
+          description: 'Pendente Preto',
+          quantity: 1,
+          unitPriceCents: 5_000,
+          discountPercent: 0,
+        },
+      ],
+    })
+    expect(orcamento.statusCode, orcamento.body).toBe(201)
+
+    esperarRecusaPorPapel(await escrever(financeiro, '/api/products', produto()))
+  })
+})
+
 // --- 4b. sair não exige estar dentro -------------------------------------------
 
 describe('4b. `/auth/logout` é público, e isso é o contrato', () => {

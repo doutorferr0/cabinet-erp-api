@@ -68,10 +68,10 @@ export type CorpoDeContato = {
  *
  * O contrato declara `name`, `role`, `active` — está escrito na descrição do
  * parâmetro. A chave é o nome que viaja; `coluna` é o nosso. `role` mapeia para
- * `relationship`, e a `0028` explica por que a coluna não foi renomeada: `role`
- * já significa PAPEL DE AUTORIZAÇÃO neste banco (`employee_company.role`), e
- * repetir o nome faria alguém procurar onde o poder é decidido e achar dois
- * lugares.
+ * `relationship`. A `0028` preservou esse nome porque, naquele momento, `role`
+ * também nomeava o papel de autorização no vínculo. Desde a `0033`, essa
+ * identidade é `employee_company.role_id`; o nome físico histórico do contato
+ * continua `relationship`.
  *
  * `sort_order` não entra, como em `catalog_lookups`: whitelist é do que o front
  * pode pedir, não do que a tabela tem.
