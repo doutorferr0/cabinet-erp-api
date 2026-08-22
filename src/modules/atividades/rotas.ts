@@ -41,6 +41,7 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import {
   camposInvalidos,
   conflito,
@@ -244,6 +245,10 @@ export function rotasDeAtividades(): Record<string, RouteHandlerMethod> {
         RETURNING id`,
         [id],
       )
+      // `POST` derivaria `create`, e o que houve foi uma conclusão. Mesma
+      // família do cancelamento de orçamento: a rota é `POST` porque a ação não
+      // é um campo, não porque nasce alguma coisa.
+      auditar(req, { acao: 'complete' })
       return reply.send(paraDto(await exigirLinha(cliente, rows[0]?.id as string)))
     },
   }

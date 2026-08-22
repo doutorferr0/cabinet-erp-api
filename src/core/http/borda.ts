@@ -32,11 +32,17 @@
  * A transação do request abre aqui, no passo 4, e fecha no `onSend`: COMMIT se a
  * resposta é 2xx/3xx, ROLLBACK caso contrário. Handler nenhum abre conexão — o
  * teste de arquitetura reprova quem tentar.
+ *
+ * Entre o fim do handler e o COMMIT há um passo a mais desde a issue #102: o
+ * RASTRO de auditoria (`src/core/auditoria/registro.ts`). Ele é escrito aqui, e
+ * não pelos handlers, porque este é o único ponto do código que vê toda mutação
+ * de domínio passar — e porque só daqui ele cabe dentro da mesma transação.
  */
 
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import type { Pool } from 'pg'
+import { gravarRastros } from '../auditoria/registro.ts'
 import { PERMISSAO_RESERVADA, poderPermite } from '../auth/permissoes.ts'
 import { poderNoVinculo } from '../auth/repositorio.ts'
 import { declararEmpresa } from '../tenancy/contexto.ts'
@@ -124,6 +130,25 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
   })
 
   app.addHook('onSend', async (req, reply, payload) => {
+    // O rastro entra ANTES do COMMIT e no MESMO cliente: a mutação e o registro
+    // dela são uma escrita só. `gravarRastros` pode lançar, e lançar aqui é o
+    // comportamento pedido — o `catch` desfaz a transação inteira e o pedido sai
+    // 500. Uma escrita que o servidor não consegue registrar não pode persistir
+    // como se nada tivesse acontecido.
+    //
+    // O erro volta para o `setErrorHandler`, que responde e faz este mesmo hook
+    // rodar de novo. Na segunda passada o status já é 500, `gravarRastros`
+    // devolve 0 sem tocar no banco, e `fechar` acha o cliente já devolvido: não
+    // há laço.
+    if (req.db !== undefined && reply.statusCode < 400) {
+      try {
+        await gravarRastros(req, req.db, reply.statusCode)
+      } catch (erro) {
+        req.log.error({ err: erro }, 'falha ao gravar o rastro de auditoria')
+        await fechar(req, false)
+        throw erro
+      }
+    }
     await fechar(req, reply.statusCode < 400)
     return payload
   })

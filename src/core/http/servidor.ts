@@ -38,6 +38,7 @@ import { rotasDePlanner } from '../../modules/planner/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
 import { rotasDeTarefas } from '../../modules/tarefas/rotas.ts'
 import { rotasDeVendas } from '../../modules/vendas/rotas.ts'
+import { auditoria } from '../auditoria/registro.ts'
 import { ArmazemDeSessaoPostgres, agendarColheitaDeSessoes } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
 import { borda } from './borda.ts'
@@ -183,6 +184,10 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     colheita.parar()
   })
 
+  // A auditoria só decora o request e captura o id da resposta; quem escreve é a
+  // borda, no `onSend`, dentro da transação. Registrada antes dela por leitura —
+  // decoração antes de quem a usa —, e não por dependência de ordem de hook.
+  await app.register(auditoria)
   await app.register(borda, { pool })
 
   const manipuladores: Record<string, ReturnType<typeof rotasDeSaude>[string]> = {

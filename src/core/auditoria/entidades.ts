@@ -1,0 +1,117 @@
+/**
+ * Que ENTIDADE cada caminho de mutação mexe.
+ *
+ * O rastro precisa dizer "o quê", e "o quê" é uma tabela. O caminho HTTP não é a
+ * tabela: `POST /api/quotes/{id}/order` mora na família do orçamento e escreve em
+ * `orders`; `POST /api/employees/{id}/link` mora na do colaborador e escreve em
+ * `employee_company`. Deduzir a tabela do prefixo daria, nesses dois, o nome
+ * errado — e nome errado num registro append-only não se corrige depois.
+ *
+ * A tabela desta lista é o PADRÃO, e o handler pode dizer outra coisa
+ * (`auditar(req, { tabela })`) quando souber melhor. O padrão existe para que
+ * caminho novo nasça auditado sem ninguém lembrar: esquecer a linha aqui degrada
+ * o rastro, nunca o apaga.
+ *
+ * ## Por que uma lista de prefixos, e não um mapa por operationId
+ *
+ * Mesmo motivo da matriz de `classificacao.ts`: operação nova num caminho já
+ * conhecido nasce com a mesma entidade. `PATCH /api/tasks/{taskId}` chegar
+ * amanhã com um `POST /api/tasks/{taskId}/reopen` não deve exigir cadastro.
+ *
+ * A primeira entrada que casar o PREFIXO vence, então a ordem importa e o mais
+ * específico vem antes — `/api/quotes/:id/order` ANTES de `/api/quotes`, senão a
+ * conversão viraria rastro em `quotes`.
+ *
+ * Os prefixos usam a forma do Fastify (`:id`), que é o que `req.routeOptions.url`
+ * devolve, e não a do contrato (`{id}`). A guarda (`tests/auditoria.test.ts`)
+ * converte uma na outra ao varrer o contrato — é ela que reprova caminho de
+ * mutação sem linha aqui, e tabela que não existe no banco.
+ */
+
+/** O PREFIXO do caminho (forma do Fastify) e a tabela que ele mexe. */
+export type EntradaDeEntidade = readonly [prefixo: string, tabela: string]
+
+export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
+  // --- as travessias: o caminho é de uma família, a escrita é de outra --------
+  //
+  // As quatro primeiras linhas são a razão de este arquivo existir. Sem elas o
+  // rastro da conversão diria `quotes`, e "quem criou este pedido" não teria
+  // resposta no log.
+  ['/api/quotes/:id/order', 'orders'],
+  ['/api/crm/opportunities/:id/quote', 'quotes'],
+  ['/api/partners/:id/link', 'partner_tenant'],
+  ['/api/employees/:id/link', 'employee_company'],
+
+  // --- as AÇÕES que ficam na própria família ---------------------------------
+  //
+  // Estas quatro dizem o mesmo que a linha da família diria, e existem assim
+  // mesmo. O motivo é a guarda: um caminho de AÇÃO herdando a tabela do pai é
+  // indistinguível de um caminho de ação que ESQUECEU a linha — foi assim que
+  // `/api/quotes/:id/order` passou verde sem a sua, herdando `quotes` do prefixo
+  // e gravando a conversão na tabela errada.
+  //
+  // Por isso a regra é: caminho com trecho fixo depois do parâmetro declara a
+  // sua tabela, mesmo quando a resposta é óbvia. Herdar em silêncio é o que a
+  // guarda não sabe distinguir de esquecer.
+  ['/api/quotes/:id/cancel', 'quotes'],
+  ['/api/orders/:id/cancel', 'orders'],
+  ['/api/activities/:id/done', 'activities'],
+  ['/api/crm/opportunities/:id/stage', 'crm_opportunities'],
+
+  // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
+  ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],
+  ['/api/partners/:partnerId/contacts', 'partner_contacts'],
+  ['/api/products/:productId/variants', 'product_variants'],
+  ['/api/variants/:variantId/stock-movements', 'stock_movements'],
+
+  // --- as famílias, uma linha cada -------------------------------------------
+  ['/api/activities', 'activities'],
+  ['/api/catalog-lookups', 'catalog_lookups'],
+  ['/api/crm/lost-reasons', 'crm_lost_reasons'],
+  ['/api/crm/opportunities', 'crm_opportunities'],
+  ['/api/crm/pipelines', 'crm_pipelines'],
+  ['/api/employees', 'employees'],
+  ['/api/orders', 'orders'],
+  ['/api/partners', 'partners'],
+  ['/api/products', 'products'],
+  ['/api/quotes', 'quotes'],
+  ['/api/roles', 'org_roles'],
+  ['/api/stock-locations', 'stock_locations'],
+  ['/api/tasks', 'tasks'],
+  ['/api/todos', 'todos'],
+  ['/api/works', 'works'],
+]
+
+/**
+ * A tabela do caminho, e se ela foi DECLARADA ou improvisada.
+ *
+ * Caminho sem linha na lista não pode derrubar a mutação — `table_name` é
+ * `NOT NULL` e um `null` aqui viraria 500 numa escrita que o operador já viu
+ * funcionar. Mas também não pode passar por declaração: o improviso sai marcado
+ * com `?` na frente, que é ilegível como nome de tabela de propósito. Quem ler o
+ * log vê que faltou linha; quem roda o CI reprova antes, na guarda.
+ */
+export function entidadeDoCaminho(url: string): { tabela: string; declarada: boolean } {
+  const casada = ENTIDADES.find(([prefixo]) => url.startsWith(prefixo))
+  if (casada) return { tabela: casada[1], declarada: true }
+  return { tabela: `?${ultimoTrechoFixo(url)}`.slice(0, 63), declarada: false }
+}
+
+/**
+ * O que sobra do caminho depois do prefixo que casou. `null` se não casou nada.
+ *
+ * Existe para a GUARDA, e é ela quem dá sentido a isto: um resto que contém
+ * trecho FIXO (`/:id/cancel`, e não `/:id`) é um caminho de ação herdando a
+ * tabela do pai — que pode estar certo e pode ser a linha que faltou. A guarda
+ * não sabe qual dos dois é, e é por isso que exige a linha explícita.
+ */
+export function restoDepoisDoPrefixo(url: string): string | null {
+  const casada = ENTIDADES.find(([prefixo]) => url.startsWith(prefixo))
+  return casada ? url.slice(casada[0].length) : null
+}
+
+/** O último trecho do caminho que não é parâmetro — o nome mais próximo de um recurso. */
+function ultimoTrechoFixo(url: string): string {
+  const fixos = url.split('/').filter((t) => t !== '' && !t.startsWith(':'))
+  return fixos.at(-1) ?? 'desconhecido'
+}

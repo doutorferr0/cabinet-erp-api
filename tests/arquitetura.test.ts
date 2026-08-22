@@ -15,6 +15,7 @@ const RAIZ = path.resolve(import.meta.dirname, '..')
 const FONTE = path.join(RAIZ, 'src')
 
 const PONTO_UNICO = 'src/core/tenancy/contexto.ts'
+const PONTO_DE_AUDITORIA = path.join('src', 'core', 'auditoria', 'registro.ts')
 
 /** Arquivos que uma ferramenta escreve. Ninguém os edita, ninguém pode desalinhá-los. */
 const GERADOS = [path.join('api', 'contrato.ts'), path.join('core', 'db', 'schema.gerado.ts')]
@@ -102,6 +103,30 @@ describe('módulo de negócio não abre conexão nem transação', () => {
     const culpados = (await fontes())
       .filter((a) => a.caminho.startsWith(path.join('src', 'modules')))
       .filter((a) => /import\s+\{[^}]*\bPool\b[^}]*\}\s+from\s+'pg'/.test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([])
+  })
+})
+
+describe('o rastro de auditoria é escrito em um lugar só', () => {
+  it(`\`INSERT INTO audit_log\` só aparece em ${PONTO_DE_AUDITORIA}`, async () => {
+    // Mesma família da regra do GUC, e pelo mesmo motivo: 45 caminhos de mutação
+    // no contrato, e rastro escrito à mão em 45 lugares é rastro que falta em
+    // alguns. A falta não quebra nada — o handler responde 201 e o log fica
+    // incompleto —, então ela só apareceria numa auditoria de verdade, quando já
+    // não dá para refazer.
+    const culpados = (await fontes())
+      .filter((a) => /INSERT\s+INTO\s+audit_log/i.test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([PONTO_DE_AUDITORIA])
+  })
+
+  it('nada em `src/modules/` menciona `audit_log`', async () => {
+    // O módulo declara o que escreveu (`auditar`), nunca COMO o rastro é gravado.
+    // Um `audit_log` aqui seria a primeira das duas fronteiras.
+    const culpados = (await fontes())
+      .filter((a) => a.caminho.startsWith(path.join('src', 'modules')))
+      .filter((a) => a.texto.includes('audit_log'))
       .map((a) => a.caminho)
     expect(culpados).toEqual([])
   })

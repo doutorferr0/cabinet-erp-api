@@ -45,6 +45,7 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import { type BancoTipado, bancoTipado, esquema } from '../../core/db/tipado.ts'
 import {
   camposInvalidos,
@@ -172,6 +173,18 @@ export function rotasDePapeis(): Record<string, RouteHandlerMethod> {
         })
       const papel = criado[0] as LinhaDePapel
       await gravarPermissoes(banco, papel.id, permissoes)
+      // DOIS rastros, e é o caso que justifica `auditar` poder ser chamado mais
+      // de uma vez: a linha em `org_roles` é o nome do papel, e o PODER dele
+      // mora em `org_role_permissions`. Um rastro só diria que um papel nasceu,
+      // sem dizer o que ele pode — e é justamente o que ele pode que se quer
+      // auditar. `linhaId: null` porque não há uma linha: há um conjunto.
+      auditar(req)
+      auditar(req, {
+        tabela: 'org_role_permissions',
+        linhaId: null,
+        acao: 'create',
+        detalhe: { roleId: papel.id, permissoes },
+      })
       return reply.code(201).send(await paraDetalheDto(banco, papel))
     },
 
@@ -201,6 +214,16 @@ export function rotasDePapeis(): Record<string, RouteHandlerMethod> {
         .delete(esquema.org_role_permissions)
         .where(eq(esquema.org_role_permissions.role_id, id))
       await gravarPermissoes(banco, id, permissoes)
+      // O conjunto de permissões é SUBSTITUÍDO inteiro (apaga e regrava), então
+      // o rastro carrega o conjunto que ficou. Sem ele, "este papel ganhou
+      // `colaboradores:gerenciar` em algum momento" é pergunta sem resposta.
+      auditar(req)
+      auditar(req, {
+        tabela: 'org_role_permissions',
+        linhaId: null,
+        acao: 'replace',
+        detalhe: { roleId: id, permissoes },
+      })
 
       const depois = await lerPapel(banco, id)
       return reply.send(await paraDetalheDto(banco, depois as LinhaDePapel))
