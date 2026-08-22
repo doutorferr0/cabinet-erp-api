@@ -225,6 +225,13 @@ export interface paths {
         };
         get: operations["ListStockMovements"];
         put?: never;
+        /**
+         * @description Proposto na parte do DEPÓSITO. O movimento passa a ter LOCAL, e `balanceAfter` passa a ser o saldo DELE — não o total do produto na empresa (api#79, decisão 2 do user em 2026-08-22).
+         *
+         *     **`locationId` é opcional no corpo e obrigatório no movimento.** Omitir (ou mandar `null`) significa "o depósito padrão da empresa ativa", e o servidor o CRIA sob demanda se ela ainda não tem nenhum — mesmo precedente da linha de `product_tenant`, que já nasce no primeiro movimento de variante nunca precificada. **A criação implícita não é operação deste contrato: é comportamento do servidor**, escrito aqui para quem lê saber de onde saiu o depósito que ele não cadastrou. Não existe caminho para criá-la de outro jeito — o contrato não publica criação de empresa, então empresa nova não teria outro lugar onde ganhar o seu.
+         *
+         *     404 quando `locationId` aponta para depósito que a empresa ativa não tem. 409 quando o depósito está inativo, e quando o movimento deixaria o saldo do DEPÓSITO negativo — a conta que recusa é a do local, não mais a do produto.
+         */
         post: operations["CreateStockMovement"];
         delete?: never;
         options?: never;
@@ -865,6 +872,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O CATÁLOGO de permissões — tudo que um papel pode conceder, agrupado por módulo. É a lista de caixas que a tela de papéis desenha, e não é dado da empresa: vem do CÓDIGO do servidor, é igual para todas as organizações e só muda em deploy (api#84).
+         *
+         *     **Viaja por HTTP justamente para o front NÃO ter a lista.** Só dev acrescenta permissão, e do lado do servidor — uma cópia aqui envelheceria em silêncio, e a tela desenharia o conjunto de ontem sem ninguém perceber. Pelo mesmo motivo o rótulo vem junto: permissão nova sem rótulo do servidor apareceria como chave crua ao lado da caixa.
+         *
+         *     A granularidade é por AÇÃO, no formato `modulo:acao` — `produtos:editar`, `estoque:movimentar`, `depositos:gerenciar`, `orcamento:imprimir`. As chaves NÃO são enum deste contrato de propósito: congelá-las aqui faria cada permissão nova exigir PR de contrato mais codegen, que é exatamente o acoplamento que este caminho existe para desfazer.
+         *
+         *     Sem paginação: o catálogo é o conjunto inteiro, sempre. Página aqui entregaria tela de checkbox com metade das caixas, e o admin gravaria papel sem as permissões que não chegou a ver.
+         */
+        get: operations["ListPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Papéis da ORGANIZAÇÃO — os de sistema, os templates de fábrica e os que o admin criou, na mesma lista. Papel é da organização e a ATRIBUIÇÃO é por empresa (`employee_company`): a mesma pessoa pode ser "Financeiro" numa empresa do grupo e nada na outra.
+         *
+         *     A linha traz `permissionCount`, não o conjunto de permissões: a coluna que a tela desenha é "12 permissões", e mandar o array inteiro em cada linha multiplicaria o corpo pelo catálogo sem ninguém ler. Quem quer as caixas marcadas abre `GET /api/roles/{id}`.
+         *
+         *     `sortBy` aceita `name` e `active`.
+         */
+        get: operations["ListRoles"];
+        put?: never;
+        /**
+         * @description Proposto. Cria papel na organização, com as permissões que vierem no corpo. Nasce sempre `system: false` e `template: false` — as duas marcas são do servidor, e papel que se declara de sistema pelo corpo seria o caminho para burlar a recusa de edição.
+         *
+         *     **Clonar um template é ler `GET /api/roles/{id}` e postar as `permissions` que vieram.** Não há operação de clonagem porque ela não diria nada que o corpo já não diga — e o admin quase sempre muda algo antes de gravar, que é o ponto de partir de um template.
+         *
+         *     Nome repetido na organização é 409 `about:blank`: a tela não tem saída própria a oferecer, quem criou corrige o nome ali mesmo. Permissão que não está no catálogo é 400 `urn:cabinet:erro:campos-invalidos`, com `fields[]` apontando `permissions`.
+         */
+        post: operations["CreateRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. O papel com o conjunto de permissões — é este corpo que marca as caixas da tela, e é por ele que se clona um template. */
+        get: operations["GetRole"];
+        /**
+         * @description Proposto. Substitui o papel INTEIRO — `permissions` que vier é o conjunto final, não um acréscimo: desmarcar caixa precisa ter efeito, e corpo que só soma nunca tira permissão.
+         *
+         *     **Papel de sistema é 409 `urn:cabinet:erro:papel-de-sistema`,** em alterar e em desativar. `owner` e `admin` são a garantia de que a organização não se tranca para fora: um admin que se desmarcasse da permissão de gerenciar papéis perderia a própria tela que devolveria a permissão. Template de fábrica NÃO é de sistema — ele é da organização e o admin edita à vontade; `template: true` só conta de onde o papel veio.
+         *
+         *     **Não há `DELETE`.** Vale o padrão de cadastro do produto: desativação lógica por `active: false`. Papel apagado deixaria vínculo apontando para o nada, e "quem podia o quê em março" ficaria sem resposta. Papel inativo some da escolha do vínculo e continua legível no que já foi atribuído.
+         */
+        put: operations["UpdateRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders": {
         parameters: {
             query?: never;
@@ -929,6 +1015,92 @@ export interface paths {
         put?: never;
         /** @description Proposto. Converte o orçamento em pedido de venda. No legado a conversão era troca de `Ven_Tipo` no mesmo registro; aqui são dois agregados, então converter é COPIAR — cabeçalho, ambientes e itens, com o preço congelado no momento da conversão. O orçamento fica intacto e rastreável por `OrderDto.quoteId`. Orçamento cancelado é 409, e converter duas vezes também: pedido em duplicata é o erro que o operador não vê até a compra sair dobrada. */
         post: operations["CreateOrderFromQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stock-locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os DEPÓSITOS da empresa ativa — a dimensão que faltava no estoque. Hoje o saldo é por variante × empresa; o legado tem `EstTp_Codigo` na chave de `Estoque_produto`, com quatro locais, e carregar sem a dimensão soma os quatro num número só. A perda é irreversível na carga, não dívida de tela.
+         *
+         *     **Árvore, e ela vem PLANA.** Os cinco níveis do legado (Estoque/Prédio/Rua/Número/Apto) são profundidade, não cinco colunas: cada linha traz `parentId`, e quem monta a árvore é quem desenha. A tela pede o conjunto inteiro (`pageSize` no teto) e diz no rodapé quando o teto cortou — é o padrão 9, e é o que torna a montagem no cliente honesta.
+         *
+         *     **Não publica `parentName`, e a razão vale para toda esta família.** Depósito é punhado de linhas por empresa: quem recebeu o conjunto já tem o pai na mão, e um nome derivado seria segunda cópia do que a resposta acabou de entregar. O precedente de `parentName` em parceiro não transfere — lá o pai fica FORA da página, entre milhares. Pela mesma razão nem `StockBalanceDto` nem `StockMovementDto` carregam o nome do depósito: quem lê saldo ou kardex pede esta listagem uma vez e resolve os nomes com ela.
+         *
+         *     **Não publica `filters` de propósito.** O filtro estruturado é opt-in por recurso e cobra whitelist dos dois lados; sobre um punhado de linhas que já vieram inteiras ele seria parâmetro sem consumidor — e recorte por `parentId` ou por `active` é escolha de quem desenha a árvore, feita sobre o conjunto que já está em mãos.
+         */
+        get: operations["ListStockLocations"];
+        put?: never;
+        /**
+         * @description Proposto. Cria um depósito na empresa ativa.
+         *
+         *     **Papel: `admin` ou superior — e é INTERINO.** Criar depósito muda a leitura de saldo de todo mundo e não é operação de atendimento, então a linha nasce junto de `/api/employees` e não de `/api/variants`. Vira a permissão nomeada `depositos:gerenciar` quando o modelo por AÇÃO (api#84) entregar — o papel aqui é o piso enquanto a matriz é por papel.
+         *
+         *     `isDefault` não entra no corpo: o padrão da empresa nasce do SERVIDOR (ver `CreateStockMovement`), e trocá-lo é outra operação — teria de apagar o padrão anterior na mesma transação para não haver dois, e essa operação ainda não está publicada.
+         *
+         *     404 quando `parentId` aponta para depósito que a empresa ativa não tem: do ponto de vista de quem pergunta, o pai não está lá. 409 quando `code` já existe na empresa.
+         *
+         *     Ciclo não é caso desta operação — nó que acaba de nascer não tem descendente para se pendurar. Ele é caso do `PUT`, e lá a escrita é que confere o ancestral: o banco pega a auto-referência de um nível com CHECK, mas A→B→A não é exprimível em constraint.
+         */
+        post: operations["CreateStockLocation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stock-locations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Proposto. Substitui o depósito INTEIRO; desativar é `active: false`.
+         *
+         *     **Não há DELETE** — nem aqui nem em lugar nenhum do contrato. Apagar depósito deixaria saldo órfão em `stock_balances` e movimento apontando para local inexistente; desativação lógica é o padrão 8 e aqui ela também é integridade.
+         *
+         *     **Não há GET por id**, pela razão que já valeu para o motivo de perda: a LINHA da listagem é o registro inteiro (seis campos, sem sub-recurso), e um caminho de detalhe seria requisição para buscar o que a tela já tem.
+         *
+         *     409 em dois casos que mantêm a coerência do padrão: desativar o depósito PADRÃO da empresa (o servidor voltaria a criá-lo no movimento seguinte, e um padrão inativo é estado que não se sustenta) e pendurar o nó em descendente próprio, fechando ciclo. Desativar depósito COM saldo é permitido e não move nada: o saldo continua na listagem de saldos, e o que o depósito inativo perde é entrar em movimento novo.
+         */
+        put: operations["UpdateStockLocation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/variants/{variantId}/stock-balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O saldo da variante em CADA depósito da empresa ativa.
+         *
+         *     `stock_balances` é cache DERIVADO do kardex, como manda o ADR-009 — e agora a reconciliação tem dois níveis: o último `balanceAfter` de cada (depósito, variante) bate com o `qty` daqui, e a SOMA dos depósitos bate com o `stockQty` de `ProductVariantDto`. Divergir é bug ou fraude, nunca rotina.
+         *
+         *     **Depósito sem linha de saldo não aparece com zero.** A resposta traz só onde existe linha, e variante que nunca esteve em depósito nenhum responde lista VAZIA. Completar com zero por depósito cadastrado afirmaria contagem que ninguém fez — e um depósito que nunca viu a peça diz outra coisa de um que a zerou.
+         *
+         *     **O inverso não está publicado** — o inventário de um depósito (todas as variantes que ele guarda) é outra pergunta, com outra tela e outra paginação, e nenhuma das duas existe ainda. Publicar consulta sem consumidor é dívida dos dois lados.
+         */
+        get: operations["ListStockBalances"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1371,7 +1543,7 @@ export interface components {
          *     | `urn:cabinet:erro:ordenacao-invalida` | 400 | `Ordenação inválida` | `sortBy` fora da whitelist da listagem |
          *     | `urn:cabinet:erro:paginacao-invalida` | 400 | `Paginação inválida` | `page`/`pageSize` fora do que a listagem aceita (teto de 100) |
          *     | `urn:cabinet:erro:filtro-invalido` | 400 | `Filtro inválido` | `filters`/`joinOperator` malformado, campo fora da whitelist ou operador que o tipo do campo não aceita |
-         *     | `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | papel pedido no vínculo não existe na matriz do servidor |
+         *     | `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | o papel pedido no vínculo não existe: `roleId` que não é papel desta organização, papel inativo, ou `role` fora dos cinco antigos. Enquanto a conversão do api#84 não termina, os dois caminhos de atribuição respondem por esta URN |
          *     | `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |
          *     | `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |
          *     | `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |
@@ -1381,6 +1553,7 @@ export interface components {
          *     | `urn:cabinet:erro:email-ja-cadastrado` | 409 | `E-mail já cadastrado` | e-mail de colaborador repetido. Separado do documento porque é CREDENCIAL: não existe "vincular ao existente", duas pessoas não compartilham login |
          *     | `urn:cabinet:erro:codigo-ja-cadastrado` | 409 | `Código já cadastrado` | código único do recurso já em uso (produto no grupo, variante no produto) |
          *     | `urn:cabinet:erro:vinculo-ja-existe` | 409 | `Vínculo já existe` | `POST` de vínculo que já existe — o caminho de mudar é o `PUT` |
+         *     | `urn:cabinet:erro:papel-de-sistema` | 409 | `Papel de sistema` | tentativa de alterar ou desativar `owner`/`admin`, que toda organização tem e ninguém edita. 409 e não 403: quem pede TEM a permissão de gerenciar papéis — o que recusa é o RECURSO, não o pedinte, e um 403 aqui mandaria o admin procurar uma permissão que não existe. URN própria porque a tela tem o que fazer com ela: esconder `Alterar` na linha do papel de sistema |
          *     | `urn:cabinet:erro:pedido-ja-convertido` | 409 | `Pedido já gerado` | o orçamento já virou pedido. URN própria porque a tela tem uma ação para ela — abrir o pedido que existe. Sem discriminador, o operador tenta de novo e a compra sai dobrada |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
@@ -1388,7 +1561,7 @@ export interface components {
          *     O 409 de nome repetido em `/api/catalog-lookups` fica no `about:blank` de propósito: a tela não tem saída própria a oferecer — quem inclui pelo `+...` corrige o nome ali mesmo.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -1595,9 +1768,17 @@ export interface components {
             id: string;
             /** Format: uuid */
             variantId: string;
+            /**
+             * Format: uuid
+             * @description O depósito onde o movimento aconteceu. Sempre presente: a coluna é `NOT NULL` e o movimento sem local é o que o backfill da migração eliminou, pendurando tudo que existia no padrão da empresa.
+             */
+            locationId: string;
             /** Format: double */
             delta: number;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description O saldo do DEPÓSITO depois deste movimento — não o total do produto na empresa. Mudou de sentido junto com `locationId` (api#79, decisão 2): é este número que reconcilia contra `GET /api/variants/{variantId}/stock-balances`. Enquanto houver um depósito só, local e total coincidem; a partir do segundo, não.
+             */
             balanceAfter: number;
             reason: string;
             /** Format: date-time */
@@ -1606,6 +1787,11 @@ export interface components {
             employeeId: null | string;
         };
         StockMovementRequest: {
+            /**
+             * Format: uuid
+             * @description Ausente ou `null` = o depósito PADRÃO da empresa ativa, criado sob demanda se ela ainda não tem nenhum (ver a descrição da operação). Fica FORA de `required` de propósito, ao contrário de `delta` e `reason`: aqui omitir é uma escolha com significado, e o tipo gerado precisa saber exprimi-la.
+             */
+            locationId?: null | string;
             /** Format: double */
             delta: null | number;
             reason: null | string;
@@ -2499,7 +2685,14 @@ export interface components {
             photoUrl?: string | null;
             /** @description Ativo na ORGANIZAÇÃO. Desligar aqui tira a pessoa de todas as empresas do grupo. */
             active: boolean;
-            /** @description Papel de PERMISSÃO na empresa ativa (`employee_company.role`) — não é cargo. `null` quando não há vínculo. */
+            /**
+             * Format: uuid
+             * @description `RoleDto.id` do papel atribuído na empresa ativa. `null` quando não há vínculo, e também enquanto o vínculo ainda guarda um dos cinco papéis antigos — aí quem responde é `role` (api#84, fase 3).
+             */
+            roleId?: string | null;
+            /** @description Nome do papel, resolvido pelo servidor — o mesmo serviço que `sector` e `jobTitle` prestam. A tela imprime isto; sem ele imprimiria uuid ou faria uma busca só para achar o nome de uma linha. */
+            roleName?: string | null;
+            /** @description Papel de PERMISSÃO na empresa ativa pelo identificador ANTIGO (`employee_company.role`) — não é cargo. `null` quando não há vínculo, e também quando o vínculo já aponta `roleId`. Sai na fase 3 do api#84. */
             role?: string | null;
             /**
              * Format: uuid
@@ -2540,10 +2733,19 @@ export interface components {
             photoUrl?: string | null;
             active: null | boolean;
         };
-        /** @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404). */
+        /**
+         * @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404).
+         *
+         *     **O papel entra por `roleId` OU por `role`, exatamente um dos dois** — nenhum dos dois é 400 `urn:cabinet:erro:campos-invalidos`. São os dois lados da conversão do api#84: `role` é o identificador antigo da escala fechada (`owner`, `admin`, `operator-full`, `operator-sales`, `viewer`) e `roleId` aponta um papel de `GET /api/roles`. Enquanto a fase 3 não converte os cinco em papéis de fábrica, o servidor aceita os dois caminhos; quando converter, `role` sai daqui por PR neste repositório e some sozinho do cliente gerado.
+         */
         EmployeeLinkRequest: {
-            /** @description Papel de permissão. Conjunto validado pelo servidor; valor fora dele é 400. */
-            role: string;
+            /**
+             * Format: uuid
+             * @description `RoleDto.id` — papel desta organização. Papel inexistente, de outra organização ou inativo é 400 `urn:cabinet:erro:papel-invalido`.
+             */
+            roleId?: string | null;
+            /** @description Papel de permissão pelo identificador ANTIGO. Conjunto validado pelo servidor; valor fora dele é 400. Deixa de existir na fase 3 do api#84 — quem já sabe o `roleId` manda `roleId` e omite este. */
+            role?: string | null;
             /**
              * Format: uuid
              * @description `CatalogLookupDto.id`, kind `SETOR`.
@@ -2837,6 +3039,134 @@ export interface components {
         };
         PagedResultOfOrderDto: {
             rows: components["schemas"]["OrderDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. Um DEPÓSITO da empresa ativa — nó da árvore de locais de estoque. Ver `ListStockLocations` para por que ele vem plano e sem o nome do pai. */
+        StockLocationDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O nó acima, ou `null` na raiz. É o que faz a árvore: profundidade no lugar das cinco colunas do legado.
+             */
+            parentId: null | string;
+            /** @description Código curto do depósito, único na empresa. É por ele que o ETL do legado casa `EstTp_Codigo`. */
+            code: string;
+            name: string;
+            /** @description O depósito para onde vai movimento sem `locationId`. UM por empresa, garantido por índice parcial. Não se escreve pelo corpo — nasce do servidor. */
+            isDefault: boolean;
+            active: boolean;
+        };
+        /** @description Proposto. `PUT` substitui o registro INTEIRO: campo ausente APAGA, não preserva. `isDefault` e `id` não entram — ver `CreateStockLocation`. */
+        StockLocationWriteRequest: {
+            /** Format: uuid */
+            parentId: null | string;
+            code: null | string;
+            name: null | string;
+            active: null | boolean;
+        };
+        PagedResultOfStockLocationDto: {
+            rows: components["schemas"]["StockLocationDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. O saldo de UMA variante em UM depósito. Cache derivado do kardex (ADR-009) — anda por delta, na mesma transação do movimento. */
+        StockBalanceDto: {
+            /** Format: uuid */
+            locationId: string;
+            /** Format: uuid */
+            variantId: string;
+            /**
+             * Format: double
+             * @description Quantidade, até 3 casas. **O tipo admite negativo** — o ADR-009 ficou sem o CHECK de propósito (api#79, decisão 5), porque venda antes de a nota entrar acontece e carga do legado chega como está. Recusar que o saldo FIQUE negativo é decisão da operação que movimenta, não da coluna: `CreateStockMovement` recusa com 409, e uma carga que escreva direto no cache não passa por ela.
+             */
+            qty: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PagedResultOfStockBalanceDto: {
+            rows: components["schemas"]["StockBalanceDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. Uma permissão do catálogo — uma AÇÃO, a unidade que vira uma caixa marcável. */
+        PermissionDto: {
+            /** @description A chave que o papel guarda, no formato `modulo:acao` — `produtos:editar`, `depositos:gerenciar`. É o valor que viaja em `RoleDetailDto.permissions`, e o front nunca o escreve à mão: quem enumera é este catálogo. */
+            key: string;
+            /** @description Rótulo em PT-BR, o texto da caixa. Do servidor, porque a lista é dele. */
+            label: string;
+            /** @description O que a permissão libera, em uma frase — a ajuda ao lado da caixa. `null` quando o rótulo já diz tudo; a tela não inventa texto no lugar. */
+            description?: string | null;
+        };
+        /** @description Proposto. Um módulo do catálogo com as permissões dele — o agrupamento é do servidor porque é ele quem sabe a que módulo a permissão nova pertence. */
+        PermissionModuleDto: {
+            /** @description Identificador do módulo — o prefixo das chaves deste grupo (`produtos`, `estoque`). */
+            key: string;
+            /** @description Rótulo em PT-BR, o título da seção de caixas. */
+            label: string;
+            /** @description Nunca vazio: módulo sem permissão não é módulo, é ruído na tela. */
+            permissions: components["schemas"]["PermissionDto"][];
+        };
+        /** @description Proposto. O catálogo inteiro. Não é `PagedResult`: não há página, não há total a paginar — o que vem é tudo que existe. */
+        PermissionCatalogDto: {
+            /** @description Versão do catálogo, OPACA. Muda quando o servidor acrescenta ou aposenta permissão, e serve para o cliente cachear com validade longa e comparar por IGUALDADE. Não tem formato prometido e não se ordena — tratar como texto. */
+            version: string;
+            modules: components["schemas"]["PermissionModuleDto"][];
+        };
+        /** @description Proposto. A LINHA da listagem de papéis — o que a tabela desenha, sem o conjunto de permissões. */
+        RoleDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nome do papel, como o admin o batizou ("Financeiro", "Vendedor externo"). Único na organização. */
+            name: string;
+            /** @description Para que serve, em uma frase. `null` é o normal — papel criado às pressas não ganha texto. */
+            description?: string | null;
+            /** @description Papel de SISTEMA (`owner`, `admin`): existe em toda organização, não é editável nem desativável, e alterar é 409 `urn:cabinet:erro:papel-de-sistema`. A tela esconde `Alterar` na linha em vez de deixar o admin descobrir pelo erro. */
+            system: boolean;
+            /** @description Papel de FÁBRICA, entregue junto (Vendedor, Visualizador, Estoquista) como ponto de partida. Marca de ORIGEM, não de proteção: template é da organização, o admin edita, desativa e clona à vontade — quem recusa edição é `system`. Usar direto, sem clonar, também vale. */
+            template: boolean;
+            /** @description Desativação lógica: papel aposentado some da escolha do vínculo e continua legível em quem já o tem. É o que substitui o `DELETE` que este recurso não publica. */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description Quantas permissões o papel concede — a coluna da listagem. O conjunto está em `GET /api/roles/{id}`.
+             */
+            permissionCount: number;
+        };
+        /** @description Proposto. O papel com o conjunto de permissões — o corpo que marca as caixas da tela e o que se lê para clonar um template. */
+        RoleDetailDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nome do papel, único na organização. */
+            name: string;
+            description?: string | null;
+            /** @description Papel de sistema — alterar é 409 `urn:cabinet:erro:papel-de-sistema`. */
+            system: boolean;
+            /** @description Papel de fábrica; marca de origem, editável como qualquer outro. */
+            template: boolean;
+            /** @description Desativação lógica. */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description O tamanho de `permissions`, repetido para a linha e o detalhe terem a mesma forma.
+             */
+            permissionCount: number;
+            /** @description As chaves de `PermissionDto.key` que este papel concede. Papel de sistema `admin` pode devolver o catálogo inteiro, e `[]` quer dizer papel que não concede nada — não é "não sei". */
+            permissions: string[];
+        };
+        /** @description Proposto. Corpo de criação e de alteração do papel. `system` e `template` NÃO entram: são marcas do servidor, e papel que se declarasse de sistema pelo corpo burlaria a recusa de edição. */
+        RoleWriteRequest: {
+            /** @description Único na organização; repetido é 409. */
+            name: string;
+            description?: string | null;
+            /** @description O conjunto FINAL de chaves do catálogo — substitui o que havia, não acrescenta. Chave fora de `GET /api/permissions` é 400 `urn:cabinet:erro:campos-invalidos`, com `fields[]` em `permissions`. */
+            permissions: string[];
+            /** @description Desativação lógica; `false` tira o papel da escolha do vínculo. */
+            active: boolean;
+        };
+        PagedResultOfRoleDto: {
+            rows: components["schemas"]["RoleDto"][];
             /** Format: int32 */
             total: number;
         };
@@ -6102,6 +6432,199 @@ export interface operations {
             };
         };
     };
+    ListPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionCatalogDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListRoles: {
+        parameters: {
+            query?: {
+                /** @description Busca por nome do papel. */
+                q?: string;
+                /** @description Whitelist: `name`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfRoleDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListOrders: {
         parameters: {
             query?: {
@@ -6355,6 +6878,208 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListStockLocations: {
+        parameters: {
+            query?: {
+                q?: string;
+                /**
+                 * @description Whitelist: `code`, `name`, `active`. Campo fora dela é 400.
+                 *
+                 *     `parentId` NÃO entra, pelo mesmo motivo que tirou `customerId` do `sortBy` da obra: ordem de uuid não põe nada em ordem para quem lê a tela. E `isDefault` também não — há UM padrão por empresa, e ordenar por uma coluna que separa 1 linha de todas as outras é agrupar, não ordenar.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfStockLocationDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateStockLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockLocationWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLocationDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `parentId` não é depósito da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — `code` repetido na empresa, pai que fecha ciclo, ou sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateStockLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StockLocationWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockLocationDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o depósito, ou o `parentId`, não é da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — `code` repetido, ciclo na árvore, desativação do depósito padrão, ou sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListStockBalances: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Whitelist: `qty`. Campo fora dela é 400.
+                 *
+                 *     É lista curta e a única ordem que responde pergunta de quem lê é "onde tem mais". `locationId` não ordena (uuid), e o nome do depósito não está nesta resposta de propósito — ver `ListStockLocations`. Sem `sortBy` a ordem é a da chave, estável e sem significado: quem recebeu o punhado de linhas ordena por nome com a listagem de depósitos em mãos.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfStockBalanceDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — a variante não existe. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

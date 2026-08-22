@@ -71,6 +71,18 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // inteira, e o preço/saldo por empresa pende deles.
   ['/api/products', 'operator-full'],
   ['/api/variants', 'operator-full'],
+  // O DEPÓSITO fica com `admin`, e não com quem movimenta: criar ou desativar
+  // depósito muda a leitura de saldo de TODO mundo na empresa, e não é operação
+  // de atendimento. A linha nasce junto de `/api/employees` pela mesma razão que
+  // aquela nasceu — quem redesenha o mapa não é quem anda por ele.
+  //
+  // **É interino, e o contrato diz isso na descrição de `CreateStockLocation`:**
+  // vira a permissão nomeada `depositos:gerenciar` quando o modelo por AÇÃO
+  // (api#84) entregar. Enquanto a matriz for por PAPEL, `admin` é o piso.
+  //
+  // Precisa vir ANTES de `/api/variants`? Não: são famílias disjuntas, e
+  // `/api/variants/{id}/stock-balances` é LEITURA — papel não filtra leitura.
+  ['/api/stock-locations', 'admin'],
   // As LISTAS DE APOIO entram aqui pelo mesmo critério, e a linha desceu para
   // este bloco em 2026-08-20 para que ele fique visível (issue #66). Ela nasceu
   // em `admin` quando não havia escrita no contrato — "nasce FECHADA", a regra
@@ -90,6 +102,18 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // mostra por quê: ele vale lá porque obra TEM `tenant_id`, e o erro fica dentro
   // do tenant de quem errou. Aqui não fica.
   ['/api/catalog-lookups', 'operator-full'],
+
+  // PAPÉIS E PERMISSÕES (api#84), publicados pela web#301 e ainda sem handler
+  // aqui — as duas famílias respondem 501, e a linha existe porque a guarda de
+  // COBERTURA da matriz não pergunta se a rota está implementada: ela pergunta
+  // se alguém DECIDIU o papel. Sem linha, a família cairia em `owner` por
+  // omissão — que fecha, mas por acidente.
+  //
+  // `admin` é a mesma companhia de `/api/employees`, e pelo mesmo motivo: quem
+  // define papel não pode ser limitado pelo papel que define. A PR#86 (fase 1 da
+  // #84) é quem confirma ou corrige estas duas ao trazer os handlers.
+  ['/api/roles', 'admin'],
+  ['/api/permissions', 'admin'],
 
   // Operacional de venda.
   ['/api/quotes', 'operator-sales'],

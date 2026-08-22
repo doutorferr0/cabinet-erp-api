@@ -49,7 +49,9 @@ import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
 import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
 import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
 import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
+import { CAMPOS_DO_DEPOSITO as DEPOSITOS } from '../src/modules/estoque/depositos.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
+import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
 import { ORDENAVEIS as OBRAS } from '../src/modules/obras/rotas.ts'
 import { CAMPOS as ORCAMENTOS } from '../src/modules/orcamento/consulta.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
@@ -66,6 +68,15 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
  * passa a mesma constante duas vezes; onde não (`/api/crm/opportunities`,
  * `/api/works`), é `campos` que manda aqui.
  */
+/**
+ * Listagem publicada que este servidor ainda não serve — api#84, PR#86 aberta.
+ *
+ * Ela não pode ter entrada no mapa abaixo: o mapa aponta para a constante que o
+ * `PlanoDeLista` do MÓDULO entrega, e módulo não há. Fica nomeada aqui para a
+ * ausência ser dívida com dono, e some no commit em que o handler entrar.
+ */
+const SEM_MODULO_AINDA: readonly string[] = ['ListRoles']
+
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
@@ -78,6 +89,8 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
   ListQuotes: ORCAMENTOS,
+  ListStockBalances: SALDOS,
+  ListStockLocations: DEPOSITOS,
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
 }
@@ -153,6 +166,7 @@ describe('1. a guarda alcança TODAS as listagens (a guarda se guarda)', () => {
     const fora = listagens
       .map((l) => l.operationId)
       .filter((id) => MAPA_DO_SERVIDOR[id] === undefined)
+      .filter((id) => !SEM_MODULO_AINDA.includes(id))
       .sort()
     expect(
       fora,

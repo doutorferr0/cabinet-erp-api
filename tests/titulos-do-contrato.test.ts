@@ -45,6 +45,17 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
  */
 const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
 
+/**
+ * URN que o contrato declara e este servidor ainda não emite porque a OPERAÇÃO
+ * que a emitiria não existe aqui — api#84, PR#86 aberta.
+ *
+ * Separada de `SO_DO_CLIENTE` de propósito: aquela é ausência PERMANENTE e por
+ * desenho, esta é DÍVIDA e tem de encolher. Nome que sobrar aqui depois de a
+ * operação existir reprova no caso abaixo, que cobra as duas listas por
+ * igualdade.
+ */
+const AINDA_SEM_OPERACAO = ['urn:cabinet:erro:papel-de-sistema']
+
 type Tabela = {
   /** URN → título canônico, tirado da coluna `title`. */
   titulos: Map<string, string>
@@ -142,7 +153,7 @@ describe('2. o que o servidor manda × o que o contrato escreve', () => {
 
   it('o servidor emite todo o vocabulário, menos o que é do CLIENTE', () => {
     const naoEmitidas = urns.filter((u) => u !== 'about:blank' && !DO_SERVIDOR.includes(u))
-    expect(naoEmitidas).toEqual([SO_DO_CLIENTE])
+    expect(naoEmitidas.sort()).toEqual([...AINDA_SEM_OPERACAO, SO_DO_CLIENTE].sort())
   })
 })
 

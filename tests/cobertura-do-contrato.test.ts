@@ -63,7 +63,9 @@ import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
 import { rotasDeDashboard } from '../src/modules/dashboard/rotas.ts'
+import { rotasDeDepositos } from '../src/modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
+import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
 import { rotasDeObras } from '../src/modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../src/modules/orcamento/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
@@ -91,7 +93,22 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * contrato ainda não publicou a operação, e o que não está publicado não aparece
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
-const AINDA_SEM_HANDLER: readonly string[] = []
+const AINDA_SEM_HANDLER: readonly string[] = [
+  // PAPÉIS E PERMISSÕES — api#84, e a dívida tem dono: a PR#86 (fase 1) já as
+  // implementa e está aberta. Elas entraram no contrato pela web#301, que
+  // mergeou entre a abertura da #86 e este PR; como `check:contract` cobra a
+  // cópia INTEIRA contra a `main` do front, sincronizar o contrato para publicar
+  // o depósito trouxe papéis junto — não havia como trazer meia cópia.
+  //
+  // Quem tira estes cinco nomes daqui é a #86, no commit em que os handlers
+  // entrarem. Enquanto estiverem aqui, as cinco respondem 501 — que é a verdade
+  // sobre este servidor, dita em voz alta em vez de passar por implementada.
+  'ListPermissions',
+  'ListRoles',
+  'CreateRole',
+  'GetRole',
+  'UpdateRole',
+]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
 
@@ -165,6 +182,8 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeCatalogo(),
       ...rotasDeLookups(),
       ...rotasDeEstoque(),
+      ...rotasDeDepositos(),
+      ...rotasDeSaldos(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),

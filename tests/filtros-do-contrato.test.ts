@@ -173,16 +173,35 @@ function whitelistDaDescricao(descricao: string): string[] {
   )
 }
 
+/**
+ * As listagens que o contrato publica e este servidor AINDA não implementa.
+ *
+ * Os casos por HTTP deste arquivo perguntam ao servidor, e operação sem handler
+ * responde **501** — o que reprovaria aqui como se fosse defeito de whitelist,
+ * escondendo o defeito de verdade atrás de um sintoma errado. A lista é a MESMA
+ * de `AINDA_SEM_HANDLER` em `cobertura-do-contrato.test.ts`, e é lá que ela tem
+ * dono: papéis e permissões são a api#84, cuja PR#86 está aberta.
+ *
+ * **As leituras estáticas NÃO usam esta lista** — a contagem por igualdade e a
+ * conferência de quem declara whitelist continuam cobrando o contrato INTEIRO,
+ * implementado ou não. O que a dívida adia é a pergunta ao servidor, não a
+ * leitura do que o contrato promete.
+ */
+const SEM_HANDLER_AINDA: readonly string[] = ['ListPermissions', 'ListRoles']
+
 let banco: Banco
 let app: FastifyInstance
 let pessoas: Pessoas
 let cookie: string
 let listagens: Listagem[]
+/** As mesmas, menos a dívida — é a lista que os casos POR HTTP percorrem. */
+let servidas: Listagem[]
 /** Parceiro DE VERDADE: `ListPartnerContacts` responde 404 antes de olhar o filtro. */
 let parceiroId: string
 
 beforeAll(async () => {
   listagens = listagensDoContrato(readFileSync(CONTRATO, 'utf8'))
+  servidas = listagens.filter((l) => !SEM_HANDLER_AINDA.includes(l.operationId))
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
   // `owner` pelo mesmo motivo da sonda de cobertura: com papel menor, a listagem
@@ -249,9 +268,22 @@ async function criarParceiro(): Promise<string> {
   return r.json().id as string
 }
 
-/** O caminho do contrato com os `{param}` preenchidos. */
+/**
+ * O caminho do contrato com os `{param}` preenchidos.
+ *
+ * Dois deles precisam existir DE VERDADE, e pelo mesmo motivo: a operação
+ * responde 404 antes de olhar o filtro, e a sonda mediria o 404 achando que
+ * mediu a whitelist. `{partnerId}` é assim desde `ListPartnerContacts`;
+ * `{variantId}` entrou com `ListStockBalances`, que confere a variante (do
+ * GRUPO desde a `0005`, então a da outra empresa serve) antes de listar. Todo
+ * o resto continua inexistente de propósito — é o que prova que a recusa de
+ * `sortBy` não depende de o recurso existir.
+ */
 function url(caminho: string, consulta: string): string {
-  const pronto = caminho.replace('{partnerId}', parceiroId).replace(/\{[^}]+\}/g, ID_INEXISTENTE)
+  const pronto = caminho
+    .replace('{partnerId}', parceiroId)
+    .replace('{variantId}', banco.cenario.varianteUva)
+    .replace(/\{[^}]+\}/g, ID_INEXISTENTE)
   return `${pronto}?${consulta}`
 }
 
@@ -320,7 +352,7 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
   it('todas recusam com 400, e o corpo diz por quê', async () => {
     // Em série — ver o cabeçalho.
     const servindo: string[] = []
-    for (const listagem of listagens.filter((l) => l.whitelist === undefined)) {
+    for (const listagem of servidas.filter((l) => l.whitelist === undefined)) {
       const r = await pedir(listagem.caminho, condicao('name'))
       // **400 não basta, e isto foi medido:** com a regressão reintroduzida à
       // mão, `/api/activities` e `…/stock-movements` respondiam 400 por OUTRO
@@ -354,7 +386,7 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
     // isso que passaria calado: aceitar um parâmetro não publicado que não altera
     // o corpo é a metade do defeito que nenhuma medição de resultado pega.
     const servindo: string[] = []
-    for (const listagem of listagens.filter((l) => l.whitelist === undefined)) {
+    for (const listagem of servidas.filter((l) => l.whitelist === undefined)) {
       const r = await pedir(listagem.caminho, 'joinOperator=or')
       if (r.statusCode !== 400) servindo.push(`${listagem.operationId} → ${r.statusCode}`)
     }
@@ -365,7 +397,7 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
 describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
   it('todo campo declarado é aceito', async () => {
     const recusados: string[] = []
-    for (const listagem of listagens.filter((l) => l.whitelist !== undefined)) {
+    for (const listagem of servidas.filter((l) => l.whitelist !== undefined)) {
       for (const campo of listagem.whitelist as string[]) {
         const r = await pedir(listagem.caminho, condicao(campo))
         if (r.statusCode !== 200) {
@@ -383,7 +415,7 @@ describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
   })
 
   it('campo fora dela é 400, com a whitelist na mensagem', async () => {
-    for (const listagem of listagens.filter((l) => l.whitelist !== undefined)) {
+    for (const listagem of servidas.filter((l) => l.whitelist !== undefined)) {
       const r = await pedir(listagem.caminho, condicao('campoQueNaoExiste'))
       expect(r.statusCode, `${listagem.operationId} aceitou campo inventado`).toBe(400)
       // A mensagem carrega a whitelist porque quem lê o 400 está montando a
@@ -480,7 +512,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(13)
+    ).toBe(16)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -492,6 +524,13 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     // desenhado para reprovar. As onze foram conferidas uma a uma contra o
     // `MapaDeCampos` do módulo correspondente — os casos abaixo são a
     // conferência, e não a promessa dela.
+    //
+    // **DEZESSEIS desde 2026-08-22**, e o caso reprovou de novo no
+    // `sync:contract` — como desenhado. As três novas: `ListStockLocations`
+    // (`code`, `name`, `active`) e `ListStockBalances` (`qty`), conferidas
+    // contra `CAMPOS_DO_DEPOSITO` e `CAMPOS_DO_SALDO` neste PR, e `ListRoles`
+    // (api#84), cuja whitelist é conferida pela PR#86 — aqui ela só entra na
+    // CONTAGEM, porque a leitura é do contrato e não do servidor.
     expect(
       declaram.map((l) => l.operationId).sort(),
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
@@ -508,13 +547,16 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartners',
       'ListProducts',
       'ListQuotes',
+      'ListRoles',
+      'ListStockBalances',
+      'ListStockLocations',
       'ListStockMovements',
       'ListWorks',
     ])
   })
 
   it('quem declara serve TODOS os campos declarados', async () => {
-    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+    for (const listagem of servidas.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       for (const campo of listagem.ordenaveis as string[]) {
         const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
         expect(
@@ -528,7 +570,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
   it('campo fora dela é 400, com a whitelist na mensagem', async () => {
     // A mensagem carrega a lista porque quem lê o 400 está montando a tela e
     // precisa saber por qual campo dá para ordenar — mesma razão do §3.
-    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+    for (const listagem of servidas.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       const r = await pedir(listagem.caminho, 'sortBy=campoQueNenhumRecursoPublica')
       expect(r.statusCode, `${listagem.operationId}: ${r.body}`).toBe(400)
       const problema = r.json() as { type?: string; detail?: string }
@@ -547,7 +589,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     // não publica). Aqui a sonda pergunta pelos campos que as OUTRAS listagens
     // declaram — nomes plausíveis, do mesmo vocabulário, que esta não publica.
     const universo = [...new Set(listagens.flatMap((l) => l.ordenaveis ?? []))]
-    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+    for (const listagem of servidas.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       const alheios = universo.filter((c) => !(listagem.ordenaveis as string[]).includes(c))
       for (const campo of alheios) {
         const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
