@@ -135,6 +135,18 @@ const alcancava = (papel: Papel, minimo: Papel): boolean =>
  * que a primeira escrita de `/api/projects` entrar no contrato, quem a
  * implementar precisa achar esta linha e decidir de novo.
  */
+/**
+ * Famílias que entraram na matriz DEPOIS da conversão de escala para catálogo.
+ *
+ * Não têm compat a provar — não existiam quando a escala existia. Estão listadas
+ * para que família nova não entre calada por baixo da guarda de igualdade: quem
+ * acrescentar uma linha na matriz e não aqui reprova, e é aí que alguém decide o
+ * acesso dela em vez de herdá-lo por acidente.
+ *
+ * `/api/roles` e `/api/permissions` chegaram com o contrato da `web#292`.
+ */
+const NASCIDAS_DEPOIS: readonly string[] = ['/api/permissions', '/api/roles']
+
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([
   'admin@/api/projects',
   'admin@/api/dashboard',
@@ -155,10 +167,38 @@ function exigidaHoje(prefixo: string): Permissao {
 }
 
 describe('1. compat — a conversão não mexeu no que os cinco papéis escrevem', () => {
-  it('as duas matrizes cobrem as mesmas famílias', () => {
-    // Se a matriz de hoje perdesse ou ganhasse uma família, a varredura abaixo
-    // continuaria passando sobre as que sobraram e a diferença passaria calada.
-    expect(MATRIZ.map(([p]) => p).sort()).toEqual(MATRIZ_ANTIGA.map(([p]) => p).sort())
+  it('nenhuma família da matriz antiga sumiu, e as nascidas depois são declaradas', () => {
+    // Se a matriz de hoje perdesse uma família, a varredura abaixo continuaria
+    // passando sobre as que sobraram e a diferença passaria calada. Por isso o
+    // conjunto ANTIGO é cobrado por igualdade contra o que sobreviveu.
+    const deHoje = new Set(MATRIZ.map(([p]) => p))
+    const sumiram = MATRIZ_ANTIGA.map(([p]) => p).filter((p) => !deHoje.has(p))
+    expect(sumiram, 'família que a conversão perdeu — a compat abaixo não a cobriria').toEqual([])
+
+    // Família NOVA não tem compat a provar: ela não existia quando a escala
+    // existia, então não há "o que respondia antes". Mas também não pode entrar
+    // calada — a lista abaixo é onde alguém declara que sabe da nova e decidiu o
+    // acesso dela de propósito, e o caso seguinte é quem mede essa decisão.
+    const antigas = new Set(MATRIZ_ANTIGA.map(([p]) => p))
+    const novas = MATRIZ.map(([p]) => p).filter((p) => !antigas.has(p))
+    expect(novas.sort(), 'família nova na matriz sem entrada em NASCIDAS_DEPOIS').toEqual(
+      [...NASCIDAS_DEPOIS].sort(),
+    )
+  })
+
+  it('as famílias nascidas depois: só papel de SISTEMA escreve nelas', () => {
+    // `/api/roles` e `/api/permissions` chegaram com a `web#292`. As duas ficam
+    // fora do alcance de todo template de fábrica, e isso é decisão, não
+    // acidente: quem monta papel monta PODER, e um Vendedor que pudesse criar
+    // papéis se daria qualquer acesso em dois cliques.
+    for (const prefixo of NASCIDAS_DEPOIS) {
+      for (const papel of PAPEIS) {
+        const poder = poderDoTemplate(papel)
+        const escreve = poderPermite(poder, exigidaHoje(prefixo))
+        const ehDeSistema = TEMPLATES.find((t) => t.slug === papel)?.tudo === true
+        expect(escreve, `${papel} em ${prefixo}`).toBe(ehDeSistema)
+      }
+    }
   })
 
   it('cada um dos 5 × cada uma das 14 famílias responde igual ao que respondia', () => {

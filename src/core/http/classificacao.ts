@@ -79,6 +79,17 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Quem dá acesso a quem. Vínculo é o que decide o papel dos outros, então ele
   // não pode ser escrito por quem o papel limita.
   ['/api/employees', 'colaboradores:gerenciar'],
+  // O CRUD de papéis entra na MESMA família de "quem dá acesso a quem", e por
+  // decisão: criar papel é criar poder, e quem pode montar um papel com
+  // `colaboradores:gerenciar` pode se dar o acesso que quiser. Uma permissão
+  // própria (`papeis:gerenciar`) separaria as duas coisas na tela sem separá-las
+  // na prática — quem tem uma consegue a outra em dois cliques.
+  //
+  // Consequência declarada: nenhum template de FÁBRICA contém esta ação, então
+  // hoje só `owner` e `admin` (papel de sistema, `grants_all`) escrevem em
+  // `/api/roles`. É o que o contrato descreve quando diz que a tela de papéis é
+  // do admin.
+  ['/api/roles', 'colaboradores:gerenciar'],
 
   // Cadastro-mestre: produto, variante e estoque valem para a organização
   // inteira, e o preço/saldo por empresa pende deles.
@@ -127,6 +138,11 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Sem escrita no contrato de hoje, e sem decisão de produto sobre quem
   // escreveria. Nascem FECHADAS: o dia em que a operação de escrita aparecer, a
   // conta é de quem a criou abrir a linha de propósito — não de quem esqueceu.
+  // Catálogo de permissões: GET e nada mais. Nasce FECHADA como as de baixo — o
+  // dia em que existir escrita aqui (permissão criada em runtime), a conta é de
+  // quem a criar abrir a linha de propósito. A LEITURA não passa por esta coluna
+  // em momento nenhum: quem tem vínculo lê.
+  ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
 ]

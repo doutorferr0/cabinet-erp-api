@@ -66,6 +66,17 @@ export const TIPO = {
    */
   pedidoJaConvertido: 'urn:cabinet:erro:pedido-ja-convertido',
   codigoJaCadastrado: 'urn:cabinet:erro:codigo-ja-cadastrado',
+  /**
+   * `PUT`/desativação sobre `owner` ou `admin`, os papéis que toda organização
+   * tem e ninguém edita.
+   *
+   * **409 e não 403, e o contrato explica por quê:** quem pede TEM a permissão de
+   * gerenciar papéis — o que recusa é o RECURSO, não o pedinte. Um 403 aqui
+   * mandaria o admin procurar uma permissão que não existe. URN própria porque a
+   * tela tem o que fazer com ela: esconder `Alterar` na linha, em vez de deixar
+   * o operador descobrir pelo erro.
+   */
+  papelDeSistema: 'urn:cabinet:erro:papel-de-sistema',
   hierarquiaEmLaco: 'urn:cabinet:erro:hierarquia-em-laco',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
@@ -107,6 +118,7 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.vinculoJaExiste]: 'Vínculo já existe',
   [TIPO.pedidoJaConvertido]: 'Pedido já gerado',
   [TIPO.codigoJaCadastrado]: 'Código já cadastrado',
+  [TIPO.papelDeSistema]: 'Papel de sistema',
   [TIPO.hierarquiaEmLaco]: 'Hierarquia em laço',
   [TIPO.naoEncontrado]: 'Não encontrado',
   [TIPO.senhaAtualInvalida]: 'Senha atual não confere',

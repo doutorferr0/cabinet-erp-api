@@ -255,33 +255,6 @@ export const partner_contacts = pgTable(
   ],
 )
 
-export const org_roles = pgTable(
-  'org_roles',
-  {
-    id: uuid().defaultRandom().primaryKey().notNull(),
-    slug: varchar({ length: 50 }).notNull(),
-    name: varchar({ length: 80 }).notNull(),
-    description: varchar({ length: 300 }),
-    kind: varchar({ length: 10 }).notNull(),
-    grants_all: boolean().default(false).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    unique('uq_org_roles_slug').on(table.slug),
-    check(
-      'ck_org_roles_kind',
-      sql`(kind)::text = ANY ((ARRAY['system'::character varying, 'factory'::character varying, 'custom'::character varying])::text[])`,
-    ),
-    check(
-      'ck_org_roles_grants_all_so_sistema',
-      sql`(NOT grants_all) OR ((kind)::text = 'system'::text)`,
-    ),
-    check('ck_org_roles_slug_nao_vazio', sql`length(btrim((slug)::text)) > 0`),
-    check('ck_org_roles_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
-  ],
-)
-
 export const partners = pgTable(
   'partners',
   {
@@ -378,6 +351,36 @@ export const partners = pgTable(
       'ck_partners_tipo_de_pessoa',
       sql`(person_type IS NULL) OR ((person_type)::text = ANY ((ARRAY['individual'::character varying, 'company'::character varying])::text[]))`,
     ),
+  ],
+)
+
+export const org_roles = pgTable(
+  'org_roles',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    slug: varchar({ length: 50 }).notNull(),
+    name: varchar({ length: 80 }).notNull(),
+    description: varchar({ length: 300 }),
+    kind: varchar({ length: 10 }).notNull(),
+    grants_all: boolean().default(false).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    active: boolean().default(true).notNull(),
+  },
+  (table) => [
+    uniqueIndex('ux_org_roles_name').using('btree', sql`lower(btrim((name)::text))`),
+    unique('uq_org_roles_slug').on(table.slug),
+    check(
+      'ck_org_roles_kind',
+      sql`(kind)::text = ANY ((ARRAY['system'::character varying, 'factory'::character varying, 'custom'::character varying])::text[])`,
+    ),
+    check(
+      'ck_org_roles_grants_all_so_sistema',
+      sql`(NOT grants_all) OR ((kind)::text = 'system'::text)`,
+    ),
+    check('ck_org_roles_slug_nao_vazio', sql`length(btrim((slug)::text)) > 0`),
+    check('ck_org_roles_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+    check('ck_org_roles_sistema_sempre_ativo', sql`active OR ((kind)::text <> 'system'::text)`),
   ],
 )
 
