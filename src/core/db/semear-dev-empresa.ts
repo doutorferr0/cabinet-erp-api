@@ -1068,6 +1068,36 @@ async function atividadesDaEmpresa(
  * baixo do `min_stock`, que é o que acende "itens em estoque crítico" no resumo
  * do dashboard. Sem isso o KPI nasce zerado e ninguém sabe se conta certo.
  */
+/**
+ * O `PRINCIPAL` da empresa, criado se ainda não houver (`0030`).
+ *
+ * A semente atravessa os dois estados: a migração criou o depósito das empresas
+ * que já existiam, e as que ela mesma cria nascem sem nenhum. É a mesma regra do
+ * handler (`src/modules/estoque/deposito.ts`), em SQL cru porque este arquivo
+ * inteiro é cru — o Drizzle entrou como camada de CONSULTA dos módulos, e
+ * semente não é módulo.
+ *
+ * `ON CONFLICT` sem alvo: o código repetido e o índice parcial de `is_default`
+ * são duas travas diferentes, e nomear uma deixaria a outra estourar.
+ */
+async function depositoPadraoDaSemente(cliente: PoolClient, empresa: string): Promise<string> {
+  const ler = async () =>
+    (
+      await cliente.query<{ id: string }>(
+        'SELECT id FROM stock_locations WHERE is_default AND active LIMIT 1',
+      )
+    ).rows[0]?.id
+  const achado = await ler()
+  if (achado !== undefined) return achado
+
+  await cliente.query(
+    `INSERT INTO stock_locations (tenant_id, code, name, is_default)
+     VALUES ($1, 'PRINCIPAL', 'Depósito Principal', true) ON CONFLICT DO NOTHING`,
+    [empresa],
+  )
+  return obrigatorio(await ler())
+}
+
 async function estoqueDaEmpresa(cliente: PoolClient, ctx: ContextoDaEmpresa): Promise<number> {
   const movimentos: Array<[variante: VarianteDaEmpresa, delta: number, motivo: string]> =
     ctx.perfil === 'completo'
@@ -1089,24 +1119,34 @@ async function estoqueDaEmpresa(cliente: PoolClient, ctx: ContextoDaEmpresa): Pr
     )
     if (rowCount) continue
 
-    // A ordem é a do handler: a linha por empresa primeiro (nasce com preço nulo
-    // quando ainda não existe), o saldo depois, e o kardex com o saldo que o
-    // UPDATE devolveu.
+    // A ordem é a do handler, e desde a `0030` ela tem cinco passos: a linha por
+    // empresa primeiro (nasce com preço nulo quando ainda não existe), o
+    // DEPÓSITO padrão, o saldo DAQUELE depósito — que é o `balance_after` do
+    // kardex —, o total da empresa e só então o movimento.
     await cliente.query(
       `INSERT INTO product_tenant (tenant_id, variant_id) VALUES ($1, $2)
        ON CONFLICT (tenant_id, variant_id) DO NOTHING`,
       [ctx.empresaId, alvo.id],
     )
-    const { rows } = await cliente.query<{ stock_qty: string }>(
+    const local = await depositoPadraoDaSemente(cliente, ctx.empresaId)
+    const { rows } = await cliente.query<{ qty: string }>(
+      `INSERT INTO stock_balances (tenant_id, location_id, variant_id, qty)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (tenant_id, location_id, variant_id)
+         DO UPDATE SET qty = stock_balances.qty + $4, updated_at = now()
+       RETURNING qty`,
+      [ctx.empresaId, local, alvo.id, delta],
+    )
+    await cliente.query(
       `UPDATE product_tenant SET stock_qty = stock_qty + $2, updated_at = now()
-        WHERE variant_id = $1 RETURNING stock_qty`,
+        WHERE variant_id = $1`,
       [alvo.id, delta],
     )
     await cliente.query(
-      `INSERT INTO stock_movements (tenant_id, variant_id, delta, balance_after, reason,
-                                    employee_id)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [ctx.empresaId, alvo.id, delta, rows[0]?.stock_qty, motivo, ctx.colaboradorId],
+      `INSERT INTO stock_movements (tenant_id, variant_id, location_id, delta, balance_after,
+                                    reason, employee_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [ctx.empresaId, alvo.id, local, delta, rows[0]?.qty, motivo, ctx.colaboradorId],
     )
   }
   // O tamanho do CENÁRIO, não o número de linhas inseridas nesta rodada: na

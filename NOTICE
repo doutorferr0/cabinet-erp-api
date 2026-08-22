@@ -20,3 +20,23 @@ Origem: https://github.com/apache/ofbiz-framework
 Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N papéis)
           `projects`, `plan_phases`, `plan_items` (WorkEffort — progresso e datas
           no próprio esforço; aqui SEM a recursão de `workEffortParentId`)
+
+--------------------------------------------------------------------------------
+InvenTree
+Copyright (c) InvenTree contributors
+Licença: MIT — https://opensource.org/licenses/MIT
+Origem: https://github.com/inventree/InvenTree
+        src/backend/InvenTree/stock/models.py
+Usado em: `stock_locations` (StockLocation — localização em ÁRVORE por `parent`,
+          e não colunas fixas de prédio/rua/número; aqui SEM `pathstring`
+          materializado e SEM MPTT: o caminho se monta por `WITH RECURSIVE`)
+
+--------------------------------------------------------------------------------
+Saleor
+Copyright (c) Saleor Commerce
+Licença: BSD 3-Clause — https://opensource.org/licenses/BSD-3-Clause
+Origem: https://github.com/saleor/saleor
+        saleor/warehouse/models.py
+Usado em: `stock_balances` (Stock — uma linha de saldo por local × variante, com
+          a RESERVA separada do saldo físico; aqui SEM `quantity_allocated`, que
+          só ganha sentido com a separação de venda)

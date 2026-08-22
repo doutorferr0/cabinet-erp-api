@@ -354,6 +354,52 @@ export const partners = pgTable(
   ],
 )
 
+export const stock_balances = pgTable(
+  'stock_balances',
+  {
+    tenant_id: uuid().notNull(),
+    location_id: uuid().notNull(),
+    variant_id: uuid().notNull(),
+    qty: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_stock_balances_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_balances_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'stock_balances_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.location_id],
+      foreignColumns: [stock_locations.id, stock_locations.tenant_id],
+      name: 'fk_stock_balances_location',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.location_id, table.variant_id],
+      name: 'pk_stock_balances',
+    }),
+    pgPolicy('stock_balances_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_balances_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_balances_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_balances_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+  ],
+)
+
 export const projects = pgTable(
   'projects',
   {
@@ -698,53 +744,6 @@ export const crm_pipelines = pgTable(
   ],
 )
 
-export const stock_movements = pgTable(
-  'stock_movements',
-  {
-    tenant_id: uuid().notNull(),
-    id: uuid().defaultRandom().notNull(),
-    variant_id: uuid().notNull(),
-    delta: numeric({ precision: 14, scale: 3 }).notNull(),
-    balance_after: numeric({ precision: 14, scale: 3 }).notNull(),
-    reason: varchar({ length: 160 }).notNull(),
-    employee_id: uuid(),
-    occurred_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_stock_movements_variante').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
-      table.variant_id.asc().nullsLast().op('timestamptz_ops'),
-      table.occurred_at.asc().nullsLast().op('uuid_ops'),
-    ),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'stock_movements_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.variant_id],
-      foreignColumns: [product_variants.id],
-      name: 'stock_movements_variant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.employee_id],
-      foreignColumns: [employees.id],
-      name: 'stock_movements_employee_id_fkey',
-    }),
-    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_stock_movements' }),
-    pgPolicy('stock_movements_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('stock_movements_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('stock_movements_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('stock_movements_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-  ],
-)
-
 export const plan_phases = pgTable(
   'plan_phases',
   {
@@ -831,6 +830,113 @@ export const tasks = pgTable(
       sql`(priority)::text = ANY ((ARRAY['high'::character varying, 'medium'::character varying, 'low'::character varying])::text[])`,
     ),
     check('ck_tasks_title_nao_vazio', sql`length(btrim((title)::text)) > 0`),
+  ],
+)
+
+export const stock_movements = pgTable(
+  'stock_movements',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    variant_id: uuid().notNull(),
+    delta: numeric({ precision: 14, scale: 3 }).notNull(),
+    balance_after: numeric({ precision: 14, scale: 3 }).notNull(),
+    reason: varchar({ length: 160 }).notNull(),
+    employee_id: uuid(),
+    occurred_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    location_id: uuid().notNull(),
+  },
+  (table) => [
+    index('ix_stock_movements_local').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.location_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+      table.occurred_at.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_stock_movements_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+      table.occurred_at.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_movements_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'stock_movements_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'stock_movements_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.location_id],
+      foreignColumns: [stock_locations.id, stock_locations.tenant_id],
+      name: 'fk_stock_movements_location',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_stock_movements' }),
+    pgPolicy('stock_movements_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_movements_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_movements_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_movements_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+  ],
+)
+
+export const stock_locations = pgTable(
+  'stock_locations',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    parent_id: uuid(),
+    code: varchar({ length: 40 }).notNull(),
+    name: varchar({ length: 120 }).notNull(),
+    is_default: boolean().default(false).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_stock_locations_pai').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.parent_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('ux_stock_locations_default')
+      .using('btree', table.tenant_id.asc().nullsLast().op('uuid_ops'))
+      .where(sql`is_default`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_locations_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.parent_id],
+      foreignColumns: [table.id, table.tenant_id],
+      name: 'fk_stock_locations_parent',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_stock_locations' }),
+    unique('uq_stock_locations_code').on(table.tenant_id, table.code),
+    pgPolicy('stock_locations_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_locations_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_locations_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_locations_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_stock_locations_pai', sql`(parent_id IS NULL) OR (parent_id <> id)`),
   ],
 )
 

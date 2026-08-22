@@ -22,6 +22,7 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
+import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
 
@@ -276,5 +277,135 @@ describe('4. o que o movimento recusa, e com que código', () => {
     })
     expect(r.statusCode).toBe(403)
     expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:senha-precisa-trocar' })
+  })
+})
+
+// --- 5. a dimensão DEPÓSITO (0030) ----------------------------------------------
+
+/**
+ * Uma empresa NOVA, criada depois da migração e sem depósito nenhum.
+ *
+ * É esse o estado que o backfill da `0030` não alcança — ele cria o `PRINCIPAL`
+ * de quem já existia — e é exatamente por isso que a criação sob demanda existe
+ * (decisão do user, item 3). Semear o depósito aqui esconderia o caso.
+ */
+async function empresaSemDeposito(): Promise<string> {
+  const { rows: orgs } = await banco.dono.query<{ id: string }>('SELECT id FROM organizations')
+  const marca = Math.random().toString(36).slice(2, 8)
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO tenants (organization_id, code, name, cnpj, features)
+     VALUES ($1, $2, 'Figo Iluminação', $3, ARRAY[]::text[]) RETURNING id`,
+    [orgs[0]?.id, `FIG-${marca}`, `33${marca.padEnd(12, '0').slice(0, 12)}`],
+  )
+  const figo = rows[0]?.id as string
+  await comEmpresa(banco.dono, figo, async (cliente) => {
+    await cliente.query(
+      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, 'admin')`,
+      [figo, pessoas.operador.id],
+    )
+  })
+  return figo
+}
+
+type Deposito = { id: string; code: string; is_default: boolean }
+
+async function depositosDe(empresa: string): Promise<Deposito[]> {
+  return comEmpresa(banco.runtime, empresa, async (cliente) => {
+    const { rows } = await cliente.query<Deposito>(
+      'SELECT id, code, is_default FROM stock_locations ORDER BY code',
+    )
+    return rows
+  })
+}
+
+async function somaDosDepositos(empresa: string, variante: string): Promise<number> {
+  return comEmpresa(banco.runtime, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ soma: string | null }>(
+      'SELECT sum(qty) AS soma FROM stock_balances WHERE variant_id = $1',
+      [variante],
+    )
+    return Number(rows[0]?.soma ?? 0)
+  })
+}
+
+describe('5. o saldo é do DEPÓSITO, e o depósito nasce sozinho', () => {
+  let figo: string
+
+  it('empresa sem depósito nenhum: o PRIMEIRO movimento cria o PRINCIPAL', async () => {
+    // A `0030` dá `PRINCIPAL` a quem já existia; esta empresa nasceu depois.
+    // Sem a criação sob demanda, o movimento morreria em violação de NOT NULL —
+    // e o operador veria 500 num caminho que ele não tem como destravar, porque
+    // não existe rota de depósito no contrato.
+    figo = await empresaSemDeposito()
+    expect(await depositosDe(figo)).toEqual([])
+
+    await trocarPara(figo)
+    const primeiro = await movimentar(banco.cenario.varianteUva, 7, 'primeiro da figo')
+
+    const depositos = await depositosDe(figo)
+    expect(depositos).toHaveLength(1)
+    expect(depositos[0]?.code).toBe('PRINCIPAL')
+    expect(depositos[0]?.is_default).toBe(true)
+    // Saldo do depósito recém-criado: parte de zero, não do saldo de ninguém.
+    expect(primeiro.balanceAfter).toBe(7)
+  })
+
+  it('`balanceAfter` é o saldo do DEPÓSITO, não o total da empresa', async () => {
+    // O caso que mede a decisão 2 do user, e ele só é possível com DOIS
+    // depósitos: enquanto houver um só, "saldo do local" e "total" são o mesmo
+    // número, e um teste sobre eles passaria com qualquer das duas semânticas.
+    //
+    // O SHOWROOM entra pelo banco porque `/api/stock-locations` ainda não existe
+    // no contrato (web#291 aberta) — o que se mede aqui é a conta do kardex, não
+    // uma rota.
+    await comEmpresa(banco.runtime, figo, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO stock_locations (tenant_id, code, name)
+         VALUES ($1, 'SHOWROOM', 'Showroom') RETURNING id`,
+        [figo],
+      )
+      await cliente.query(
+        `INSERT INTO stock_balances (tenant_id, location_id, variant_id, qty)
+         VALUES ($1, $2, $3, 100)`,
+        [figo, rows[0]?.id, banco.cenario.varianteUva],
+      )
+      // O total da empresa acompanha — é o que teria acontecido se as 100 peças
+      // tivessem entrado pelo kardex daquele local.
+      await cliente.query(
+        'UPDATE product_tenant SET stock_qty = stock_qty + 100 WHERE variant_id = $1',
+        [banco.cenario.varianteUva],
+      )
+    })
+
+    await trocarPara(figo)
+    const movimento = await movimentar(banco.cenario.varianteUva, 3, 'entrada no principal')
+
+    // 7 + 3 no PRINCIPAL. Se `balanceAfter` fosse o total, seria 110.
+    expect(movimento.balanceAfter).toBe(10)
+    // E o total da empresa É 110 — os dois números existem e são diferentes.
+    expect(await estoqueDa(banco.cenario.varianteUva, banco.cenario.produtoUva)).toBe(110)
+  })
+
+  it('a soma dos depósitos bate com o total do produto — a reconciliação do ADR-009', async () => {
+    // Os dois caches, conferidos um contra o outro. Divergiu = fraude ou bug,
+    // nunca rotina: é a frase do ADR-009 virando asserção.
+    const soma = await somaDosDepositos(figo, banco.cenario.varianteUva)
+    const total = await estoqueDa(banco.cenario.varianteUva, banco.cenario.produtoUva)
+
+    expect(soma).toBe(110)
+    expect(soma).toBe(total)
+  })
+
+  it('`occurredAt` do 201 é ISO 8601 — o Drizzle devolve texto do Postgres', async () => {
+    // A escrita passou para o Drizzle, e o schema gerado declara `timestamptz`
+    // com `mode: 'string'`: o valor chega como `2026-08-22 13:20:00+00`, com
+    // ESPAÇO no lugar do `T`. Sem a normalização de `paraIso`, o 201 responderia
+    // num formato que o contrato não declara — e o front que faz `new Date()`
+    // sobre ele só descobriria em runtime.
+    await trocarPara(banco.cenario.abacaxi)
+    const movimento = await movimentar(banco.cenario.varianteUva, 1, 'formato da data')
+
+    expect(movimento.occurredAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(Number.isNaN(new Date(movimento.occurredAt).getTime())).toBe(false)
   })
 })

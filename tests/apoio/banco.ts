@@ -69,6 +69,16 @@ export type Cenario = {
   parceiroAbacaxi: string
   /** Cadastro de parceiro vinculado SÓ à uva. */
   parceiroUva: string
+  /**
+   * O depósito `PRINCIPAL` de cada empresa (`0030`).
+   *
+   * A migração cria um para cada empresa que JÁ existe, e as do cenário nascem
+   * depois dela — então quem os cria é o seed, pelo mesmo caminho que o handler
+   * usa no primeiro movimento. Semear aqui é o que permite provar o recorte do
+   * depósito e do saldo sem depender de nenhuma rota.
+   */
+  depositoAbacaxi: string
+  depositoUva: string
 }
 
 export type Banco = {
@@ -211,9 +221,17 @@ async function semear(dono: Pool): Promise<Cenario> {
   const parceiroAbacaxi = await semearParceiro(dono, abacaxi, `Parceiro ABA ${sufixo}`)
   const parceiroUva = await semearParceiro(dono, uva, `Parceiro UVA ${sufixo}`)
 
+  // O depósito e o saldo por depósito (`0030`). Nascem DEPOIS de `precificar`
+  // de propósito: `stock_balances` espelha o `stock_qty` que a empresa já tem,
+  // que é exatamente o que o backfill da migração faz para as empresas antigas.
+  const depositoAbacaxi = await semearDeposito(dono, abacaxi)
+  const depositoUva = await semearDeposito(dono, uva)
+
   return {
     parceiroAbacaxi,
     parceiroUva,
+    depositoAbacaxi,
+    depositoUva,
     abacaxi,
     uva,
     funcionario,
@@ -224,6 +242,43 @@ async function semear(dono: Pool): Promise<Cenario> {
     varianteAbacaxi,
     varianteUva,
   }
+}
+
+/**
+ * O `PRINCIPAL` da empresa, mais o saldo por depósito das variantes que ela já
+ * precificou.
+ *
+ * Dentro de `comEmpresa` porque `FORCE` vale para o dono também: sem o GUC
+ * declarado, o `WITH CHECK` recusaria o INSERT — e é essa recusa que a migração
+ * contorna com `NO FORCE` explícito, por rodar sem empresa nenhuma.
+ */
+async function semearDeposito(dono: Pool, empresa: string): Promise<string> {
+  return comEmpresa(dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO stock_locations (tenant_id, code, name, is_default)
+       VALUES ($1, 'PRINCIPAL', 'Depósito Principal', true) RETURNING id`,
+      [empresa],
+    )
+    const id = obrigatorio(rows[0]?.id, 'stock_location')
+    // **`WHERE tenant_id` EXPLÍCITO, e é o único lugar do repositório onde ele
+    // é obrigatório.** Em todo o resto quem recorta é a política — mas este
+    // código roda TAMBÉM sob sabotagem, e lá não há política nenhuma. Sem o
+    // filtro, o `SELECT` enxerga o `product_tenant` das duas empresas e tenta
+    // pendurar o saldo de uma no depósito da outra: a FK composta recusa (que é
+    // ela funcionando), o `beforeAll` estoura, e a bateria inteira fica SKIPPED.
+    //
+    // O estrago não é o seed quebrado: é a prova negativa passar a contar ZERO
+    // asserção derrubada e o script culpar a cobertura por um defeito de
+    // semeadura. MEDIDO em 2026-08-22 — `rls-off` e `sem-force` reportaram 0 de
+    // 46 casos até esta linha entrar.
+    await cliente.query(
+      `INSERT INTO stock_balances (tenant_id, location_id, variant_id, qty)
+       SELECT tenant_id, $1, variant_id, stock_qty FROM product_tenant
+        WHERE tenant_id = $2`,
+      [id, empresa],
+    )
+    return id
+  })
 }
 
 async function semearParceiro(dono: Pool, empresa: string, nome: string): Promise<string> {

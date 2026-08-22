@@ -50,6 +50,14 @@ export const TABELAS_POR_EMPRESA = [
   'plan_items',
   'activities',
   'stock_movements',
+  // O estoque ganhou a dimensão DEPÓSITO na `0030`. `stock_locations` é a
+  // PRIMEIRA tabela por empresa que aponta para SI MESMA — a FK composta
+  // `(tenant_id, parent_id)` é o que impede a rua de uma empresa de pender do
+  // prédio da outra —, e `stock_balances` aponta para ela levando o tenant
+  // junto. As duas nascem sem `DELETE` no GRANT: depósito se desativa e saldo
+  // anda por delta, então apagar linha não é operação que o runtime precise.
+  'stock_locations',
+  'stock_balances',
   // A obra do cliente (0027). Por EMPRESA porque o legado a discrimina por
   // `Emp_codigo` e a venda que a referencia é da empresa — decisão medida no
   // dump e escrita no contrato, em `WorkDto.description`. A FK para `partners`
