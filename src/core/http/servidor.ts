@@ -14,6 +14,7 @@
 
 import path from 'node:path'
 import fastifyCookie from '@fastify/cookie'
+import fastifyCors from '@fastify/cors'
 import fastifySession from '@fastify/session'
 import Fastify, { type FastifyInstance } from 'fastify'
 import openapiGlue from 'fastify-openapi-glue'
@@ -48,6 +49,48 @@ const CONTRATO = path.resolve(import.meta.dirname, '../../../contracts/openapi-v
 /** 12 horas. Jornada de trabalho com folga, sem virar sessão eterna. */
 const DURACAO_DA_SESSAO_MS = 12 * 60 * 60 * 1000
 
+/**
+ * As ORIGENS que podem falar com esta API pelo navegador. Lista fechada, e é
+ * fechada de propósito: `credentials: true` com origem aberta seria entregar a
+ * sessão de quem estiver logado para qualquer página que a peça.
+ *
+ * Não há `*` possível aqui nem por engano — o próprio Fetch proíbe a combinação
+ * `Access-Control-Allow-Origin: *` com `Allow-Credentials: true`. Isso torna a
+ * lista uma decisão, não um esquecimento.
+ *
+ * `localhost` e `127.0.0.1` são origens DIFERENTES para o navegador, embora
+ * sejam a mesma máquina, e o Vite imprime as duas ao subir. Deixar só uma faz o
+ * dev funcionar ou não conforme o endereço que a pessoa copiou.
+ *
+ * Domínio novo (outro ambiente, front em outro host) entra AQUI, com PR — não
+ * por variável de ambiente. Origem permitida é política, e política que muda no
+ * `.env` da VM muda sem revisão e sem teste.
+ */
+export const ORIGENS_PERMITIDAS: readonly string[] = [
+  'https://app.cabinetonline.cc',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]
+
+/**
+ * Métodos declarados um a um porque o padrão do plugin é `GET,HEAD,POST` — e o
+ * contrato tem `PUT` (que substitui o registro inteiro), `PATCH` e `DELETE`.
+ * Aceitar o padrão faria toda edição morrer no preflight, e o sintoma chegaria
+ * como "o botão de salvar não faz nada".
+ */
+const METODOS_PERMITIDOS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
+
+/**
+ * `content-type` não está na lista segura do CORS, e sem ele nenhum corpo JSON
+ * atravessa. É o único que o front precisa pedir: a sessão viaja no COOKIE, não
+ * num cabeçalho, então não há `Authorization` nem cabeçalho de empresa para
+ * liberar — quem quiser mandar outro tem de declarar aqui, e é essa a intenção.
+ */
+const CABECALHOS_PERMITIDOS = ['content-type']
+
+/** 10 minutos de cache do preflight. Sem isto, toda escrita vira duas viagens. */
+const VALIDADE_DO_PREFLIGHT_S = 600
+
 export type OpcoesDoServidor = {
   pool: Pool
   /** Assina o cookie de sessão. 32 caracteres no mínimo — o plugin recusa menos. */
@@ -78,6 +121,35 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
   app.setNotFoundHandler((req, reply) => {
     const erro = new ErroHttp(404, 'Este caminho não existe no contrato.')
     return reply.code(404).type('application/problem+json').send(corpoDoProblema(erro, req.url))
+  })
+
+  // CORS ANTES de cookie, sessão e borda, e a ordem é a regra.
+  //
+  // O preflight do navegador é um `OPTIONS` que NÃO carrega cookie — por
+  // desenho do próprio Fetch. Se a borda rodasse primeiro, ela olharia a sessão
+  // que não está lá e responderia 401; o navegador leria o 401 como "preflight
+  // reprovado" e nunca chegaria a mandar o pedido de verdade, com cookie e tudo.
+  // O resultado seria um front que falha em 100% das escritas e um backend cujos
+  // logs mostram só 401 de anônimo. Registrado aqui, o plugin responde o
+  // preflight e encerra o pedido antes que qualquer hook de autenticação exista.
+  //
+  // Origem FORA da lista: o plugin não escreve `Access-Control-Allow-Origin`, e
+  // é esse cabeçalho — a ausência dele — que faz o navegador recusar. A resposta
+  // ainda sai 204, e isso não é frouxidão: o preflight não é onde se autoriza
+  // nada, é onde se ANUNCIA o que é permitido. Quem não foi anunciado não passa.
+  //
+  // O cookie continua `sameSite: 'lax'` (abaixo) e continua funcionando: para o
+  // navegador, `app.cabinetonline.cc` e `api.cabinetonline.cc` são o MESMO site
+  // (o rótulo registrável é o mesmo), e porta não conta para SameSite, então o
+  // par `localhost:5173` → `localhost:3000` também é. Se o front um dia mudar
+  // para um domínio de verdade diferente, esta lista não basta: o cookie passa a
+  // exigir `sameSite: 'none'` + `secure`, e aí é outra decisão.
+  await app.register(fastifyCors, {
+    origin: [...ORIGENS_PERMITIDAS],
+    credentials: true,
+    methods: METODOS_PERMITIDOS,
+    allowedHeaders: CABECALHOS_PERMITIDOS,
+    maxAge: VALIDADE_DO_PREFLIGHT_S,
   })
 
   await app.register(fastifyCookie)
