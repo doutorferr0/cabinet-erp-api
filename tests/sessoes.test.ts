@@ -9,6 +9,7 @@
  */
 
 import type { FastifyInstance } from 'fastify'
+import type { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   agendarColheitaDeSessoes,
@@ -61,6 +62,36 @@ async function ate(condicao: () => Promise<boolean>, limiteMs = 5_000): Promise<
   return false
 }
 
+/**
+ * Espera a colheita JÁ EM VOO terminar — o que `close()` não faz.
+ *
+ * `parar()` é `clearInterval`: ele impede o PRÓXIMO tick, e nada mais. A consulta
+ * que o último tick já disparou continua correndo e completa quando completar; se
+ * isso acontecer depois de o teste semear a vencida, ela é apagada e a asserção
+ * vira `expected [] to deeply equal [ 'fechado-vencida' ]` — vermelho no CI sob
+ * carga, verde no re-run do mesmo sha.
+ *
+ * Quem denuncia a colheita pendente é o próprio pool, e sem consultar o banco: o
+ * `pool.query()` da colheita registra o pedido de conexão de forma SÍNCRONA no
+ * callback do timer — em `waitingCount` quando há client para reaproveitar, em
+ * `totalCount` quando o pool abre um novo. Não existe instante em que ela esteja
+ * em voo e invisível aqui. Com o timer já parado, pool inteiro ocioso e fila
+ * vazia significa colheita nenhuma pendente, agora nem daqui a pouco — que é bem
+ * mais forte do que dormir um tanto fixo e torcer.
+ */
+async function aguardarColheitaEmVoo(pool: Pool, limiteMs = 5_000): Promise<boolean> {
+  const drenou = await ate(
+    async () => pool.waitingCount === 0 && pool.idleCount === pool.totalCount,
+    limiteMs,
+  )
+  // O `pg-pool` devolve a conexão ao ocioso ANTES de resolver a promessa da
+  // consulta (`client.release()` e só então o callback). Ocioso é, portanto, um
+  // átomo cedo demais: sem este tick a mais o `.catch(aoFalhar)` da colheita
+  // ainda estaria por rodar quando o teste seguisse em frente.
+  await new Promise((r) => setImmediate(r))
+  return drenou
+}
+
 describe('a varredura apaga a vencida e só ela', () => {
   it('sobra exatamente a sessão viva', async () => {
     await semearSessao('varre-vencida', -1)
@@ -102,6 +133,25 @@ describe('o timer não segura o processo', () => {
   })
 })
 
+describe('esperar a colheita em voo', () => {
+  it('só volta depois de a consulta terminar', async () => {
+    // Guarda da guarda: espera que volte cedo demais devolve o `close` ao azar, e
+    // o preço é um vermelho por carga, meses depois, num arquivo que ninguém
+    // tocou. Aqui a colheita em voo é DE PROPÓSITO, então o caso é determinístico
+    // — não depende de o runner estar apertado para cobrar.
+    let terminou = false
+    const emVoo = colherSessoesVencidas(banco.runtime).then(() => {
+      terminou = true
+    })
+
+    const drenou = await aguardarColheitaEmVoo(banco.runtime)
+
+    expect(drenou, 'o pool não voltou a ficar ocioso').toBe(true)
+    expect(terminou, 'a espera voltou com a colheita ainda em voo').toBe(true)
+    await emVoo
+  })
+})
+
 describe('o servidor é quem agenda, e quem desagenda', () => {
   let app: FastifyInstance
 
@@ -126,6 +176,11 @@ describe('o servidor é quem agenda, e quem desagenda', () => {
 
   it('depois do `close` a varredura não roda mais', async () => {
     await app.close()
+    // Antes de semear, e não depois: a colheita que o último tick disparou não é
+    // violação nenhuma da regra sob teste — é ruído com 50ms de janela para
+    // apagar a linha que só existe para provar que o TIMER morreu.
+    const drenou = await aguardarColheitaEmVoo(banco.runtime)
+    expect(drenou, 'sobrou colheita em voo depois do `close`').toBe(true)
 
     await semearSessao('fechado-vencida', -1)
     await new Promise((r) => setTimeout(r, INTERVALO_CURTO_MS * 6))
