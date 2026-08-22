@@ -193,6 +193,12 @@ busca de quem consulta responde diferente por sessão.
    **Migração nova? `tests/migracoes.test.ts` reprova número REPETIDO** (buraco é reserva, e
    continua legítimo). Reservar o número no comentário da issue, junto com o ticket: zona
    disjunta protege arquivo, não protege `NNNN` — duas `0026` já viveram na mesma `main`.
+   **Migração nova também move o SCHEMA GERADO: `pnpm db:pull` + `pnpm check:schema`, e
+   `src/core/db/schema.gerado.ts` vai no MESMO commit da migração** — par igual ao de
+   `contracts/` + `contrato.ts`. O job `schema-tipado` refaz o pull contra um Postgres limpo e
+   reprova por divergência: os quatro passos acima ficam VERDES e o CI vermelho assim mesmo
+   (`api#84`). Os dois comandos sobem o próprio container e ignoram `DATABASE_URL` — pull
+   apontado para o banco de dev grava a ordem daquela máquina, não a das migrações.
 5. Mexeu no contrato? Foi por PR no front — `pnpm sync:contract` + `pnpm codegen`, os dois
 commitados juntos. 6. Commit Conventional ≤50 char, foco no "porquê", **`git add` por
 CAMINHO, nunca `git add -A`**. 7. Push → CI verde (`gh run watch`). CI vermelho = sessão não
