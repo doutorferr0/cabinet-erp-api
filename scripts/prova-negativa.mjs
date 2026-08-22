@@ -41,10 +41,24 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
- * O piso mora aqui, versionado. Números MEDIDOS na branch da `0030`
+ * O piso mora aqui, versionado. Números MEDIDOS na branch da `0035`
  * (2026-08-22), com as 25 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
- * as migrações até a `0030`: `tests/isolamento.test.ts` tem 46 casos, `rls-off`
- * derruba 25 e `sem-force` derruba 34.
+ * as migrações até a `0035`: `tests/isolamento.test.ts` tem 47 casos, `rls-off`
+ * derruba 25 e `sem-force` derruba 35.
+ *
+ * **A subida de 34→35 (só em `sem-force`) é a origem do movimento (`0035`):** a
+ * lista de append-only por GRANT ganhou `UPDATE stock_movements SET source_type`
+ * — reclassificar a origem de um movimento já gravado é exatamente o que dá
+ * vontade de "corrigir depois". `rls-off` NÃO se mexe, e é o esperado: o que
+ * recusa ali é privilégio de tabela, não política, então desligar o RLS não
+ * abre a porta. Só o modo em que a app conecta como DONO do schema a abre — e é
+ * essa a diferença entre proteger o histórico por GRANT e "protegê-lo" por
+ * trigger ou política de UPDATE, que quem tem a credencial contorna.
+ *
+ * As DUAS colunas novas da `0035` (`source_type`/`source_id` no kardex,
+ * `quantity_allocated` no saldo) não trazem tabela por empresa nova, então não
+ * há caso de RECORTE novo a contar: as três tabelas de estoque já tinham o
+ * seu.
  *
  * A subida de 23→25 e 32→34 é a dimensão DEPÓSITO (`stock_locations` e
  * `stock_balances`, `0030`): duas tabelas por empresa novas, com os dois casos
@@ -76,7 +90,7 @@ import { join } from 'node:path'
  */
 const MODOS = [
   { modo: 'rls-off', piso: 25 },
-  { modo: 'sem-force', piso: 34 },
+  { modo: 'sem-force', piso: 35 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

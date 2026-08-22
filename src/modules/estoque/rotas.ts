@@ -64,6 +64,14 @@
  * A listagem NÃO tem 404: o contrato não o declara para ela, e variante
  * inexistente devolve `{rows:[],total:0}` — como toda listagem sem empresa
  * ativa.
+ *
+ * **A `0035` acrescentou o "de onde" (`source_type`/`source_id`) e o
+ * `quantity_allocated` do saldo, e NENHUM DOS DOIS aparece aqui na resposta:** o
+ * contrato não os declara, e o serializador do Fastify apaga em silêncio o que
+ * não está no schema — devolvê-los seria trabalho invisível. O que muda nesta
+ * rota é a ESCRITA, que passou a dizer explicitamente que o movimento é
+ * `manual` (ver `origem.ts`); expor na leitura exige PR no `cabinet-erp-web`
+ * antes, e o blocker está registrado na api#100.
  */
 
 import { eq, sql } from 'drizzle-orm'
@@ -81,6 +89,7 @@ import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 import { depositoPadrao } from './deposito.ts'
 import { lerDeposito } from './depositos.ts'
+import { colunasDaOrigem, ORIGEM_MANUAL } from './origem.ts'
 
 /**
  * A whitelist de ordenação — `occurredAt` é a ordem do kardex e o padrão. Sem
@@ -208,7 +217,13 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
         })
         .where(eq(esquema.product_tenant.variant_id, variantId))
 
-      // 5. O kardex, por último, com o "onde" e o saldo do local.
+      // 5. O kardex, por último, com o "onde", o saldo do local e o "de onde".
+      //    `ORIGEM_MANUAL` é o que esta rota lança e o único que ela PODE
+      //    lançar: o corpo não tem campo de origem — o contrato não o declara —,
+      //    e aceitar origem vinda do cliente seria deixar a tela afirmar que uma
+      //    baixa saiu de uma venda que ninguém conferiu. Origem com documento
+      //    nasce de quem tem o documento na mão (a venda, a compra), chamando
+      //    daqui de dentro. Ver `origem.ts`.
       const movimento = await banco
         .insert(esquema.stock_movements)
         .values({
@@ -219,6 +234,7 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
           balance_after: saldoDoLocal[0]?.qty as string,
           reason: corpo.reason?.trim() as string,
           employee_id: req.session.employeeId,
+          ...colunasDaOrigem(ORIGEM_MANUAL),
         })
         .returning({
           id: esquema.stock_movements.id,
