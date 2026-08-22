@@ -147,6 +147,7 @@ export const products = pgTable(
     specs: jsonb(),
   },
   (table) => [
+    index('ix_products_code_sem_acento').using('btree', sql`sem_acento((code)::text)`),
     index('ix_products_description').using('btree', sql`sem_acento((description)::text)`),
     foreignKey({
       columns: [table.product_type_id],
@@ -319,6 +320,7 @@ export const partners = pgTable(
     birth_date: date(),
   },
   (table) => [
+    index('ix_partners_document_sem_acento').using('btree', sql`sem_acento((document)::text)`),
     index('ix_partners_legal_name').using('btree', sql`sem_acento((legal_name)::text)`),
     index('ix_partners_parent')
       .using('btree', table.parent_id.asc().nullsLast().op('uuid_ops'))
@@ -1302,6 +1304,11 @@ export const quotes = pgTable(
       table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.customer_id.asc().nullsLast().op('uuid_ops'),
     ),
+    index('ix_quotes_tenant_issued_at').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.issued_at.asc().nullsLast().op('uuid_ops'),
+    ),
     index('ix_quotes_tenant_number').using(
       'btree',
       table.tenant_id.asc().nullsLast().op('uuid_ops'),
@@ -1395,6 +1402,11 @@ export const orders = pgTable(
       'btree',
       table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.customer_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_orders_tenant_issued_at').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.issued_at.asc().nullsLast().op('uuid_ops'),
     ),
     index('ix_orders_tenant_number').using(
       'btree',
@@ -1676,6 +1688,11 @@ export const crm_opportunities = pgTable(
       table.tenant_id.asc().nullsLast().op('int4_ops'),
       table.stage_id.asc().nullsLast().op('uuid_ops'),
       table.sort_order.asc().nullsLast().op('int4_ops'),
+    ),
+    index('ix_crm_opportunities_tenant_close').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.expected_close_date.asc().nullsLast().op('uuid_ops'),
     ),
     foreignKey({
       columns: [table.tenant_id],

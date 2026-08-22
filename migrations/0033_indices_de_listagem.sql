@@ -1,0 +1,105 @@
+-- Índices para os FILTROS das listagens servidas — cinco, e só cinco.
+--
+-- Medido em 2026-08-22 num par local semeado e inflado (VERTZ 80% / VIAHF 20%:
+-- 120k atividades, 60k orçamentos, 60k saldos, 40k pedidos, 30k parceiros e
+-- oportunidades, 15k obras), com o plano colhido pelo `auto_explain` do pedido
+-- HTTP REAL — dentro da transação, com o GUC da empresa declarado e as políticas
+-- valendo. SQL copiado para um psql roda como outro papel, sem RLS, e mede outra
+-- coisa.
+--
+-- O que ENTROU, com o antes/depois do plano (empresa grande, EXPLAIN ANALYZE):
+--
+--   partners  document eq   583.2 ms -> 2.05 ms   Seq Scan 30.003 linhas -> Index Scan
+--   products  code eq       131.8 ms -> 0.36 ms   Seq Scan  8.004 linhas -> Index Scan
+--   quotes    issued_at eq   14.6 ms -> 1.13 ms   Seq Scan 60.005 linhas -> Index Scan
+--   orders    issued_at eq    7.6 ms -> 0.92 ms   Seq Scan 40.003 linhas -> Index Scan
+--   crm_opps  close_date eq   8.0 ms -> 2.13 ms   Seq Scan 30.005 linhas -> Index Scan
+--
+-- Nos cinco a mudança é ESTRUTURAL, não de constante: o plano deixa de ler a
+-- tabela inteira para devolver uma página. O caso de `partners.document` lia
+-- 30.003 linhas e descartava 30.002 para achar UMA.
+--
+-- ============================================================================
+-- O que NÃO entrou, e por quê — a parte que custou a medida
+-- ============================================================================
+--
+-- 1. ÍNDICE PARA `ORDER BY` NÃO SERVE PARA NADA AQUI. Foi a primeira hipótese e
+--    ela está errada. Toda listagem monta `count(*) OVER ()` para devolver o
+--    `total` do contrato na mesma ida ao banco. Essa janela não tem partição,
+--    então o `WindowAgg` precisa consumir TODAS as linhas do recorte antes de
+--    emitir a primeira — o `LIMIT 50` não poda leitura nenhuma, e o `Sort` que
+--    vem depois é `top-N heapsort` de 40kB, barato. Medido, na mesma consulta e
+--    com o índice no lugar:
+--
+--      com `count(*) OVER ()`:  375 ms, Seq Scan de 96.005 linhas, índice IGNORADO
+--      sem a janela:           0.49 ms, Index Scan lendo 50 linhas
+--
+--    O planner está certo em ignorar: ler 80% da tabela por índice é mais caro
+--    que varrer. Foram 31 índices de ordenação testados, e ele adotou 18 de 128
+--    consultas — com ganho dentro do ruído de 23% entre rodadas. Um índice que o
+--    planner não escolhe é peso de escrita cobrado em troca de nada.
+--    **Quem quiser essa página mais rápida mexe na janela, não no schema.**
+--
+-- 2. ÍNDICE SOBRE `sem_acento(coluna)` EM TABELA POR EMPRESA NÃO É USÁVEL, e
+--    isto vale como regra daqui para a frente. `sem_acento` é IMMUTABLE mas
+--    **não é LEAKPROOF** (`pg_proc.proleakproof = f`), e sob RLS o Postgres não
+--    pode avaliar um qual não-leakproof antes do qual da política — a função
+--    poderia vazar, por mensagem de erro, o conteúdo de uma linha que a política
+--    esconde. O filtro de texto fica preso DEPOIS do recorte, como `Filter:`, e
+--    nunca vira `Index Cond`.
+--
+--    A divisória é exatamente essa, e foi medida nas duas metades:
+--
+--      partners, products     RLS desligado -> índice de expressão ADOTADO
+--      partner_tenant, quotes, works, orders   FORCE RLS -> IGNORADO
+--
+--    Por isso `partners.document` e `products.code` entram (tabelas do GRUPO,
+--    sem `tenant_id`) e os gêmeos deles em tabela por empresa não entram: foram
+--    criados, medidos e derrubados. Com o índice instalado, `works description
+--    eq` continuou em 164 ms e `quotes projectName eq` em 128 ms — para achar
+--    UMA linha.
+--
+--    Consequência que fica registrada: `/api/partners?filters=code eq` custa
+--    221 ms para devolver uma linha e NÃO tem conserto neste arquivo —
+--    `ix_partner_tenant_code` é sobre a coluna crua e o índice de expressão é
+--    inalcançável. O conserto seria `ALTER FUNCTION sem_acento(text) LEAKPROOF`,
+--    que exige SUPERUSUÁRIO e portanto mora em `scripts/preparar-banco.sql`, não
+--    numa migração. É decisão de segurança (declarar que a função não vaza
+--    linha escondida), não de desempenho, e não é minha para tomar sozinho.
+--
+-- 3. `q` (busca livre) É O MAIS CARO E CONTINUA SEM ÍNDICE. `/api/partners?q=`
+--    custou 5.9 s no pior caso medido, e o tempo está em avaliar `sem_acento()`
+--    linha a linha dentro do join. Mas `q` vira `LIKE '%trecho%'`, que btree não
+--    indexa em posição nenhuma: precisaria de GIN com `pg_trgm` — e extensão é
+--    objeto do BANCO, criada no passo de superusuário, pelo mesmo motivo que
+--    `unaccent` mora lá. Fora desta migração de propósito.
+--
+-- 4. `quotes.expires_at` e `crm_opportunities.stage_changed_at` foram testados e
+--    REPROVARAM: os filtros que os usam (`gte`) trazem 16.000 e 24.004 linhas —
+--    não recortam nada, e o índice ora ganhava 51% ora perdia 17% na mesma
+--    comparação. Ganho que troca de sinal entre rodadas é ruído, não ganho.
+--
+-- ============================================================================
+
+-- `tenant_id` na frente em toda tabela por empresa: é a coluna que o RLS compara
+-- em TODA consulta, então um índice sem ela na primeira posição não é alcançável
+-- pelo recorte — e é justamente por casar `tenant_id` + a coluna do filtro que
+-- os três de baixo viraram `Index Cond` em vez de `Filter`.
+
+-- Documento é único no GRUPO e é por ele que a tela procura antes de cadastrar,
+-- para oferecer o `existingPartnerId` do 409. `uq_partners_document` existe, mas
+-- é sobre a coluna CRUA — e o filtro `eq` de texto compara
+-- `sem_acento(document)`, que aquele índice não alcança.
+CREATE INDEX ix_partners_document_sem_acento ON partners (sem_acento(document));
+
+-- Mesma história em `products.code`: `uq_products_code` é sobre a coluna crua.
+CREATE INDEX ix_products_code_sem_acento ON products (sem_acento(code));
+
+-- Data de emissão é o recorte de rotina das duas grades ("o que saiu neste
+-- dia"). `ix_quotes_tenant_number` e `ix_orders_tenant_number` não alcançam.
+CREATE INDEX ix_quotes_tenant_issued_at ON quotes (tenant_id, issued_at);
+CREATE INDEX ix_orders_tenant_issued_at ON orders (tenant_id, issued_at);
+
+-- Previsão de fechamento é o filtro do funil ("o que fecha neste mês"). Os
+-- índices existentes de `crm_opportunities` cobrem quadro, perdas e nome.
+CREATE INDEX ix_crm_opportunities_tenant_close ON crm_opportunities (tenant_id, expected_close_date);
