@@ -116,6 +116,7 @@ type CorpoDeEscrita = {
   issuedAt?: string | null
   customerId?: string
   projectName?: string | null
+  workId?: string | null
   folderNumber?: string | null
   closedAt?: string | null
   salespersonId?: string | null
@@ -136,6 +137,7 @@ type Documento = {
   customerId: string
   customerName: string
   projectName: string | null
+  workId: string | null
   folderNumber: string | null
   salespersonId: string | null
   professionalId: string | null
@@ -215,10 +217,11 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
       await cliente.query(
         `UPDATE orders SET series = $2, issued_at = $3, closed_at = $4,
                            customer_id = $5, customer_name = $6, project_name = $7,
-                           folder_number = $8, salesperson_id = $9, professional_id = $10,
-                           discount_mode = $11, discount_percent = $12, total_cents = $13,
-                           payment_term_id = $14, policy_min_total_to_install_cents = $15,
-                           policy_min_installment_cents = $16, policy_max_installments = $17,
+                           work_id = $8, folder_number = $9, salesperson_id = $10,
+                           professional_id = $11, discount_mode = $12,
+                           discount_percent = $13, total_cents = $14,
+                           payment_term_id = $15, policy_min_total_to_install_cents = $16,
+                           policy_min_installment_cents = $17, policy_max_installments = $18,
                            updated_at = now()
           WHERE id = $1`,
         [id, ...valoresDoCabecalho(empresa, documento).slice(1), ...colunasDoCabecalho(bloco)],
@@ -296,12 +299,12 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
         // é CARIMBO: ele não é derivado da condição na leitura, e por isso não
         // precisa dela na cópia.
         `INSERT INTO orders (tenant_id, quote_id, series, issued_at, closed_at,
-                             customer_id, customer_name, project_name, folder_number,
+                             customer_id, customer_name, project_name, work_id, folder_number,
                              salesperson_id, professional_id,
                              discount_mode, discount_percent, total_cents,
                              payment_term_id, policy_min_total_to_install_cents,
                              policy_min_installment_cents, policy_max_installments)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
         [
           empresa,
           quoteId,
@@ -314,6 +317,7 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
           cabecalho.customer_id,
           cabecalho.customer_name,
           cabecalho.project_name,
+          cabecalho.work_id,
           cabecalho.folder_number,
           cabecalho.salesperson_id,
           cabecalho.professional_id,
@@ -445,6 +449,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   const itens = conferirItens(corpo.items ?? [], modo, new Set(ambientes.map((a) => a.code)), erros)
 
   const nomeDoCliente = await conferirCliente(cliente, corpo.customerId, erros)
+  await conferirObra(cliente, corpo.workId ?? null, corpo.customerId, erros)
   await conferirConsultor(cliente, corpo.salespersonId ?? null, erros)
   await conferirProfissional(cliente, corpo.professionalId ?? null, erros)
 
@@ -461,6 +466,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
     customerId: corpo.customerId as string,
     customerName: nomeDoCliente as string,
     projectName: corpo.projectName ?? null,
+    workId: corpo.workId ?? null,
     folderNumber: corpo.folderNumber ?? null,
     salespersonId: corpo.salespersonId ?? null,
     professionalId: corpo.professionalId ?? null,
@@ -612,6 +618,22 @@ async function conferirCliente(
   return nome
 }
 
+async function conferirObra(
+  cliente: PoolClient,
+  workId: string | null,
+  customerId: string | undefined,
+  erros: ErroDeCampo[],
+): Promise<void> {
+  if (workId === null) return
+  const { rowCount } = await cliente.query(
+    'SELECT 1 FROM works WHERE id = $1 AND customer_id = $2',
+    [workId, customerId],
+  )
+  if (rowCount === 0) {
+    erros.push({ path: 'workId', message: 'A obra não pertence ao cliente do pedido.' })
+  }
+}
+
 async function conferirConsultor(
   cliente: PoolClient,
   id: string | null,
@@ -677,6 +699,7 @@ function valoresDoCabecalho(empresa: string, doc: Documento): unknown[] {
     doc.customerId,
     doc.customerName,
     doc.projectName,
+    doc.workId,
     doc.folderNumber,
     doc.salespersonId,
     doc.professionalId,
@@ -706,12 +729,12 @@ async function gravarCabecalho(
   const valores = valoresDoCabecalho(empresa, doc)
   const { rows } = await cliente.query<{ id: string }>(
     `INSERT INTO orders (tenant_id, series, issued_at, closed_at,
-                         customer_id, customer_name, project_name, folder_number,
+                         customer_id, customer_name, project_name, work_id, folder_number,
                          salesperson_id, professional_id,
                          discount_mode, discount_percent, total_cents, quote_id,
                          payment_term_id, policy_min_total_to_install_cents,
                          policy_min_installment_cents, policy_max_installments)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
     [...valores, quoteId, ...colunasDoCabecalho(bloco)],
   )
   return rows[0]?.id as string
@@ -781,6 +804,8 @@ function paraDtoDaGrade(linha: LinhaDaGrade): Record<string, unknown> {
     customerId: linha.customer_id,
     customerName: linha.customer_name,
     projectName: linha.project_name,
+    workId: linha.work_id,
+    workName: linha.work_name,
     status: linha.status,
     totalCents: Number(linha.total_cents),
     // `null` no pedido lançado direto — caso real, não dado faltando.
@@ -837,5 +862,10 @@ function paraDtoDoDocumento(
       pieceType: item.piece_type,
       totalCents: Number(item.total_cents),
     })),
+    // O contrato canônico já publicou estas coleções, mas a implementação
+    // completa continua inventariada pela api#101. Enquanto não houver linhas,
+    // a resposta precisa cumprir o DTO em vez de falhar na serialização.
+    paymentInstallments: [],
+    serviceItems: [],
   }
 }

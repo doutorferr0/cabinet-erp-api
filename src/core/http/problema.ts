@@ -65,6 +65,9 @@ export const TIPO = {
    * chama de "o erro que ninguém vê até a compra sair dobrada".
    */
   pedidoJaConvertido: 'urn:cabinet:erro:pedido-ja-convertido',
+  valorNaoParcelavel: 'urn:cabinet:erro:valor-nao-parcelavel',
+  parcelasAcimaDoTeto: 'urn:cabinet:erro:parcelas-acima-do-teto',
+  parcelaAbaixoDoMinimo: 'urn:cabinet:erro:parcela-abaixo-do-minimo',
   codigoJaCadastrado: 'urn:cabinet:erro:codigo-ja-cadastrado',
   /**
    * `PUT`/desativação sobre `owner` ou `admin`, os papéis que toda organização
@@ -143,6 +146,9 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.emailJaCadastrado]: 'E-mail já cadastrado',
   [TIPO.vinculoJaExiste]: 'Vínculo já existe',
   [TIPO.pedidoJaConvertido]: 'Pedido já gerado',
+  [TIPO.valorNaoParcelavel]: 'Valor não parcelável',
+  [TIPO.parcelasAcimaDoTeto]: 'Parcelas acima do teto',
+  [TIPO.parcelaAbaixoDoMinimo]: 'Parcela abaixo do mínimo',
   [TIPO.codigoJaCadastrado]: 'Código já cadastrado',
   [TIPO.papelDeSistema]: 'Papel de sistema',
   [TIPO.hierarquiaEmLaco]: 'Hierarquia em laço',

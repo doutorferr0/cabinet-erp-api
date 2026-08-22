@@ -97,11 +97,54 @@ type Documento = {
   customerId: string
   customerName: string
   projectName: string | null
+  workId: string | null
+  workName: string | null
   totalCents: number
   discountMode: string
   discountPercent: number
   environments: Array<{ code: string; name: string; order: number }>
   items: Item[]
+}
+
+async function criarObra(customerId: string, description: string): Promise<{ id: string }> {
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/works',
+    headers: { cookie },
+    payload: {
+      customerId,
+      description,
+      workType: null,
+      address: null,
+      active: true,
+    },
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
+}
+
+let sequenciaDeCliente = 0
+async function criarCliente(): Promise<{ id: string }> {
+  sequenciaDeCliente += 1
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/partners',
+    headers: { cookie },
+    payload: {
+      document: String(80_000_000_000_000 + sequenciaDeCliente),
+      legalName: `Cliente de obra ${sequenciaDeCliente}`,
+      tradeName: null,
+      email: null,
+      isCustomer: true,
+      isSupplier: false,
+      isProfessional: false,
+      code: null,
+      paymentTerms: null,
+      active: true,
+    },
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
 }
 
 /** Corpo mínimo válido; cada caso muda só o que quer provar. */
@@ -463,6 +506,13 @@ describe('4. corpo inválido é 400 com `fields[]`', () => {
     await recusar(corpo({ customerId: banco.cenario.parceiroUva }), 'customerId')
   })
 
+  it('obra que não pertence ao cliente do documento é 400 em `workId`', async () => {
+    const outroCliente = await criarCliente()
+    const obraDoOutro = await criarObra(outroCliente.id, 'Obra de outro cliente')
+
+    await recusar(corpo({ workId: obraDoOutro.id }), 'workId')
+  })
+
   it('consultor(a) sem vínculo com a empresa é 400', async () => {
     await recusar(corpo({ salespersonId: pessoas.semVinculo.id }), 'salespersonId')
   })
@@ -541,6 +591,28 @@ describe('4. corpo inválido é 400 com `fields[]`', () => {
 // --- 5. leitura ----------------------------------------------------------------
 
 describe('5. leitura: grade, documento e recorte', () => {
+  it('resolve a obra e filtra documentos pela identidade dela', async () => {
+    const nome = `Obra vinculada ${randomUUID().slice(0, 6)}`
+    const obra = await criarObra(banco.cenario.parceiroAbacaxi, nome)
+    const vinculado = await criar(corpo({ workId: obra.id, projectName: 'Texto livre distinto' }))
+    await criar(corpo({ workId: null, projectName: nome }))
+
+    expect(vinculado).toMatchObject({ workId: obra.id, workName: nome })
+
+    const filters = encodeURIComponent(
+      JSON.stringify([{ field: 'workId', operator: 'eq', value: obra.id }]),
+    )
+    const lista = await app.inject({
+      method: 'GET',
+      url: `/api/quotes?filters=${filters}&sortBy=workName&pageSize=100`,
+      headers: { cookie },
+    })
+    expect(lista.statusCode, lista.body).toBe(200)
+    const pagina = lista.json() as { rows: Documento[] }
+    expect(pagina.rows.map((d) => d.id)).toEqual([vinculado.id])
+    expect(pagina.rows[0]).toMatchObject({ workId: obra.id, workName: nome })
+  })
+
   it('a listagem devolve {rows,total} e o documento da empresa ativa', async () => {
     const doc = await criar(corpo({ projectName: `Obra ${randomUUID().slice(0, 6)}` }))
     const r = await app.inject({
