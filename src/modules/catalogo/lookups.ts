@@ -187,6 +187,16 @@ export const KINDS = [
   // para nenhum dos três, e o status que a devolução mexeria é o que o G4 ainda
   // não publicou. Medido na issue #116.
   'MOTIVO_DEVOLUCAO',
+  // A coluna `Operação` da grade de regra fiscal do legado (venda, devolução,
+  // transferência, bonificação, remessa…). Entra como LOOKUP e não como CHECK
+  // com lista fechada em `tax_rules` por dois motivos: a transcrição mostra o
+  // campo como combo e não enumera os valores, então fechar a lista aqui seria
+  // adivinhar; e o vocabulário fiscal é exatamente o que muda quando o contador
+  // entrar, e lookup é a porta que aceita valor novo sem PR de contrato no
+  // front. A semente de DEV traz quatro valores provisórios para o combo não
+  // abrir vazio; nenhum deles é decisão fiscal, e nenhuma ALÍQUOTA é semeada em
+  // lugar nenhum — essa parte é do contador (pergunta #5 do hub, em aberto).
+  'OPERACAO_FISCAL',
 ] as const
 
 export type Kind = (typeof KINDS)[number]

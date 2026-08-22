@@ -18,8 +18,11 @@ Origem: https://github.com/apache/ofbiz-framework
         applications/datamodel/entitydef/party-entitymodel.xml
         applications/datamodel/entitydef/product-entitymodel.xml
         applications/datamodel/entitydef/workeffort-entitymodel.xml
+<<<<<<< HEAD
         applications/datamodel/entitydef/order-entitymodel.xml
         applications/datamodel/entitydef/shipment-entitymodel.xml
+=======
+>>>>>>> 1563080 (feat(fiscal): a regra do legado nao tem IBS/CBS)
         applications/datamodel/entitydef/accounting-entitymodel.xml
         framework/security/entitydef/entitymodel.xml
 Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N papéis)
@@ -32,6 +35,7 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           `services` (Product/ProductType — serviço é item VENDÁVEL de catálogo,
           com código e unidade próprios; aqui em TABELA própria e não como
           `productTypeId = SERVICE` dentro de `products`)
+<<<<<<< HEAD
           `order_participants` (OrderRole — quem participa do pedido é LINHA por
           (pedido, papel, pessoa), e não coluna no cabeçalho, que é o que permite
           N atendentes na mesma venda; aqui o `roleTypeId` aberto vira vocabulário
@@ -78,6 +82,14 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           parcela; aqui SEM `Payment` separado, então a baixa pertence a UMA
           parcela e o lote agrupa sem ratear)
 >>>>>>> 8bef338 (feat(financeiro): a venda acabava sem ninguem cobrar)
+=======
+          `tax_rules` (TaxAuthorityRateProduct — alíquota é LINHA de tabela de
+          regra resolvida por combinação, com vigência própria, nunca coluna no
+          produto; aqui a chave é a brasileira, NCM × operação × CFOP ×
+          consumidor final × UF, e os tributos são duas famílias lado a lado
+          — regime legado e IBS/CBS da Reforma — em vez de um
+          `taxAuthorityRateTypeId` genérico por linha)
+>>>>>>> 1563080 (feat(fiscal): a regra do legado nao tem IBS/CBS)
 
 --------------------------------------------------------------------------------
 InvenTree

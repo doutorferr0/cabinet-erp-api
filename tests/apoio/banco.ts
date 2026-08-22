@@ -114,6 +114,24 @@ export type FinanceiroSemeado = {
   /** Um título a receber de R$ 1.000,00, já com as 3 parcelas. */
   titulo: string
   parcelas: string[]
+  /**
+   * A operação fiscal (`catalog_lookups`, kind `OPERACAO_FISCAL`) e a regra de
+   * cada empresa (`tax_rules`, `0040`).
+   *
+   * O par existe pelo mesmo motivo do preço do serviço: a operação é da
+   * ORGANIZAÇÃO e é compartilhada de propósito, a regra é da EMPRESA e não pode
+   * atravessar. É o que permite provar as duas metades numa consulta só.
+   *
+   * **As alíquotas abaixo são de MENTIRA e é importante que sejam.** Nenhuma
+   * regra fiscal validada entra em lugar nenhum deste repositório enquanto não
+   * houver contador (pergunta #5 do hub). Aqui os números existem para o recorte
+   * ter o que recortar, e são propositalmente redondos e distintos entre as
+   * empresas — 18% × 12% — para que uma linha vazando apareça pelo VALOR, e não
+   * só pela contagem.
+   */
+  operacaoFiscal: string
+  regraAbacaxi: string
+  regraUva: string
 }
 
 export type Banco = {
@@ -287,6 +305,11 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   // provar que o título não atravessa nem pela FK.
   const financeiroAbacaxi = await semearFinanceiro(dono, abacaxi, parceiroAbacaxi, sufixo)
   const financeiroUva = await semearFinanceiro(dono, uva, parceiroUva, sufixo)
+  // A regra fiscal (`0040`). O CFOP e a operação são compartilhados — tabela
+  // nacional e lookup da organização —, e a REGRA é de cada empresa, com
+  // alíquota diferente: a mesma mercadoria, com o mesmo NCM, tributada de dois
+  // jeitos. É o par que prova o recorte pelo VALOR e não só pela contagem.
+  const { operacaoFiscal, regraAbacaxi, regraUva } = await semearFiscal(dono, abacaxi, uva)
 
   return {
     parceiroAbacaxi,
@@ -296,6 +319,9 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
     servico,
     financeiroAbacaxi,
     financeiroUva,
+    operacaoFiscal,
+    regraAbacaxi,
+    regraUva,
     abacaxi,
     uva,
     funcionario,
@@ -547,6 +573,53 @@ async function semearFinanceiro(
       parcelas: parcelas.map((linha) => linha.id),
     }
   })
+ * O CFOP, a operação e uma regra fiscal por empresa.
+ *
+ * O CFOP entra com `ON CONFLICT DO NOTHING` porque é tabela NACIONAL sem
+ * `tenant_id`: dois cenários no mesmo container disputariam a mesma chave, e
+ * "5102" já existir não é erro — é o ponto da tabela.
+ *
+ * As alíquotas são de mentira, e estão em `Cenario.operacaoFiscal` o motivo.
+ * O que elas precisam ser é DIFERENTES entre as empresas; o que elas não podem
+ * ser é confundidas com regra fiscal validada.
+ */
+async function semearFiscal(
+  dono: Pool,
+  abacaxi: string,
+  uva: string,
+): Promise<{ operacaoFiscal: string; regraAbacaxi: string; regraUva: string }> {
+  await dono.query(
+    `INSERT INTO cfop (code, description, direction, scope)
+     VALUES ('5102', 'Venda de mercadoria adquirida de terceiros', 'out', 'internal')
+     ON CONFLICT (code) DO NOTHING`,
+  )
+
+  const { rows: operacoes } = await dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name)
+     VALUES ('OPERACAO_FISCAL', $1, 'Venda')
+     RETURNING id`,
+    [`VENDA-${abacaxi.slice(0, 8)}`],
+  )
+  const operacaoFiscal = obrigatorio(operacoes[0]?.id, 'operacao fiscal')
+
+  // 18% para a abacaxi, 12% para a uva — na escala de 4 casas da casa.
+  const semear = async (empresa: string, icmsRate: number) =>
+    comEmpresa(dono, empresa, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO tax_rules
+           (tenant_id, ncm, operation_id, cfop, final_consumer, uf, icms_rate, valid_from)
+         VALUES ($1, '94051000', $2, '5102', true, 'SP', $3, DATE '2026-01-01')
+         RETURNING id`,
+        [empresa, operacaoFiscal, icmsRate],
+      )
+      return obrigatorio(rows[0]?.id, 'tax_rule')
+    })
+
+  return {
+    operacaoFiscal,
+    regraAbacaxi: await semear(abacaxi, 180_000),
+    regraUva: await semear(uva, 120_000),
+  }
 }
 
 async function semearParceiro(dono: Pool, empresa: string, nome: string): Promise<string> {

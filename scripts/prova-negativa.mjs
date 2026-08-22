@@ -115,8 +115,17 @@ import { join } from 'node:path'
  * pedido, ambiente, item, atividade, movimento de estoque e oportunidade
  * explicam a subida; o modo `sem-force` ainda leva por cima os 9 casos do
  * bloco 4, que só caem quando a app conecta como dono do schema.
+ *
+ * 22/08/2026 — 28→30 e 38→40, com os dois casos da `0040` (`tax_rules`): a regra
+ * fiscal que não atravessa e o UPDATE que não reescreve a alíquota da vizinha.
+ * O segundo é o que vale o par: `tax_rules` tem UPDATE no GRANT porque alíquota
+ * muda quando a norma muda, e quem pode escrever é quem pode escrever DEMAIS.
+ * Repare que o mesmo caso mede também o que NÃO é por empresa — a linha de
+ * `cfop` é nacional e as duas empresas TÊM de enxergá-la —, e essa metade
+ * continua verde sob sabotagem, como deve: ela não depende de RLS nenhum.
  */
 const MODOS = [
+<<<<<<< HEAD
   // Medido em 22/08/2026, com a `0048` (pagamento) e a fundação de compras:
   // 28 → 35 e 38 → 45.
   //
@@ -271,6 +280,10 @@ const MODOS = [
   // não autorizando somar: o número aqui saiu de execução contra ESTA `main`.
   { modo: 'rls-off', piso: 52 },
   { modo: 'sem-force', piso: 78 },
+=======
+  { modo: 'rls-off', piso: 30 },
+  { modo: 'sem-force', piso: 40 },
+>>>>>>> 1563080 (feat(fiscal): a regra do legado nao tem IBS/CBS)
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
