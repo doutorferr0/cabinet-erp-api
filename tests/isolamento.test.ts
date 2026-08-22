@@ -220,6 +220,96 @@ describe('1. recorte entre empresas', () => {
     expect(aindaAtivo).toBe(true)
   })
 
+  it('documento de estoque (0042) é da empresa que o emitiu, e só dela', async () => {
+    // **Este caso mora DEPOIS dos dois de depósito de propósito**, e o
+    // acoplamento está escrito para não ser descoberto por acidente: a
+    // transferência precisa de um SEGUNDO depósito na abacaxi (origem e destino
+    // são distintos por CHECK), e criá-lo faz o caso "cada empresa vê os
+    // depósitos dela" enumerar dois onde ele espera um. Mover este bloco para
+    // cima deixa aquele vermelho — o que é o comportamento certo dele, porque a
+    // enumeração exata é a medida.
+    //
+    // Os quatro da `0042` entram na prova negativa, então precisam ter ficado
+    // vermelhos por si — o teste de catálogo prova que TÊM política, e este
+    // prova que a política MORDE. São coisas diferentes: uma política presente
+    // com predicado errado passa no catálogo e vaza aqui.
+    //
+    // A transferência é o caso mais interessante do arquivo inteiro, porque ela
+    // é o parente próximo da transferência ENTRE EMPRESAS que a issue #115
+    // discute: aqui as duas pontas são da mesma empresa e o recorte é o de
+    // sempre. Lá as pontas são de empresas diferentes, e é exatamente por isso
+    // que `tenant_id = GUC` deixa de bastar.
+    const { abacaxi, uva, varianteUva, depositoAbacaxi } = banco.cenario
+
+    const documentos = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const local = await cliente.query<{ id: string }>(
+        `INSERT INTO stock_locations (tenant_id, code, name)
+         VALUES ($1, 'ISOLAMENTO', 'Depósito do caso') RETURNING id`,
+        [abacaxi],
+      )
+      const destino = local.rows[0]?.id as string
+
+      const transferencia = await cliente.query<{ id: string }>(
+        `INSERT INTO stock_transfers (tenant_id, origin_location_id,
+                                      destination_location_id, reason)
+         VALUES ($1, $2, $3, 'caso de isolamento') RETURNING id`,
+        [abacaxi, depositoAbacaxi, destino],
+      )
+      const transferId = transferencia.rows[0]?.id as string
+      await cliente.query(
+        `INSERT INTO stock_transfer_items (tenant_id, transfer_id, line_number,
+                                           variant_id, quantity)
+         VALUES ($1, $2, 1, $3, 2)`,
+        [abacaxi, transferId, varianteUva],
+      )
+
+      const contagem = await cliente.query<{ id: string }>(
+        `INSERT INTO inventory_counts (tenant_id, location_id)
+         VALUES ($1, $2) RETURNING id`,
+        [abacaxi, destino],
+      )
+      const countId = contagem.rows[0]?.id as string
+      await cliente.query(
+        `INSERT INTO inventory_count_items (tenant_id, count_id, variant_id, expected_qty)
+         VALUES ($1, $2, $3, 7)`,
+        [abacaxi, countId, varianteUva],
+      )
+      return { transferId, countId }
+    })
+
+    const contar = async (empresa: string) =>
+      await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{
+          transferencias: number
+          linhas: number
+          contagens: number
+          itens: number
+        }>(
+          `SELECT (SELECT count(*)::int FROM stock_transfers      WHERE id = $1) AS transferencias,
+                  (SELECT count(*)::int FROM stock_transfer_items WHERE transfer_id = $1) AS linhas,
+                  (SELECT count(*)::int FROM inventory_counts     WHERE id = $2) AS contagens,
+                  (SELECT count(*)::int FROM inventory_count_items WHERE count_id = $2) AS itens`,
+          [documentos.transferId, documentos.countId],
+        )
+        return rows[0]
+      })
+
+    expect(await contar(abacaxi)).toEqual({
+      transferencias: 1,
+      linhas: 1,
+      contagens: 1,
+      itens: 1,
+    })
+    // A empresa vizinha não vê NENHUMA das quatro linhas — e é esta a metade da
+    // DoD que este trilho alcança: "invisível numa terceira".
+    expect(await contar(uva)).toEqual({
+      transferencias: 0,
+      linhas: 0,
+      contagens: 0,
+      itens: 0,
+    })
+  })
+
   it('o PREÇO do serviço não atravessa, e o CATÁLOGO de serviço é compartilhado', async () => {
     // A `0034` repete em serviço a forma que produto e parceiro já têm — e as
     // duas metades precisam valer ao mesmo tempo, senão o desenho é outro:
@@ -1849,6 +1939,24 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
     // apontando para um log que não a explica mais.
     'UPDATE order_fulfillments SET quantity = 1',
     'DELETE FROM order_fulfillments',
+    // A transferência da `0042` nasce completa — o par sai/entra é atômico —,
+    // então não há segundo momento legítimo em que ela mudaria. "Corrigir
+    // transferência depois" é o que se quer impossível: o efeito físico já foi
+    // para o kardex, que também não se edita, e uma correção que mexesse só no
+    // documento faria os dois contarem histórias diferentes. Corrigir se faz com
+    // transferência NOVA no sentido contrário.
+    //
+    // `inventory_counts` NÃO entra nesta lista, e a ausência é decisão: a
+    // contagem PRECISA de UPDATE (a máquina de estados anda, `counted_qty` é
+    // preenchido durante a contagem). O que a protege é não ter DELETE e as
+    // linhas só nascerem no congelamento — desenho, não privilégio, e por isso
+    // é proteção mais fraca. Está escrito para não passar por esquecimento.
+    "UPDATE stock_transfers SET reason = 'x'",
+    'DELETE FROM stock_transfers',
+    'UPDATE stock_transfer_items SET quantity = 99',
+    'DELETE FROM stock_transfer_items',
+    'DELETE FROM inventory_counts',
+    'DELETE FROM inventory_count_items',
   ])('append-only por GRANT: %s', async (comando) => {
     // Não é promessa do código: é o `GRANT SELECT, INSERT` da migração. Nem um
     // bug de serviço, nem uma credencial de runtime vazada apaga o rastro.

@@ -44,6 +44,15 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           que aponta para `purchase_order_items` ainda não entrou — a ordem de
           compra JÁ existe, desde a `0038` —, e a divergência fica em UMA
           quantidade mais o motivo, não em `quantityAccepted`/`quantityRejected`)
+          `stock_transfers` (InventoryTransfer — a transferência é DOCUMENTO com
+          origem e destino explícitos, e não um par de lançamentos que alguém
+          correlaciona depois; aqui cabeçalho + linhas, e SEM a separação
+          `sendDate`/`receiveDate`, porque dentro da mesma empresa o par
+          sai/entra é atômico)
+          `inventory_counts`, `inventory_count_items` (PhysicalInventory e
+          InventoryItemVariance — a contagem é evento datado e a diferença mora
+          em linha própria pendurada nela; aqui com máquina de estados, que o
+          OFBiz não tem, e com a variância DERIVADA em vez de armazenada)
 
 --------------------------------------------------------------------------------
 InvenTree

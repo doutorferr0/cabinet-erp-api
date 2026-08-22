@@ -78,8 +78,18 @@ export type PedidoDeLancamento = {
   readonly varianteId: string
   /** Já resolvido pelo chamador — ver "o que NÃO mora aqui". */
   readonly localId: string
-  /** Entrada é positivo, saída é negativo. Zero é aceito: ver `conferirMovimento`. */
-  readonly delta: number
+  /**
+   * Entrada é positivo, saída é negativo. Zero é aceito: ver `conferirMovimento`.
+   *
+   * **Aceita STRING além de `number`, e a `0042` é quem precisou disso.** A rota
+   * do kardex recebe `delta` como número do JSON e não tem escolha; mas o balanço
+   * calcula a diferença (`counted_qty - expected_qty`) em `numeric` DENTRO do
+   * Postgres, e ela chega como texto exato. Passá-la por `number` só para caber
+   * aqui reintroduziria o ponto flutuante num valor que tem de fechar com a soma
+   * dos saldos — `0.1 + 0.2` em três casas é o exemplo de sempre. O corpo da
+   * função já faz `String(...)`, então o texto atravessa sem conversão nenhuma.
+   */
+  readonly delta: number | string
   readonly motivo: string
   readonly origem: OrigemDoMovimento
   readonly funcionarioId: string | null

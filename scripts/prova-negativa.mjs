@@ -182,8 +182,31 @@ const MODOS = [
   //
   // Este par saiu de execução DEPOIS do merge, e não da soma do que cada trilho
   // media sozinho — pelo mesmo motivo que o bloco acima explica.
-  { modo: 'rls-off', piso: 42 },
-  { modo: 'sem-force', piso: 54 },
+  //
+  // Re-medido em 23/08/2026, com a `0042` (documentos de estoque), sobre a
+  // `0060` acima: 42 → 43 e 54 → 61.
+  //
+  // **A ASSIMETRIA é o que este par diz**, e ela separa as duas travas que a
+  // bateria mede: `rls-off` sobe UM — o caso de recorte dos quatro documentos, o
+  // único que a política desligada deixa vazar —, enquanto `sem-force` sobe
+  // SETE, porque leva junto os seis comandos novos de append-only por GRANT
+  // (`stock_transfers` e `stock_transfer_items` inteiros, mais o DELETE das duas
+  // de contagem) e o caso de catálogo, que passa a cobrar `FORCE` em quatro
+  // tabelas a mais. Privilégio reprova onde a app conecta como DONO; política
+  // reprova onde ela é desligada. Nunca no mesmo lugar.
+  //
+  // **Este par foi medido QUATRO vezes, em quatro bases diferentes, e o número
+  // acima é o da última:** 28/38 → 29/45, 38/48 → 39/55, 40/52 → 41/59 e
+  // 42/54 → 43/61. O DELTA foi +1/+7 nas quatro — o esperado, porque ele depende
+  // das tabelas DESTA migração e não da base.
+  //
+  // **E mesmo com o delta estável o número foi MEDIDO de novo a cada rebase.**
+  // Delta que se repete é motivo para conferir, nunca para transportar: no dia
+  // em que a base trouxer tabela que interaja com estas quatro, a soma acerta na
+  // véspera e erra calada no dia seguinte — e o erro entra como piso, que é o
+  // lugar onde ninguém mais olha.
+  { modo: 'rls-off', piso: 43 },
+  { modo: 'sem-force', piso: 61 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

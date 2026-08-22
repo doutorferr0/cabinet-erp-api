@@ -154,6 +154,24 @@ export const TABELAS_POR_EMPRESA = [
   // a lista aqui é sobre quem tem `tenant_id`, não sobre quem pode escrever.
   'deliveries',
   'order_fulfillments',
+  // Os documentos de estoque (0042). Existem porque o CHECK da `0035` os EXIGE:
+  // movimento com `source_type` diferente de `manual` tem de apontar um
+  // `source_id`, e até aqui não havia para onde apontar. As quatro levam a FK
+  // COMPOSTA — as duas cabeças para `stock_locations` (transferência tem origem
+  // E destino, e cada uma poderia cair no galpão da outra empresa), e as duas
+  // linhas para o próprio documento.
+  //
+  // **Transferência entre EMPRESAS não está aqui, e é o ponto todo:** ela não
+  // cabe numa tabela por empresa nenhuma — o documento teria de ser visível dos
+  // DOIS lados, e o predicado `tenant_id = GUC` só enxerga um. As formas
+  // possíveis estão na issue #115, §2, esperando decisão. Repare que a tabela
+  // proposta lá na opção (1a) NÃO teria coluna `tenant_id`: ela escaparia da
+  // varredura de catálogo que cruza esta lista, e por isso a decisão vem antes
+  // da migração, não depois.
+  'stock_transfers',
+  'stock_transfer_items',
+  'inventory_counts',
+  'inventory_count_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
