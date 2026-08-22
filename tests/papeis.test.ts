@@ -37,7 +37,7 @@ import {
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, subirBanco, vincular as vincularNoBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
@@ -306,10 +306,7 @@ beforeAll(async () => {
   }
   const vincular = async (empresa: string, employeeId: string, papel: Papel): Promise<void> => {
     await comEmpresa(banco.dono, empresa, async (cliente) => {
-      await cliente.query(
-        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-        [empresa, employeeId, papel],
-      )
+      await vincularNoBanco(cliente, empresa, employeeId, papel)
     })
   }
 

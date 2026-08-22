@@ -1494,7 +1494,6 @@ export const employee_company = pgTable(
   {
     tenant_id: uuid().notNull(),
     employee_id: uuid().notNull(),
-    role: varchar({ length: 30 }).notNull(),
     active: boolean().default(true).notNull(),
     created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
@@ -1503,6 +1502,7 @@ export const employee_company = pgTable(
     hired_at: date(),
     dismissed_at: date(),
     customer_facing: boolean().default(false).notNull(),
+    role_id: uuid().notNull(),
   },
   (table) => [
     index('ix_employee_company_atendimento')
@@ -1512,7 +1512,11 @@ export const employee_company = pgTable(
         table.employee_id.asc().nullsLast().op('uuid_ops'),
       )
       .where(sql`(customer_facing AND active)`),
-    index('ix_employee_company_role').using('btree', table.role.asc().nullsLast().op('text_ops')),
+    index('ix_employee_company_role_id').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.role_id.asc().nullsLast().op('uuid_ops'),
+    ),
     foreignKey({
       columns: [table.tenant_id],
       foreignColumns: [tenants.id],
@@ -1534,9 +1538,9 @@ export const employee_company = pgTable(
       name: 'employee_company_job_title_id_fkey',
     }),
     foreignKey({
-      columns: [table.role],
-      foreignColumns: [org_roles.slug],
-      name: 'fk_employee_company_role',
+      columns: [table.role_id],
+      foreignColumns: [org_roles.id],
+      name: 'employee_company_role_id_fkey',
     }),
     primaryKey({ columns: [table.tenant_id, table.employee_id], name: 'pk_employee_company' }),
     pgPolicy('employee_company_sel', {

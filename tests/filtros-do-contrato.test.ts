@@ -228,7 +228,8 @@ beforeAll(async () => {
   // de família alheia sairia 403 na BORDA e mascararia o 400 que se procura.
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     await cliente.query(
-      `UPDATE employee_company SET role = 'owner' WHERE tenant_id = $1 AND employee_id = $2`,
+      `UPDATE employee_company SET role_id = (SELECT id FROM org_roles WHERE slug = 'owner')
+        WHERE tenant_id = $1 AND employee_id = $2`,
       [banco.cenario.abacaxi, pessoas.operador.id],
     )
   })

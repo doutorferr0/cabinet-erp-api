@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
-import { Client, Pool } from 'pg'
+import { Client, Pool, type PoolClient } from 'pg'
 import { protegerSenha } from '../../src/core/auth/senha.ts'
 import { migrar } from '../../src/core/db/migrar.ts'
 import { garantirUsuarioRuntime } from '../../src/core/db/runtime.ts'
@@ -369,11 +369,23 @@ async function vincularFuncionario(
   funcionario: string,
 ): Promise<void> {
   await comEmpresa(dono, empresa, async (cliente) => {
-    await cliente.query(
-      'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-      [empresa, funcionario, 'operator-full'],
-    )
+    await vincular(cliente, empresa, funcionario, 'operator-full')
   })
+}
+
+/** Cria o vínculo usando a identidade estável do papel, resolvida pelo seu slug. */
+export async function vincular(
+  cliente: PoolClient,
+  empresa: string,
+  employeeId: string,
+  slug: string,
+): Promise<void> {
+  const resultado = await cliente.query(
+    `INSERT INTO employee_company (tenant_id, employee_id, role_id)
+     SELECT $1, $2, id FROM org_roles WHERE slug = $3`,
+    [empresa, employeeId, slug],
+  )
+  if (resultado.rowCount !== 1) throw new Error(`papel não encontrado para vínculo: ${slug}`)
 }
 
 /** Preço, estoque e mínimo — o que de fato varia entre empresas do mesmo grupo. */
@@ -442,17 +454,11 @@ export async function semearPessoas(banco: Banco): Promise<Pessoas> {
 
   for (const empresa of [banco.cenario.abacaxi, banco.cenario.uva]) {
     await comEmpresa(banco.dono, empresa, async (cliente) => {
-      await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'admin')`,
-        [empresa, operador.id],
-      )
+      await vincular(cliente, empresa, operador.id, 'admin')
     })
   }
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
-    await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
-      [banco.cenario.abacaxi, trocaSenha.id],
-    )
+    await vincular(cliente, banco.cenario.abacaxi, trocaSenha.id, 'viewer')
   })
 
   return { senha, operador, semVinculo, trocaSenha }

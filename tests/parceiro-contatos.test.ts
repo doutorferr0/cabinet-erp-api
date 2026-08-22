@@ -29,7 +29,7 @@ import { protegerSenha } from '../src/core/auth/senha.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
@@ -115,11 +115,7 @@ async function comPapel(papel: string): Promise<string> {
   if (!nova) throw new Error(`seed não devolveu ${papel}`)
   const empresa = banco.cenario.abacaxi
   await comEmpresa(banco.dono, empresa, async (c) => {
-    await c.query('INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,$3)', [
-      empresa,
-      nova.id,
-      papel,
-    ])
+    await vincular(c, empresa, nova.id, papel)
   })
   const cabecalho = await entrar(nova.email, senha)
   await trocarPara(cabecalho, empresa)

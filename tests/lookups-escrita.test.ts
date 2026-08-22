@@ -34,7 +34,7 @@ import {
   KINDS,
   rotasDeLookups,
 } from '../src/modules/catalogo/lookups.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
 
 let banco: Banco
 /**
@@ -79,10 +79,7 @@ beforeAll(async () => {
     if (!nova) throw new Error(`seed não devolveu ${papel}`)
     const empresa = banco.cenario.abacaxi
     await comEmpresa(banco.dono, empresa, async (c) => {
-      await c.query(
-        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-        [empresa, nova.id, papel],
-      )
+      await vincular(c, empresa, nova.id, papel)
     })
     return entrar(nova.email)
   }

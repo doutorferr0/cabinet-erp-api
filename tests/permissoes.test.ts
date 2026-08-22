@@ -40,7 +40,7 @@ import { type EntradaDaMatriz, MATRIZ } from '../src/core/http/classificacao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
@@ -319,10 +319,7 @@ beforeAll(async () => {
     const pessoa = rows[0]
     if (!pessoa) throw new Error(`seed não devolveu ${rotulo}`)
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
-      await cliente.query(
-        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-        [banco.cenario.abacaxi, pessoa.id, papel],
-      )
+      await vincular(cliente, banco.cenario.abacaxi, pessoa.id, papel)
     })
     const r = await app.inject({
       method: 'POST',
@@ -446,10 +443,10 @@ describe('2. a `0031` semeia exatamente os templates declarados no código', () 
   })
 })
 
-// --- 3. o vínculo não aponta mais para texto solto ----------------------------
+// --- 3. o vínculo aponta para a identidade estável do papel ------------------
 
-describe('3. a FK da `0031` fechou o buraco que o CHECK da `0014` deixava', () => {
-  it('vínculo com papel que não existe em `org_roles` é RECUSADO pelo banco', async () => {
+describe('3. a `0033` troca o texto solto pela identidade do papel', () => {
+  it('vínculo com identificador que não existe em `org_roles` é RECUSADO pelo banco', async () => {
     const { rows } = await banco.dono.query<{ id: string }>(
       `INSERT INTO employees (email, name, password_hash)
        VALUES ($1, 'Pessoa do papel inventado', 'x') RETURNING id`,
@@ -459,11 +456,11 @@ describe('3. a FK da `0031` fechou o buraco que o CHECK da `0014` deixava', () =
     await expect(
       comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
         cliente.query(
-          'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-          [banco.cenario.abacaxi, id, 'papel-que-nao-existe'],
+          'INSERT INTO employee_company (tenant_id, employee_id, role_id) VALUES ($1, $2, $3)',
+          [banco.cenario.abacaxi, id, randomUUID()],
         ),
       ),
-    ).rejects.toThrow(/fk_employee_company_role|foreign key/i)
+    ).rejects.toThrow(/role_id_fkey|foreign key/i)
   })
 
   it('papel CUSTOM é aceito no vínculo — coisa que o CHECK dos cinco recusava', async () => {

@@ -26,7 +26,7 @@ import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEmpresa, declararEmpresa } from '../src/core/tenancy/contexto.ts'
 import { TABELAS_POR_EMPRESA } from '../src/core/tenancy/tabelas.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
 
 let banco: Banco
 
@@ -1652,9 +1652,10 @@ async function vincularComCargo(
   admissao: string | null,
 ): Promise<void> {
   await comEmpresa(banco.dono, empresa, async (cliente) => {
+    await vincular(cliente, empresa, pessoa, 'operator-full')
     await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role, job_title_id, hired_at)
-       VALUES ($1, $2, 'operator-full', $3, $4)`,
+      `UPDATE employee_company SET job_title_id = $3, hired_at = $4
+        WHERE tenant_id = $1 AND employee_id = $2`,
       [empresa, pessoa, cargo, admissao],
     )
   })

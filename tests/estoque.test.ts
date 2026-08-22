@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const UUID_QUE_NAO_EXISTE = '00000000-0000-4000-8000-000000000000'
@@ -299,10 +299,7 @@ async function empresaSemDeposito(): Promise<string> {
   )
   const figo = rows[0]?.id as string
   await comEmpresa(banco.dono, figo, async (cliente) => {
-    await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, 'admin')`,
-      [figo, pessoas.operador.id],
-    )
+    await vincular(cliente, figo, pessoas.operador.id, 'admin')
   })
   return figo
 }

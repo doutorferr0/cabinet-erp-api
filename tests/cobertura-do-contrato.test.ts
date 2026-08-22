@@ -258,7 +258,8 @@ beforeAll(async () => {
   // BORDA, antes do handler, e mascararia exatamente o 501 que se procura.
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     await cliente.query(
-      `UPDATE employee_company SET role = 'owner' WHERE tenant_id = $1 AND employee_id = $2`,
+      `UPDATE employee_company SET role_id = (SELECT id FROM org_roles WHERE slug = 'owner')
+        WHERE tenant_id = $1 AND employee_id = $2`,
       [banco.cenario.abacaxi, pessoas.operador.id],
     )
   })

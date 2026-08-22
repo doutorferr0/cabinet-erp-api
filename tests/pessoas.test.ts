@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
@@ -103,10 +103,7 @@ async function criarColaborador(empresa: string, nome: string): Promise<string> 
   )
   const id = rows[0]?.id as string
   await comEmpresa(banco.dono, empresa, async (cliente) => {
-    await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'operator-full')`,
-      [empresa, id],
-    )
+    await vincular(cliente, empresa, id, 'operator-full')
   })
   return id
 }
@@ -163,10 +160,7 @@ describe('2. `active` responde pelos DOIS níveis', () => {
   it('vínculo desligado numa empresa não desliga na outra', async () => {
     const pessoa = await criarColaborador(banco.cenario.abacaxi, 'Nos Dois Lugares')
     await comEmpresa(banco.dono, banco.cenario.uva, async (cliente) => {
-      await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
-        [banco.cenario.uva, pessoa],
-      )
+      await vincular(cliente, banco.cenario.uva, pessoa, 'viewer')
     })
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
       await cliente.query(
@@ -187,10 +181,7 @@ describe('2. `active` responde pelos DOIS níveis', () => {
     // não está mais na organização — e a tela o ofereceria como Consultor(a).
     const pessoa = await criarColaborador(banco.cenario.abacaxi, 'Saiu do Grupo')
     await comEmpresa(banco.dono, banco.cenario.uva, async (cliente) => {
-      await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
-        [banco.cenario.uva, pessoa],
-      )
+      await vincular(cliente, banco.cenario.uva, pessoa, 'viewer')
     })
     await banco.dono.query('UPDATE employees SET active = false WHERE id = $1', [pessoa])
 
