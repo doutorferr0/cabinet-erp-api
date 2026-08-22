@@ -41,13 +41,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
- * O piso mora aqui, versionado. Números MEDIDOS na branch da `0035`
- * (2026-08-22), com as 25 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
- * as migrações até a `0035`: `tests/isolamento.test.ts` tem 47 casos, `rls-off`
- * derruba 25 e `sem-force` derruba 35.
+ * O piso mora aqui, versionado. Números MEDIDOS na branch da `0034`
+ * (2026-08-22), depois do rebase na `main` que trouxe a `0033` e a `0035`: com
+ * as 28 tabelas por empresa de `src/core/tenancy/tabelas.ts` e as migrações até
+ * a `0035`, `tests/isolamento.test.ts` tem 52 casos, `rls-off` derruba 28 e
+ * `sem-force` derruba 38.
  *
- * **A subida de 34→35 (só em `sem-force`) é a origem do movimento (`0035`):** a
- * lista de append-only por GRANT ganhou `UPDATE stock_movements SET source_type`
+ * A subida de 25→28 e 35→38 é o SERVIÇO (`service_tenant`,
+ * `quote_service_items` e `order_service_items`, `0034`): três tabelas por
+ * empresa novas, com os três casos de RECORTE que a sabotagem derruba — o preço
+ * que não atravessa (com o catálogo compartilhado na mesma asserção), o UPDATE
+ * que não repreça o serviço da vizinha, e a grade de serviço do documento, que é
+ * uma quarta porta para o mesmo orçamento.
+ *
+ * **Os dois casos de FK da mesma migração NÃO entram nesta conta, pela razão de
+ * sempre:** `fk_quote_service_items_quote`/`fk_order_service_items_order` e
+ * `fk_service_tenant_service` recusam o cruzamento mesmo com a política
+ * desligada, porque integridade referencial ignora RLS.
+ *
+ * A subida anterior, de 34→35 (só em `sem-force`), foi a origem do movimento
+ * (`0035`): a lista de append-only por GRANT ganhou `UPDATE stock_movements SET source_type`
  * — reclassificar a origem de um movimento já gravado é exatamente o que dá
  * vontade de "corrigir depois". `rls-off` NÃO se mexe, e é o esperado: o que
  * recusa ali é privilégio de tabela, não política, então desligar o RLS não
@@ -60,7 +73,7 @@ import { join } from 'node:path'
  * há caso de RECORTE novo a contar: as três tabelas de estoque já tinham o
  * seu.
  *
- * A subida de 23→25 e 32→34 é a dimensão DEPÓSITO (`stock_locations` e
+ * A subida antes dela, de 23→25 e 32→34, foi a dimensão DEPÓSITO (`stock_locations` e
  * `stock_balances`, `0030`): duas tabelas por empresa novas, com os dois casos
  * de RECORTE que a sabotagem derruba — a árvore mais o saldo que pende dela, e
  * o UPDATE que não alcança o depósito da vizinha.
@@ -89,8 +102,8 @@ import { join } from 'node:path'
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 25 },
-  { modo: 'sem-force', piso: 35 },
+  { modo: 'rls-off', piso: 28 },
+  { modo: 'sem-force', piso: 38 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

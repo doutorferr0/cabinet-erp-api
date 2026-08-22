@@ -386,6 +386,23 @@ export const org_roles = pgTable(
   ],
 )
 
+export const services = pgTable(
+  'services',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    code: varchar({ length: 30 }).notNull(),
+    name: varchar({ length: 200 }).notNull(),
+    unit: varchar({ length: 20 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_services_name').using('btree', sql`sem_acento((name)::text)`),
+    unique('uq_services_code').on(table.code),
+  ],
+)
+
 export const org_role_permissions = pgTable(
   'org_role_permissions',
   {
@@ -401,6 +418,41 @@ export const org_role_permissions = pgTable(
     }).onDelete('cascade'),
     primaryKey({ columns: [table.role_id, table.permission], name: 'pk_org_role_permissions' }),
     check('ck_org_role_permissions_formato', sql`(permission)::text ~ '^[a-z]+:[a-z]+$'::text`),
+  ],
+)
+
+export const service_tenant = pgTable(
+  'service_tenant',
+  {
+    tenant_id: uuid().notNull(),
+    service_id: uuid().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    price_cents: bigint({ mode: 'number' }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'service_tenant_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.service_id],
+      foreignColumns: [services.id],
+      name: 'fk_service_tenant_service',
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.tenant_id, table.service_id], name: 'pk_service_tenant' }),
+    pgPolicy('service_tenant_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('service_tenant_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('service_tenant_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('service_tenant_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_service_tenant_preco_nao_negativo', sql`(price_cents IS NULL) OR (price_cents >= 0)`),
   ],
 )
 
@@ -1171,6 +1223,128 @@ export const stock_movements = pgTable(
       'ck_stock_movements_origem_completa',
       sql`((source_type)::text = 'manual'::text) = (source_id IS NULL)`,
     ),
+  ],
+)
+
+export const quote_service_items = pgTable(
+  'quote_service_items',
+  {
+    tenant_id: uuid().notNull(),
+    quote_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    service_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    unit: varchar({ length: 20 }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_price_cents: bigint({ mode: 'number' }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_quote_service_items_service').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.service_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'quote_service_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.service_id],
+      foreignColumns: [services.id],
+      name: 'quote_service_items_service_id_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.tenant_id, table.quote_id],
+      foreignColumns: [quotes.id, quotes.tenant_id],
+      name: 'fk_quote_service_items_quote',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.quote_id, table.line_number],
+      name: 'pk_quote_service_items',
+    }),
+    pgPolicy('quote_service_items_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('quote_service_items_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('quote_service_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('quote_service_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check('ck_quote_service_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check('ck_quote_service_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
+    check(
+      'ck_quote_service_items_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_quote_service_items_total_nao_negativo', sql`total_cents >= 0`),
+  ],
+)
+
+export const order_service_items = pgTable(
+  'order_service_items',
+  {
+    tenant_id: uuid().notNull(),
+    order_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    service_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    unit: varchar({ length: 20 }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_price_cents: bigint({ mode: 'number' }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_order_service_items_service').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.service_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_service_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.service_id],
+      foreignColumns: [services.id],
+      name: 'order_service_items_service_id_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_order_service_items_order',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.order_id, table.line_number],
+      name: 'pk_order_service_items',
+    }),
+    pgPolicy('order_service_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_service_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_service_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('order_service_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_order_service_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check('ck_order_service_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
+    check(
+      'ck_order_service_items_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_order_service_items_total_nao_negativo', sql`total_cents >= 0`),
   ],
 )
 
