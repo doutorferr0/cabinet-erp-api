@@ -1,5 +1,5 @@
 /**
- * O RECEBIMENTO de compra (`0040`) — conferência, divergência e lançamento.
+ * O RECEBIMENTO de compra (`0047`) — conferência, divergência e lançamento.
  *
  * **Sem HTTP, e é por isso que este arquivo existe assim.** `GoodsReceipt` não
  * está no `contracts/openapi-v1.json`: a fase A do G3 é PR no `cabinet-erp-web`

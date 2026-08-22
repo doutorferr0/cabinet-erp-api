@@ -320,7 +320,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('o RECEBIMENTO não atravessa — nem o cabeçalho, nem a grade conferida', async () => {
-    // A `0040` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
+    // A `0047` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
     // caso próprio pela mesma razão da `0034`: entrar na prova negativa sem
     // nunca ter ficado vermelha por si é a diferença entre estar coberto e estar
     // na lista.
@@ -1492,7 +1492,7 @@ describe('3. escrita não atravessa a fronteira', () => {
            VALUES ($1, $2, 9, DATE '2026-12-01', 1000)`,
           [abacaxi, daUva],
   it('o recebimento NÃO descarrega no depósito de outra empresa', async () => {
-    // O cabeçalho da `0040` aponta para `stock_locations` com a chave composta.
+    // O cabeçalho da `0047` aponta para `stock_locations` com a chave composta.
     // Sem ela, a uva registraria a chegada da mercadoria dela num galpão que ela
     // não enxerga — e o lançamento que viesse depois escreveria saldo invisível,
     // que é pior do que saldo errado.

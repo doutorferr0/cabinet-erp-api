@@ -13,7 +13,7 @@
  * linha nasce com recebido zero e vai subindo enquanto alguém conta a caixa, e
  * nesse intervalo divergir sem motivo é o estado NORMAL. Um CHECK recusaria a
  * digitação. A regra é da TRANSIÇÃO, e é por isso que ela mora onde a transição
- * mora. Ver o bloco correspondente na `0040`.
+ * mora. Ver o bloco correspondente na `0047`.
  *
  * ## Divergência NÃO bloqueia o lançamento
  *

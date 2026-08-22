@@ -2,7 +2,7 @@
  * O LANÇAMENTO no kardex — a sequência de escritas que faz um movimento existir.
  *
  * Até a `0035` havia um caminho só até `stock_movements`: a rota manual
- * (`CreateStockMovement`), e a sequência morava dentro dela. A `0040` trouxe o
+ * (`CreateStockMovement`), e a sequência morava dentro dela. A `0047` trouxe o
  * segundo — o recebimento de compra —, e é aí que a sequência precisa sair do
  * handler: ela não é um detalhe de rota, é a INVARIANTE do estoque.
  *

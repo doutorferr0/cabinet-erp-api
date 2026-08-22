@@ -131,6 +131,7 @@ export const TABELAS_POR_EMPRESA = [
   'purchase_orders',
   'purchase_order_items',
   // O recebimento de compra (0040). As duas por empresa porque a nota é da
+  // O recebimento de compra (0047). As duas por empresa porque a nota é da
   // empresa que comprou — e a linha leva a chave COMPOSTA para o cabeçalho, como
   // toda linha de documento desde a `0007`. Repare no que está FORA: fornecedor
   // e transportadora são `partners`, da ORGANIZAÇÃO, e por isso a FK deles é

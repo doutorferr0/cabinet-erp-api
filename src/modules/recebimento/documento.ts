@@ -1,7 +1,7 @@
 /**
  * O RECEBIMENTO como documento: o que ele é, e como ele é lido inteiro.
  *
- * A tabela é a `0040`. Este arquivo é o vocabulário do lado da aplicação — os
+ * A tabela é a `0047`. Este arquivo é o vocabulário do lado da aplicação — os
  * três estados, a linha conferida e a leitura que traz cabeçalho e grade juntos,
  * que é como toda decisão sobre o documento precisa vê-lo.
  *
@@ -26,7 +26,7 @@ import { type BancoTipado, esquema } from '../../core/db/tipado.ts'
 import { conflito } from '../../core/http/problema.ts'
 
 /**
- * Os três estados da `0040`, no vocabulário fechado que o CHECK do banco também
+ * Os três estados da `0047`, no vocabulário fechado que o CHECK do banco também
  * fecha. O tipo e a coluna andam juntos: abrir um sem o outro faz o tipo
  * prometer o que a coluna recusa.
  */

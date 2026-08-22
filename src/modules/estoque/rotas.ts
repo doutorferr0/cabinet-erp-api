@@ -30,7 +30,7 @@
  * **A ordem das escritas é fixa, e é o que evita deadlock:** `product_tenant` →
  * depósito → `stock_balances` → `product_tenant` (delta) → `stock_movements`.
  * Dois movimentos simultâneos na mesma variante pegam as mesmas travas na mesma
- * ordem, e serializam em vez de se enroscarem. **Desde a `0040` a sequência não
+ * ordem, e serializam em vez de se enroscarem. **Desde a `0047` a sequência não
  * mora mais aqui**: ela saiu para `lancamento.ts` quando o recebimento de compra
  * virou o segundo caminho até `stock_movements`. O que ficou nesta rota é o que
  * é DELA — resolver o depósito pedido, com o 404 e o 409 que o contrato declara.
@@ -149,7 +149,7 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
       // E o lançamento em si — as cinco escritas que fazem um movimento existir,
       // na ordem que evita deadlock, com `balance_after` saindo do `RETURNING`
       // do UPSERT. A sequência mora em `lancamento.ts` porque ela é a invariante
-      // do estoque e não um detalhe desta rota: desde a `0040` o recebimento de
+      // do estoque e não um detalhe desta rota: desde a `0047` o recebimento de
       // compra lança pelo mesmo caminho.
       //
       // `ORIGEM_MANUAL` é o que esta rota lança e o único que ela PODE lançar: o
