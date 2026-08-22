@@ -69,7 +69,7 @@ export type CorpoDeContato = {
  * O contrato declara `name`, `role`, `active` — está escrito na descrição do
  * parâmetro. A chave é o nome que viaja; `coluna` é o nosso. `role` mapeia para
  * `relationship`. A `0028` preservou esse nome porque, naquele momento, `role`
- * também nomeava o papel de autorização no vínculo. Desde a `0033`, essa
+ * também nomeava o papel de autorização no vínculo. Desde a `0036`, essa
  * identidade é `employee_company.role_id`; o nome físico histórico do contato
  * continua `relationship`.
  *

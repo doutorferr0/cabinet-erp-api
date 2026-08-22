@@ -138,7 +138,7 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
       : `postgres://${USUARIO_RUNTIME}:${SENHA_RUNTIME}@${host}:${porta}/${base}`
   const runtime = new Pool({ connectionString: urlRuntime })
 
-  const cenario = await semear(dono, ateVersao === undefined || ateVersao >= '0033')
+  const cenario = await semear(dono, ateVersao === undefined || ateVersao >= '0036')
 
   return {
     container,

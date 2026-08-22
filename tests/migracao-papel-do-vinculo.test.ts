@@ -7,20 +7,20 @@ import { type Banco, subirBancoAte } from './apoio/banco.ts'
 let banco: Banco
 
 beforeAll(async () => {
-  banco = await subirBancoAte('0032_papeis_editaveis.sql')
+  banco = await subirBancoAte('0035_estoque_origem_e_reserva.sql')
 })
 
 afterAll(async () => {
   await banco?.encerrar()
 })
 
-describe('0033 — papel do vínculo por identificador', () => {
+describe('0036 — papel do vínculo por identificador', () => {
   it('preserva vínculos de empresas distintas ao migrar sem GUC e restaura FORCE RLS', async () => {
     const primeiro = await criarVinculoAntigo(banco.cenario.abacaxi, 'viewer')
     const segundo = await criarVinculoAntigo(banco.cenario.uva, 'operator-full')
 
     // A conexão do migrador é `cabinet_owner`, aberta sem `app.current_tenant`.
-    // Se o backfill depender do GUC, a própria 0033 tem de falhar aqui.
+    // Se o backfill depender do GUC, a própria 0036 tem de falhar aqui.
     await migrar(banco.urlDono)
 
     const { rows: colunas } = await banco.dono.query<{
