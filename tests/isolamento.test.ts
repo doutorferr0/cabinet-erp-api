@@ -975,6 +975,14 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
     'DELETE FROM audit_log',
     "UPDATE stock_movements SET reason = 'x'",
     'DELETE FROM stock_movements',
+    // A coluna que a `0035` acrescentou entra na lista porque a pergunta que ela
+    // responde é justamente a que dá vontade de "corrigir depois": reclassificar
+    // a origem de um movimento já gravado. Privilégio de tabela não se estende
+    // por coluna nova — mas isso é fato do Postgres que ninguém confere sozinho,
+    // e a alternativa que se vê por aí (trigger ou política de UPDATE guardando
+    // o histórico) é contornável por quem tem a credencial que a executa.
+    // Privilégio ausente não se contorna, e é isto que a asserção mede.
+    "UPDATE stock_movements SET source_type = 'sale'",
   ])('append-only por GRANT: %s', async (comando) => {
     // Não é promessa do código: é o `GRANT SELECT, INSERT` da migração. Nem um
     // bug de serviço, nem uma credencial de runtime vazada apaga o rastro.
