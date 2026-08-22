@@ -514,19 +514,39 @@ describe('4. um papel criado por checkbox escreve numa família e não na outra'
 })
 
 describe('4.1. papel inativo mantém o vínculo, mas esvazia o poder', () => {
-  it('lê a empresa e é recusado ao escrever depois de desativado', async () => {
-    // `Financeiro` acabou de escrever parceiro acima. Desativá-lo não pode
-    // apagar o vínculo (leitura continua aberta), nem manter sua permissão.
-    await banco.dono.query("UPDATE org_roles SET active = false WHERE slug = 'financeiro'")
+  it('publica o vínculo, lê e perde escrita depois de desativado', async () => {
+    // O cenário controla seu próprio estado: se `active` for ignorado, a última
+    // escrita continua 201; se `vinculosDe` filtrar o papel, a lista perde o
+    // vínculo. A restauração impede que falha no meio contamine os outros casos.
+    try {
+      await banco.dono.query("UPDATE org_roles SET active = true WHERE slug = 'financeiro'")
 
-    const leitura = await app.inject({
-      method: 'GET',
-      url: '/api/products',
-      headers: { cookie: financeiro },
-    })
-    expect(leitura.statusCode, leitura.body).toBe(200)
+      const ativa = await escrever(financeiro, '/api/partners', parceiro())
+      expect(ativa.statusCode, ativa.body).toBe(201)
 
-    esperarRecusaPorPapel(await escrever(financeiro, '/api/partners', parceiro()))
+      await banco.dono.query("UPDATE org_roles SET active = false WHERE slug = 'financeiro'")
+
+      const vinculos = await app.inject({
+        method: 'GET',
+        url: '/auth/tenants',
+        headers: { cookie: financeiro },
+      })
+      expect(vinculos.statusCode, vinculos.body).toBe(200)
+      expect(vinculos.json()).toContainEqual(
+        expect.objectContaining({ tenantId: banco.cenario.abacaxi, role: 'financeiro' }),
+      )
+
+      const leitura = await app.inject({
+        method: 'GET',
+        url: '/api/products',
+        headers: { cookie: financeiro },
+      })
+      expect(leitura.statusCode, leitura.body).toBe(200)
+
+      esperarRecusaPorPapel(await escrever(financeiro, '/api/partners', parceiro()))
+    } finally {
+      await banco.dono.query("UPDATE org_roles SET active = true WHERE slug = 'financeiro'")
+    }
   })
 })
 
