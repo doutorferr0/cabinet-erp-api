@@ -741,6 +741,13 @@ function paraDtoDoDocumento(
     discountMode: cabecalho.discount_mode,
     discountPercent: cabecalho.discount_percent,
     environments: ambientes.map((a) => ({ code: a.code, name: a.name, order: a.sort_order })),
+    // Os dois campos que a sincronização do contrato tornou `required` na
+    // leitura do documento. O porquê de serem `[]` — e de `groupDiscounts` e
+    // `installmentPolicy` NÃO entrarem — está por extenso no par deste ponto em
+    // `src/modules/orcamento/rotas.ts`; aqui vale igual, com `OrderServiceItemDto`
+    // no lugar de `QuoteServiceItemDto`.
+    serviceItems: [],
+    paymentInstallments: [],
     items: itens.map((item) => ({
       lineNumber: item.line_number,
       environmentCode: item.environment_code,

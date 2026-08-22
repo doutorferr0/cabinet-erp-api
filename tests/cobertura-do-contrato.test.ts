@@ -80,7 +80,7 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
 /**
  * As operações que este servidor AINDA NÃO implementa, de propósito e com dono.
  *
- * Hoje está vazia, e é assim que ela deve terminar todo dia: **encolhe, nunca
+ * Ela deve terminar todo dia assim: **encolhe, nunca
  * cresce em silêncio**. Nome só entra aqui com o porquê e o número da issue no
  * commit que o acrescenta — a lista existe para tornar a dívida NOMEADA, não
  * para calar a guarda.
@@ -94,7 +94,33 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * contrato ainda não publicou a operação, e o que não está publicado não aparece
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
-const AINDA_SEM_HANDLER: readonly string[] = []
+const AINDA_SEM_HANDLER: readonly string[] = [
+  // As OITO que a sincronização do contrato (87 → 95 operações) trouxe de uma
+  // vez, com dono e sem uma linha de handler improvisada.
+  //
+  // Não é escolha de conveniência: a api#101 PREVIU este dia por escrito — "o
+  // próximo trilho que rodar `pnpm sync:contract` depois de a S2 mergear no web
+  // carrega as operações novas e fica vermelho aqui" —, e a `main` estava
+  // vermelha em `check:contract` desde que o front andou, o que deixa TODA PR do
+  // api vermelha sem ninguém tocar nela. Pôr a cópia em dia é o que destrava; as
+  // rotas são fase própria, cada uma com a sua.
+  //
+  // Serviço — api#101. A `0034` já criou `services`, `service_tenant` e as
+  // linhas por documento, mas ANTES de o contrato existir: falta a migração de
+  // correção (o `ServiceItemDto` exige `electricianPercent` e
+  // `electricianAmountCents`, que a tabela não tem).
+  'ListServices',
+  'CreateService',
+  'UpdateService',
+  // Condição de pagamento e política de parcelamento — api#103, que está aberta
+  // dizendo "o bloco de pagamento não existe em lugar nenhum do contrato".
+  // Existe agora (web#307 e web#309); não existe migração nem módulo.
+  'ListPaymentTerms',
+  'CreatePaymentTerm',
+  'UpdatePaymentTerm',
+  'GetInstallmentPolicy',
+  'UpdateInstallmentPolicy',
+]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
 

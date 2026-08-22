@@ -71,11 +71,21 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/crm/opportunities', 'crm_opportunities'],
   ['/api/crm/pipelines', 'crm_pipelines'],
   ['/api/employees', 'employees'],
+  // As TRÊS famílias que o contrato trouxe sem handler (respondem 501, e o nome
+  // delas está em `AINDA_SEM_HANDLER`). A linha é devida assim mesmo: a guarda
+  // cobra por caminho de MUTAÇÃO declarado no contrato, e caminho sem linha
+  // grava `?nome` no lugar da tabela — ilegível de propósito, mas só depois do
+  // fato. `services` existe desde a `0034`; `payment_terms` e
+  // `installment_policy` são os nomes que a migração da api#103 deve usar, e se
+  // ela escolher outro, muda aqui, no mesmo PR.
+  ['/api/installment-policy', 'installment_policy'],
   ['/api/orders', 'orders'],
   ['/api/partners', 'partners'],
+  ['/api/payment-terms', 'payment_terms'],
   ['/api/products', 'products'],
   ['/api/quotes', 'quotes'],
   ['/api/roles', 'org_roles'],
+  ['/api/services', 'services'],
   ['/api/stock-locations', 'stock_locations'],
   ['/api/tasks', 'tasks'],
   ['/api/todos', 'todos'],

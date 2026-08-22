@@ -612,6 +612,27 @@ function paraDtoDoDocumento(
     discountMode: cabecalho.discount_mode,
     discountPercent: cabecalho.discount_percent,
     environments: ambientes.map((a) => ({ code: a.code, name: a.name, order: a.sort_order })),
+    // A ABA SERVIÇOS e o PLANO DE PAGAMENTO entram no contrato ANTES do módulo
+    // que os serve, e as duas são `required` na leitura — o serializador do
+    // Fastify derruba a resposta inteira (500) quando falta campo obrigatório,
+    // e foi assim que a sincronização do contrato quebrou `POST /api/quotes`.
+    //
+    // `[]` aqui não é enfeite de compilação, é o valor CERTO de hoje, e o
+    // contrato diz os dois motivos por escrito: `serviceItems` "vem sempre,
+    // vazia quando o documento não tem serviço nenhum", e não há caminho de
+    // escrita que crie uma (a `0034` criou a tabela, mas sem as colunas de
+    // eletricista que o `QuoteServiceItemDto` exige — correção é da api#101);
+    // `paymentInstallments` é "`[]` quando não há condição escolhida", e
+    // `paymentTermId` é `null` em todo documento que existe (api#103).
+    //
+    // `groupDiscounts` e `installmentPolicy` NÃO entram: o contrato os deixou
+    // fora de `required` de propósito, dizendo que `groupDiscounts` "entra em
+    // `required` no mesmo PR em que o backend passar a servi-la" e que
+    // `installmentPolicy` fica "ausente (e não `null`) no documento anterior à
+    // publicação deste bloco". Emitir `[]`/`null` neles seria carimbar como
+    // "resolvido" o que nunca foi gravado.
+    serviceItems: [],
+    paymentInstallments: [],
     items: itens.map((item) => ({
       lineNumber: item.line_number,
       environmentCode: item.environment_code,

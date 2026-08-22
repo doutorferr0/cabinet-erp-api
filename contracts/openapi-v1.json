@@ -2548,7 +2548,7 @@
       "get": {
         "tags": ["vendas"],
         "operationId": "ListQuotes",
-        "description": "Proposto. Orçamentos da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `expiresAt`, `customerName` e `projectName`; fora da lista é 400.",
+        "description": "Proposto. Orçamentos da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `expiresAt`, `customerName`, `projectName`, `workName`; fora da lista é 400.",
         "parameters": [
           {
             "name": "q",
@@ -2559,7 +2559,7 @@
           },
           {
             "name": "sortBy",
-            "description": "Whitelist: `number`, `customerName`, `projectName`, `issuedAt`, `expiresAt`. Campo fora dela é 400.\n\nÉ a MESMA de `filters` — inclusive `customerName` e `projectName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.",
+            "description": "Whitelist: `number`, `issuedAt`, `expiresAt`, `customerName`, `projectName`, `workName`. Campo fora dela é 400 — a lista não volta em outra ordem, ela não volta.\n\nÉ a de `filters` MENOS `workId` — inclusive `customerName`, `projectName` e `workName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.\n\n`workName` ordena pelo nome da OBRA (`workId` resolvido), e não pelo `projectName` digitado: são dois dados, e ordenar pelo texto livre embaralha documentos da mesma obra. `workId` fica fora daqui — ordenar por uuid não põe nada em ordem para quem lê; ele serve em `filters`, para recortar.",
             "in": "query",
             "schema": {
               "type": "string"
@@ -2591,7 +2591,7 @@
           {
             "name": "filters",
             "in": "query",
-            "description": "Proposto. Filtro estruturado da listagem, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio. Whitelist deste recurso: `number`, `customerName`, `projectName`, `issuedAt`, `expiresAt` — a do `sortBy`. Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` com 4 casas implícitas não têm variante que converta na borda. Campo fora da whitelist é 400.",
+            "description": "Proposto. Filtro estruturado do orçamento, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio.\n\n**Whitelist deste recurso: `number`, `issuedAt`, `expiresAt`, `customerName`, `projectName`, `workName`, `workId`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta \"os documentos desta obra\", do mesmo jeito que `customerId` responde \"as obras deste cliente\" em `/api/works`. Campo fora da whitelist é 400.\n\nFicam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` em percentual escalado por 10.000 não têm variante que converta na borda — quem digitasse `10` pediria 0,001%.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4918,7 +4918,7 @@
       "get": {
         "tags": ["vendas"],
         "operationId": "ListOrders",
-        "description": "Proposto. Pedidos de venda da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `customerName` e `projectName`; fora da lista é 400.",
+        "description": "Proposto. Pedidos de venda da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `customerName`, `projectName`, `workName`; fora da lista é 400.",
         "parameters": [
           {
             "name": "q",
@@ -4929,7 +4929,7 @@
           },
           {
             "name": "sortBy",
-            "description": "Whitelist: `number`, `customerName`, `projectName`, `issuedAt`. Campo fora dela é 400.\n\nA MESMA de `filters`, e a mesma do orçamento menos `expiresAt` — pedido não vence.",
+            "description": "Whitelist: `number`, `issuedAt`, `customerName`, `projectName`, `workName`. Campo fora dela é 400 — a lista não volta em outra ordem, ela não volta.\n\nÉ a de `filters` MENOS `workId` — inclusive `customerName`, `projectName` e `workName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.\n\n`workName` ordena pelo nome da OBRA (`workId` resolvido), e não pelo `projectName` digitado: são dois dados, e ordenar pelo texto livre embaralha documentos da mesma obra. `workId` fica fora daqui — ordenar por uuid não põe nada em ordem para quem lê; ele serve em `filters`, para recortar.",
             "in": "query",
             "schema": {
               "type": "string"
@@ -4961,7 +4961,7 @@
           {
             "name": "filters",
             "in": "query",
-            "description": "Proposto. Mesma mecânica do orçamento: array JSON url-encoded, somado ao `q` com AND. Whitelist deste recurso: `number`, `customerName`, `projectName`, `issuedAt`. Campo fora dela é 400.",
+            "description": "Proposto. Filtro estruturado do pedido, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio.\n\n**Whitelist deste recurso: `number`, `issuedAt`, `customerName`, `projectName`, `workName`, `workId`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta \"os documentos desta obra\", do mesmo jeito que `customerId` responde \"as obras deste cliente\" em `/api/works`. Campo fora da whitelist é 400.\n\nFicam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` em percentual escalado por 10.000 não têm variante que converta na borda — quem digitasse `10` pediria 0,001%.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5297,6 +5297,210 @@
         }
       }
     },
+    "/api/services": {
+      "get": {
+        "tags": ["catalogo"],
+        "operationId": "ListServices",
+        "description": "Proposto. O cadastro de SERVIÇOS da empresa ativa — instalação, projeto, entrega: o que a Vertz cobra à parte do material. É o item #7 dos cadastros do comparativo Softlux, e no legado ele é a tabela `Servicos` (16 colunas).\n\n**Serviço não é produto, e a diferença não é de nomenclatura.** O legado já os separa em tabelas próprias, e a razão aparece nas colunas: serviço não tem variante (acabamento × tamanho), não tem saldo, não entra no kardex, e tem duas coisas que produto nenhum tem — o percentual do eletricista, que é quanto da linha vai para quem instala, e o código do serviço na NFS-e, que é outro documento fiscal. Metê-lo em `/api/products` obrigaria toda variante, todo saldo e todo movimento a carregar um `isService` que nunca é verdadeiro.\n\n**`GrupoProduto` do legado guarda 1000 = SERVIÇOS e 1001 = FRETE como pseudo-produtos** — a gambiarra que existia para o serviço caber na tela de produto. Aqui ela não se repete: o grupo continua sendo campo do serviço (`productGroup`), e o serviço tem família própria.\n\n**Não publica `filters` de propósito.** O filtro estruturado é opt-in por recurso e cobra whitelist dos dois lados; o cadastro de serviço de uma empresa é lista curta (198 linhas em `ISSQNServicos`, ordem de grandeza parecida no cadastro), e `q` mais `sortBy` respondem o que a tela pergunta. Ele entra no dia em que uma tela precisar, e aí com whitelist escrita.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "description": "Whitelist: `code`, `description`, `priceCents`, `active`. Campo fora dela é 400.\n\n`priceCents` entra porque \"do mais caro para o mais barato\" é pergunta que o operador faz de verdade num cadastro de preço — e ordenar centavos é ordenar inteiro, sem a armadilha de comparar dinheiro como texto. `electricianPercent`, `type` e `productGroup` ficam fora: os dois últimos são texto livre no legado (`varchar(12)` sem FK), e coluna cujo vocabulário não está normalizado ordena por acaso de digitação.",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfServiceDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          }
+        }
+      },
+      "post": {
+        "tags": ["catalogo"],
+        "operationId": "CreateService",
+        "description": "Proposto. Cria um serviço na empresa ativa.\n\n**Papel: `operator-full` ou superior**, a mesma linha de corte de `products` e `catalog-lookups`. O critério não é o de estoque nem o de atendimento: é o de quem mexe no CATÁLOGO que os documentos de todo mundo vão congelar. Preço de serviço errado entra em orçamento novo até alguém notar, e o percentual do eletricista errado vira pagamento errado a quem instalou.\n\n409 quando `code` já existe na empresa, e quando não há empresa ativa na sessão.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          },
+          "409": {
+            "description": "Conflict — `code` repetido na empresa, ou sem empresa ativa na sessão.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/services/{id}": {
+      "put": {
+        "tags": ["catalogo"],
+        "operationId": "UpdateService",
+        "description": "Proposto. Substitui o serviço INTEIRO; desativar é `active: false`.\n\n**Não há DELETE** — nem aqui nem em lugar nenhum do contrato. Serviço apagado deixaria linha de orçamento e de pedido apontando para cadastro inexistente, e o documento já congelou a descrição e o preço justamente para não depender dele. Desativação lógica é o padrão 8, e aqui ela também é integridade referencial.\n\n**Não há GET por id**, pela razão que já valeu para o depósito e para o motivo de perda: o `ServiceDto` é PLANO — sem sub-recurso, sem variante, sem coleção embutida — então a LINHA da listagem já é o registro inteiro, e um caminho de detalhe seria uma requisição para buscar o que a tela tem na mão. Quando o cadastro ganhar sub-recurso (tributação por município, que o legado tem em `TributacaoServico`), o detalhe entra junto com ele.\n\n**Alterar o preço aqui NÃO reescreve documento nenhum.** `QuoteServiceItemDto` congela `description`, `unitPriceCents` e `electricianPercent` na emissão, pelo mesmo motivo que `QuoteItemDto` congela os do produto. `priceLocked` é sobre a próxima linha a ser INSERIDA, não sobre as que já existem.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          },
+          "404": {
+            "description": "Not Found — o serviço não é da empresa ativa.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — `code` repetido na empresa, ou sem empresa ativa na sessão.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/stock-locations": {
       "get": {
         "tags": ["estoque"],
@@ -5587,6 +5791,299 @@
           },
           "404": {
             "description": "Not Found — a variante não existe.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payment-terms": {
+      "get": {
+        "tags": ["vendas"],
+        "operationId": "ListPaymentTerms",
+        "description": "Proposto. As CONDIÇÕES DE PAGAMENTO da empresa ativa — `Forma_Pagamento` do legado (16 linhas, `Emp_codigo` na coluna), com as parcelas embutidas.\n\n**As parcelas viajam DENTRO da condição, e não em sub-recurso.** É o argumento do `QuoteDetailDto`, um nível abaixo: `Forma_Pagamento_Parcela` tem PK `(Fpg_codigo, Fpp_parcela)` — a parcela não tem identidade fora da condição —, e gravar linha a linha faria um `Gravar` virar N requisições sem transação entre elas, deixando meio plano no banco quando a terceira falhasse.\n\n**Por isso também não há detalhe por id nesta família.** A coleção é um punhado de linhas por empresa e a listagem já entrega as parcelas inteiras; um `GET /{id}` devolveria a segunda cópia do que a listagem acabou de dar. Mesmo desenho de `/api/catalog-lookups` e `/api/stock-locations`.\n\n**E não é lista de apoio.** `catalog_lookups` guarda `kind`/`name`/`active` e nada mais; condição de pagamento carrega parcela, dias e percentual. Enfiá-la lá daria o rótulo sem os dados que decidem o vencimento — a regra do ADR-011 (`kind` novo é linha no servidor, nunca PR de contrato) vale nos dois sentidos: o que carrega dado não vira `kind`.\n\n**Não publica `filters` de propósito**, pela razão de `/api/stock-locations`: sobre um punhado de linhas que já vieram inteiras, o filtro estruturado seria parâmetro sem consumidor, cobrando whitelist dos dois lados.",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Busca por `name`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "description": "Whitelist: `name`, `active`, `installmentCount`. Campo fora dela é 400.\n\nNão se ordena por parcela: ela é linha de dentro da condição, e ordenar a coleção por um campo do filho é ordenar por qual dos N — pergunta que não tem resposta única. `installmentCount` entra porque é COLUNA (ver `PaymentTermDto`), e é a que responde \"quais condições parcelam mais\".",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sortDesc",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfPaymentTermDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          }
+        }
+      },
+      "post": {
+        "tags": ["vendas"],
+        "operationId": "CreatePaymentTerm",
+        "description": "Proposto. Cria uma condição de pagamento na empresa ativa.\n\n**Papel: `admin` ou superior — e é INTERINO.** Mesma linha de corte que pôs `/api/stock-locations` acima de `/api/variants`: parcelar não é operação de atendimento, é a regra que decide o que TODO vendedor pode oferecer, e um plano errado sai em documento assinado antes de alguém notar. Vira permissão nomeada quando o modelo por AÇÃO (api#84) entregar; até lá o papel é o piso, porque a matriz é por papel.\n\n400 quando o plano não fecha — os modos estão em `PaymentTermInstallmentWriteRequest`, e nenhum deles é aparado em silêncio. Mais parcelas que o teto da empresa é 400 com `type` PRÓPRIO (`urn:cabinet:erro:parcelas-acima-do-teto`): a tela recorta o formulário pelo número que cabe, e para isso precisa distinguir esse caso dos erros de campo.\n\n409 quando a empresa já tem condição com o mesmo `name`: no legado a PK é `(Fpg_codigo, Fpg_descricao)`, e nome repetido num combo é escolha que não dá para fazer certo — as duas linhas parecem a mesma para quem escolhe.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentTermWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentTermDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          },
+          "409": {
+            "description": "Conflict — DUAS causas, distinguidas pelo `type` e nunca pelo texto: `urn:cabinet:erro:sem-empresa-ativa` quando a sessão não tem empresa escolhida, e o conflito de nome (já existe condição com este `name` na empresa ativa). O mesmo status com discriminador no `type` é o desenho do contrato inteiro — ver `ProblemDetails`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payment-terms/{id}": {
+      "put": {
+        "tags": ["vendas"],
+        "operationId": "UpdatePaymentTerm",
+        "description": "Proposto. `PUT` substitui a condição INTEIRA, **parcelas junto**: a lista que vier no corpo passa a ser a lista, e a que não veio é apagada. Corpo parcial não preserva parcela.\n\n**Alterar a condição NÃO reescreve documento já gravado.** O orçamento e o pedido CARIMBAM o plano deles (`paymentInstallments`) e a política vigente (`installmentPolicy`) no momento da gravação; o que muda aqui vale do próximo documento em diante. É o que o legado faz ao copiar `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela` para a linha da `Venda` em vez de ler os parâmetros na hora de imprimir. A alternativa — derivar o plano na leitura — mudaria a data de vencimento de parcela que o cliente já recebeu, e o sintoma seria um documento reimpresso diferente de si mesmo.\n\n404 quando o `id` não é condição da empresa ativa: do ponto de vista de quem pergunta, ela não está lá. 409 no `name` repetido, como no `POST`.\n\n**Não há `DELETE`** — aqui nem em lugar nenhum do contrato. Condição usada por documento antigo não pode sumir; `active: false` a tira do combo e deixa o passado legível (padrão 8).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentTermWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentTermDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          },
+          "404": {
+            "description": "Not Found — o `id` não é condição da empresa ativa.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — DUAS causas, distinguidas pelo `type` e nunca pelo texto: `urn:cabinet:erro:sem-empresa-ativa` quando a sessão não tem empresa escolhida, e o conflito de nome (já existe condição com este `name` na empresa ativa). O mesmo status com discriminador no `type` é o desenho do contrato inteiro — ver `ProblemDetails`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/installment-policy": {
+      "get": {
+        "tags": ["vendas"],
+        "operationId": "GetInstallmentPolicy",
+        "description": "Proposto. Os três limites que governam o parcelamento na empresa ativa: `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela` do legado. Na tela da Vertz eles valem R$ 100, R$ 50 e 6×.\n\n**São CONFIG, e o ponto da operação é esse.** Aqueles três números são os da instalação da Vertz, não a regra do produto — escrevê-los como constante faria toda empresa que entrar depois herdar o limite de uma, e o dia em que uma delas parcelar em 10× viraria mudança de código.\n\n**Singleton por empresa: não há `POST`, não há id.** A política existe sempre. Empresa sem linha gravada lê o PADRÃO do servidor (os três do legado), e não 404: obrigar cada tela a tratar \"ainda não configurado\" como estado próprio inventaria um terceiro caso que não existe na operação.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentPolicyDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          },
+          "409": {
+            "description": "Conflict — sem empresa ativa na sessão. **Aqui não vale o \"lista vazia\" das listagens:** aquilo é semântica de COLEÇÃO, onde vazio é a verdade para quem ainda não tem empresa. Isto é um singleton, e um objeto vazio não existe — a política tem três números ou não tem sentido.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["vendas"],
+        "operationId": "UpdateInstallmentPolicy",
+        "description": "Proposto. Grava os três limites da empresa ativa. `PUT` num singleton: substitui os três, e os três são obrigatórios.\n\n**Papel: `admin` ou superior**, pelo mesmo motivo de `CreatePaymentTerm` — só que um nível acima em alcance: isto não descreve UMA condição, descreve o que todas elas podem ser.\n\n400 quando `maxInstallments` é menor que 1, ou quando algum valor é negativo. Zero em `minTotalToInstallCents` é legítimo e quer dizer \"parcela qualquer valor\".\n\n**Mudar a política não reescreve documento gravado** — ver `UpdatePaymentTerm`: o carimbo em `QuoteDetailDto.installmentPolicy` é o que preserva a regra sob a qual cada documento foi feito.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentPolicyWriteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentPolicyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NaoAutenticado"
+          },
+          "403": {
+            "$ref": "#/components/responses/SemPermissao"
+          },
+          "409": {
+            "description": "Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). É o 409 que o contrato reserva para \"este recurso exige empresa\", e a política é dela.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6563,7 +7060,7 @@
         }
       },
       "ProblemType": {
-        "description": "O VOCABULÁRIO de `type` — a lista FECHADA de tipos de problema, e o discriminador de MÁQUINA de toda 4xx/5xx.\n\nExiste porque `status` é grosso e `detail` é frase: 409 é o conflito de sete coisas diferentes, e a tela que tem uma saída a oferecer (vincular ao cadastro que já existe, abrir o pedido que já saiu, mandar escolher empresa) precisa saber QUAL delas aconteceu. Distinguir por texto quebra na primeira revisão de frase; distinguir só por status manda a tela adivinhar.\n\n**URN nova é PR NESTE repositório**, como todo o resto do contrato. Servidor que inventa `type` fora desta lista responde o que a tela não tem como tratar, e front que lê URN não declarada aqui a escreve à mão — que é justamente o que o codegen existe para impedir.\n\n`title` é o rótulo do TIPO (RFC 9457 §3.1.2) e não varia de uma ocorrência para outra: cada `type` tem UM título canônico, o da tabela abaixo, e o servidor manda aquele texto. Em PT-BR porque é o cabeçalho que o operador lê — não há camada de tradução, e a tela imprime o `title` como veio. Título derivado do status devolveria a informação que o status já deu: `Conflict` em cima de sete conflitos diferentes não distingue nenhum deles.\n\n| `type` | status | `title` | quando |\n| --- | --- | --- | --- |\n| `about:blank` | o do próprio caso | a frase do status: `Requisição inválida` (400) · `Não autenticado` (401) · `Sem permissão` (403) · `Não encontrado` (404) · `Conflito` (409) · `Erro interno` (500) | o tipo É o status, e não há nada a distinguir — recusa de negócio sem saída própria na tela |\n| `urn:cabinet:erro:sem-sessao` | 401 | `Sem sessão` | sessão ausente, expirada ou encerrada — o único 401 das operações de domínio. **O 401 do `POST /auth/login` NÃO é este:** lá a recusa é de credencial, o tipo é `about:blank`, e mandar `sem-sessao` na resposta do próprio login diz ao cliente para reautenticar quem acabou de tentar |\n| `urn:cabinet:erro:senha-precisa-trocar` | 403 | `Senha precisa ser trocada` | credencial vale, falta o passo. 403 e não 401: derrubar a sessão recém-criada põe o cliente em laço de relogin |\n| `urn:cabinet:erro:sem-vinculo-com-empresa` | 403 | `Sem vínculo com a empresa` | a empresa ativa pedida não está entre os vínculos. 403 e não 404 — `tenantId` não é segredo, ele viaja em `GET /auth/tenants` |\n| `urn:cabinet:erro:papel-insuficiente` | 403 | `Papel insuficiente` | o papel não alcança a escrita. É o único dos três 403 em que a pessoa não resolve sozinha, e é por isso que tem URN própria: a tela esconde o controle em vez de mandar tentar de novo |\n| `urn:cabinet:erro:campos-invalidos` | 400 | `Campos inválidos` | validação por campo — vem com `fields[]`, e é ele que leva o erro ao controle certo |\n| `urn:cabinet:erro:ordenacao-invalida` | 400 | `Ordenação inválida` | `sortBy` fora da whitelist da listagem |\n| `urn:cabinet:erro:paginacao-invalida` | 400 | `Paginação inválida` | `page`/`pageSize` fora do que a listagem aceita (teto de 100) |\n| `urn:cabinet:erro:filtro-invalido` | 400 | `Filtro inválido` | `filters`/`joinOperator` malformado, campo fora da whitelist ou operador que o tipo do campo não aceita |\n| `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | o papel pedido no vínculo não existe: `roleId` que não é papel desta organização, papel inativo, ou `role` fora dos cinco antigos. Enquanto a conversão do api#84 não termina, os dois caminhos de atribuição respondem por esta URN |\n| `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |\n| `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |\n| `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |\n| `urn:cabinet:erro:nao-encontrado` | 404 | `Não encontrado` | id que não existe, ou que existe fora do recorte da sessão |\n| `urn:cabinet:erro:sem-empresa-ativa` | 409 | `Sem empresa ativa` | o recurso EXIGE empresa e a sessão não tem uma. 409 e não 400: falta uma AÇÃO da pessoa (escolher empresa), o pedido não está malformado. **Listagem não usa isto** — ela devolve `{rows:[],total:0}` |\n| `urn:cabinet:erro:documento-ja-cadastrado` | 409 | `Documento já cadastrado` | CNPJ/CPF repetido no grupo. Vem com `existingPartnerId`, que é o que habilita vincular em vez de duplicar |\n| `urn:cabinet:erro:email-ja-cadastrado` | 409 | `E-mail já cadastrado` | e-mail de colaborador repetido. Separado do documento porque é CREDENCIAL: não existe \"vincular ao existente\", duas pessoas não compartilham login |\n| `urn:cabinet:erro:codigo-ja-cadastrado` | 409 | `Código já cadastrado` | código único do recurso já em uso (produto no grupo, variante no produto) |\n| `urn:cabinet:erro:vinculo-ja-existe` | 409 | `Vínculo já existe` | `POST` de vínculo que já existe — o caminho de mudar é o `PUT` |\n| `urn:cabinet:erro:papel-de-sistema` | 409 | `Papel de sistema` | tentativa de alterar ou desativar `owner`/`admin`, que toda organização tem e ninguém edita. 409 e não 403: quem pede TEM a permissão de gerenciar papéis — o que recusa é o RECURSO, não o pedinte, e um 403 aqui mandaria o admin procurar uma permissão que não existe. URN própria porque a tela tem o que fazer com ela: esconder `Alterar` na linha do papel de sistema |\n| `urn:cabinet:erro:pedido-ja-convertido` | 409 | `Pedido já gerado` | o orçamento já virou pedido. URN própria porque a tela tem uma ação para ela — abrir o pedido que existe. Sem discriminador, o operador tenta de novo e a compra sai dobrada |\n| `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |\n| `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |\n\nO 409 de nome repetido em `/api/catalog-lookups` fica no `about:blank` de propósito: a tela não tem saída própria a oferecer — quem inclui pelo `+...` corrige o nome ali mesmo.",
+        "description": "O VOCABULÁRIO de `type` — a lista FECHADA de tipos de problema, e o discriminador de MÁQUINA de toda 4xx/5xx.\n\nExiste porque `status` é grosso e `detail` é frase: 409 é o conflito de sete coisas diferentes, e a tela que tem uma saída a oferecer (vincular ao cadastro que já existe, abrir o pedido que já saiu, mandar escolher empresa) precisa saber QUAL delas aconteceu. Distinguir por texto quebra na primeira revisão de frase; distinguir só por status manda a tela adivinhar.\n\n**URN nova é PR NESTE repositório**, como todo o resto do contrato. Servidor que inventa `type` fora desta lista responde o que a tela não tem como tratar, e front que lê URN não declarada aqui a escreve à mão — que é justamente o que o codegen existe para impedir.\n\n`title` é o rótulo do TIPO (RFC 9457 §3.1.2) e não varia de uma ocorrência para outra: cada `type` tem UM título canônico, o da tabela abaixo, e o servidor manda aquele texto. Em PT-BR porque é o cabeçalho que o operador lê — não há camada de tradução, e a tela imprime o `title` como veio. Título derivado do status devolveria a informação que o status já deu: `Conflict` em cima de sete conflitos diferentes não distingue nenhum deles.\n\n| `type` | status | `title` | quando |\n| --- | --- | --- | --- |\n| `about:blank` | o do próprio caso | a frase do status: `Requisição inválida` (400) · `Não autenticado` (401) · `Sem permissão` (403) · `Não encontrado` (404) · `Conflito` (409) · `Erro interno` (500) | o tipo É o status, e não há nada a distinguir — recusa de negócio sem saída própria na tela |\n| `urn:cabinet:erro:sem-sessao` | 401 | `Sem sessão` | sessão ausente, expirada ou encerrada — o único 401 das operações de domínio. **O 401 do `POST /auth/login` NÃO é este:** lá a recusa é de credencial, o tipo é `about:blank`, e mandar `sem-sessao` na resposta do próprio login diz ao cliente para reautenticar quem acabou de tentar |\n| `urn:cabinet:erro:senha-precisa-trocar` | 403 | `Senha precisa ser trocada` | credencial vale, falta o passo. 403 e não 401: derrubar a sessão recém-criada põe o cliente em laço de relogin |\n| `urn:cabinet:erro:sem-vinculo-com-empresa` | 403 | `Sem vínculo com a empresa` | a empresa ativa pedida não está entre os vínculos. 403 e não 404 — `tenantId` não é segredo, ele viaja em `GET /auth/tenants` |\n| `urn:cabinet:erro:papel-insuficiente` | 403 | `Papel insuficiente` | o papel não alcança a escrita. É o único dos três 403 em que a pessoa não resolve sozinha, e é por isso que tem URN própria: a tela esconde o controle em vez de mandar tentar de novo |\n| `urn:cabinet:erro:campos-invalidos` | 400 | `Campos inválidos` | validação por campo — vem com `fields[]`, e é ele que leva o erro ao controle certo |\n| `urn:cabinet:erro:ordenacao-invalida` | 400 | `Ordenação inválida` | `sortBy` fora da whitelist da listagem |\n| `urn:cabinet:erro:paginacao-invalida` | 400 | `Paginação inválida` | `page`/`pageSize` fora do que a listagem aceita (teto de 100) |\n| `urn:cabinet:erro:filtro-invalido` | 400 | `Filtro inválido` | `filters`/`joinOperator` malformado, campo fora da whitelist ou operador que o tipo do campo não aceita |\n| `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | o papel pedido no vínculo não existe: `roleId` que não é papel desta organização, papel inativo, ou `role` fora dos cinco antigos. Enquanto a conversão do api#84 não termina, os dois caminhos de atribuição respondem por esta URN |\n| `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |\n| `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |\n| `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |\n| `urn:cabinet:erro:nao-encontrado` | 404 | `Não encontrado` | id que não existe, ou que existe fora do recorte da sessão |\n| `urn:cabinet:erro:sem-empresa-ativa` | 409 | `Sem empresa ativa` | o recurso EXIGE empresa e a sessão não tem uma. 409 e não 400: falta uma AÇÃO da pessoa (escolher empresa), o pedido não está malformado. **Listagem não usa isto** — ela devolve `{rows:[],total:0}` |\n| `urn:cabinet:erro:documento-ja-cadastrado` | 409 | `Documento já cadastrado` | CNPJ/CPF repetido no grupo. Vem com `existingPartnerId`, que é o que habilita vincular em vez de duplicar |\n| `urn:cabinet:erro:email-ja-cadastrado` | 409 | `E-mail já cadastrado` | e-mail de colaborador repetido. Separado do documento porque é CREDENCIAL: não existe \"vincular ao existente\", duas pessoas não compartilham login |\n| `urn:cabinet:erro:codigo-ja-cadastrado` | 409 | `Código já cadastrado` | código único do recurso já em uso (produto no grupo, variante no produto) |\n| `urn:cabinet:erro:vinculo-ja-existe` | 409 | `Vínculo já existe` | `POST` de vínculo que já existe — o caminho de mudar é o `PUT` |\n| `urn:cabinet:erro:papel-de-sistema` | 409 | `Papel de sistema` | tentativa de alterar ou desativar `owner`/`admin`, que toda organização tem e ninguém edita. 409 e não 403: quem pede TEM a permissão de gerenciar papéis — o que recusa é o RECURSO, não o pedinte, e um 403 aqui mandaria o admin procurar uma permissão que não existe. URN própria porque a tela tem o que fazer com ela: esconder `Alterar` na linha do papel de sistema |\n| `urn:cabinet:erro:pedido-ja-convertido` | 409 | `Pedido já gerado` | o orçamento já virou pedido. URN própria porque a tela tem uma ação para ela — abrir o pedido que existe. Sem discriminador, o operador tenta de novo e a compra sai dobrada |\n| `urn:cabinet:erro:valor-nao-parcelavel` | 400 | `Valor não parcelável` | o total do documento não alcança `minTotalToInstallCents` e a condição escolhida tem mais de uma parcela. URN própria porque a tela tem UMA saída clara: oferecer só as condições de parcela única — sem o discriminador ela mostraria a mesma lista e o operador tentaria a segunda condição, que falha igual |\n| `urn:cabinet:erro:parcelas-acima-do-teto` | 400 | `Parcelas acima do teto` | mais parcelas que `maxInstallments` da empresa. Vale nos DOIS lados: cadastrar a condição e escolhê-la no documento. A saída da tela é diferente da de cima — aqui o recorte é por número de parcelas, não por valor |\n| `urn:cabinet:erro:parcela-abaixo-do-minimo` | 400 | `Parcela abaixo do mínimo` | alguma parcela do plano ficaria abaixo de `minInstallmentCents`. É o limite que corta na prática, e o único dos três que depende do TOTAL e do número de parcelas ao mesmo tempo: a mesma condição passa num documento e falha no outro, então a tela não consegue prevê-lo filtrando o combo — ela precisa da recusa nomeada para explicar por que aquela condição não serve PARA ESTE documento |\n| `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |\n| `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |\n\nO 409 de nome repetido em `/api/catalog-lookups` fica no `about:blank` de propósito: a tela não tem saída própria a oferecer — quem inclui pelo `+...` corrige o nome ali mesmo.\n\n**Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.",
         "type": "string",
         "enum": [
           "about:blank",
@@ -6587,6 +7084,9 @@
           "urn:cabinet:erro:vinculo-ja-existe",
           "urn:cabinet:erro:papel-de-sistema",
           "urn:cabinet:erro:pedido-ja-convertido",
+          "urn:cabinet:erro:valor-nao-parcelavel",
+          "urn:cabinet:erro:parcelas-acima-do-teto",
+          "urn:cabinet:erro:parcela-abaixo-do-minimo",
           "urn:cabinet:erro:nao-implementado",
           "urn:cabinet:erro:resposta-nao-json"
         ]
@@ -7591,8 +8091,13 @@
             "type": ["string", "null"]
           },
           "productGroup": {
-            "description": "Grupo de produto.",
+            "description": "Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa.",
             "type": ["string", "null"]
+          },
+          "productGroupId": {
+            "description": "Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.",
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "pieceType": {
             "description": "Tipo da peça — kind `TIPO_PECA`.",
@@ -7671,12 +8176,135 @@
             "type": ["string", "null"]
           },
           "productGroup": {
-            "description": "Grupo de produto.",
+            "description": "Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa.",
             "type": ["string", "null"]
+          },
+          "productGroupId": {
+            "description": "Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.",
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "pieceType": {
             "description": "Tipo da peça — kind `TIPO_PECA`.",
             "type": ["string", "null"]
+          }
+        }
+      },
+      "QuoteServiceItemDto": {
+        "description": "Proposto. Linha da ABA SERVIÇOS do documento — a seção que o comparativo (02-vendas) apontou como faltando, e que no legado é `VendaServico` (4.450 linhas; `Orcamento_servico_det` e `pedido_servico_det` existem no schema e estão ZERADAS, então quem descreve a operação real é `VendaServico`).\n\nColeção SEPARADA de `items`, e não um item com flag: as duas linhas não têm as mesmas colunas. Serviço não tem acabamento, tamanho, unidade, fornecedor nem código no fornecedor, e tem percentual de eletricista, que produto nenhum tem. Uma coleção só obrigaria metade dos campos a serem `null` conforme a outra metade — e o total do documento é a soma das DUAS, calculada pelo servidor.\n\nComo em `QuoteItemDto`, descrição e preço são SNAPSHOT da emissão: corrigir o cadastro não pode reescrever documento fechado.",
+        "required": [
+          "lineNumber",
+          "description",
+          "quantity",
+          "unitPriceCents",
+          "discountPercent",
+          "electricianPercent",
+          "electricianAmountCents",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "description": "Coluna `Item`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environmentCode": {
+            "description": "Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "serviceId": {
+            "description": "Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "Descrição congelada na emissão.",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Até 3 casas.",
+            "type": "number",
+            "format": "double"
+          },
+          "unitPriceCents": {
+            "description": "Valor unitário congelado, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountPercent": {
+            "description": "Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.\n\n**O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "electricianPercent": {
+            "description": "Percentual do eletricista congelado na emissão — o do cadastro, ou o override que a escrita mandou. Nunca `null` na leitura: o servidor já resolveu a herança, e devolver `null` obrigaria quem lê a refazer a conta contra um cadastro que pode ter mudado desde então.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "electricianAmountCents": {
+            "description": "Quanto desta linha é do instalador, em centavos — `VenSer_VlEletricista` do legado. Calculado pelo servidor: a escrita não manda.\n\nEle é campo, e não conta que quem lê refaz, porque é o número que vira PAGAMENTO (`acerto_eletrecistas_servicos`). Recalcular no cliente daria um arredondamento por cliente sobre uma linha que alguém recebe.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCents": {
+            "description": "Valor da linha. Calculado pelo servidor — a escrita não manda.",
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "QuoteServiceItemWriteRequest": {
+        "description": "Proposto. Linha da aba Serviços na escrita. Sem `totalCents` nem `electricianAmountCents`: quem calcula é o servidor.",
+        "required": [
+          "lineNumber",
+          "description",
+          "quantity",
+          "unitPriceCents",
+          "discountPercent",
+          "electricianPercent"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "description": "Coluna `Item`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environmentCode": {
+            "description": "Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "serviceId": {
+            "description": "Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "Descrição congelada na emissão.",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Até 3 casas.",
+            "type": "number",
+            "format": "double"
+          },
+          "unitPriceCents": {
+            "description": "Valor unitário congelado, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountPercent": {
+            "description": "Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.\n\n**O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "electricianPercent": {
+            "description": "Percentual do eletricista NESTA linha. **`null` = herda do cadastro** (`ServiceDto.electricianPercent`) no momento da gravação; qualquer valor é OVERRIDE explícito, inclusive `0`.\n\nA distinção entre `null` e `0` é a que o campo existe para carregar: zero é \"esta linha não paga instalador\", e omitir é \"use o que o cadastro diz\". Um campo não-nulável forçaria o cliente a copiar o percentual do cadastro para dentro do corpo — e aí quem gravasse com o cadastro desatualizado na tela congelaria o número velho sem ninguém pedir.",
+            "type": ["integer", "null"],
+            "format": "int32"
           }
         }
       },
@@ -7716,7 +8344,17 @@
             "type": "string"
           },
           "projectName": {
-            "description": "`Descrição da Obra` — como o operador chama a obra.",
+            "description": "**Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.\n\nContinua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.",
+            "type": ["string", "null"],
+            "deprecated": true
+          },
+          "workId": {
+            "description": "A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.\n\n`null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "workName": {
+            "description": "Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`.",
             "type": ["string", "null"]
           },
           "status": {
@@ -7743,7 +8381,9 @@
           "discountMode",
           "discountPercent",
           "environments",
-          "items"
+          "items",
+          "paymentInstallments",
+          "serviceItems"
         ],
         "type": "object",
         "properties": {
@@ -7778,7 +8418,17 @@
             "type": "string"
           },
           "projectName": {
-            "description": "`Descrição da Obra` — como o operador chama a obra.",
+            "description": "**Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.\n\nContinua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.",
+            "type": ["string", "null"],
+            "deprecated": true
+          },
+          "workId": {
+            "description": "A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.\n\n`null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "workName": {
+            "description": "Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`.",
             "type": ["string", "null"]
           },
           "status": {
@@ -7817,14 +8467,21 @@
             "type": ["string", "null"]
           },
           "discountMode": {
-            "description": "Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).",
+            "description": "Como o desconto é aplicado — `Ven_TipoDesc` do legado.\n\n- `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.\n- `general` — um percentual só, no documento; o das linhas é zero.\n- `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.\n\n`group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).",
             "type": "string",
-            "enum": ["product", "general"]
+            "enum": ["product", "general", "group"]
           },
           "discountPercent": {
-            "description": "Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.",
+            "description": "Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.\n\nInteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.\n\nO **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.",
             "type": "integer",
             "format": "int32"
+          },
+          "groupDiscounts": {
+            "description": "Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.\n\nFora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca \"não implementado\" por \"contrato quebrado\" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteGroupDiscountDto"
+            }
           },
           "environments": {
             "description": "Ambientes do documento, na ordem de exibição.",
@@ -7837,6 +8494,33 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/QuoteItemDto"
+            }
+          },
+          "paymentTermId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "A condição escolhida — `PaymentTermDto.id`, `Ven_formaPag` do legado. `null` enquanto o documento não tem plano de pagamento, que é o estado do orçamento recém-aberto."
+          },
+          "paymentTermName": {
+            "type": ["null", "string"],
+            "description": "Nome da condição na emissão, resolvido pelo servidor — mesmo par de `customerName`/`salespersonName`. Sem ele a grade do documento precisaria da listagem inteira de condições só para escrever uma linha."
+          },
+          "paymentInstallments": {
+            "type": "array",
+            "description": "O plano CARIMBADO na gravação: as parcelas da condição resolvidas contra `totalCents` e `issuedAt`.\n\n**Ecoadas, nunca escritas** — não existem em `QuoteWriteRequest`/`OrderWriteRequest`. Quem manda o `paymentTermId` recebe o plano de volta; deixar o cliente propor as parcelas abriria a porta para um documento cujo plano não soma o total dele.\n\n**Carimbado e não derivado na leitura:** alterar a condição depois não pode mudar o vencimento de parcela que o cliente já recebeu (ver `UpdatePaymentTerm`). É o que o legado faz ao copiar os parâmetros para a linha da `Venda`.\n\n**`[]` quando não há condição escolhida** — array vazio, nunca ausente: campo que às vezes não vem é o que faz a tela quebrar num `.map` só no documento sem plano.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentInstallmentDto"
+            }
+          },
+          "installmentPolicy": {
+            "$ref": "#/components/schemas/InstallmentPolicyDto",
+            "description": "Os três limites que valiam quando este documento foi gravado — `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela`, que no legado são COLUNAS da própria `Venda`.\n\n**Ausente (e não `null`) no documento anterior à publicação deste bloco.** Carimbo que nunca foi feito não se inventa com o vigente de hoje: seria reescrever a regra sob a qual o documento foi assinado, e o valor todo do carimbo é justamente não fazer isso."
+          },
+          "serviceItems": {
+            "description": "As linhas da aba Serviços, na ordem de exibição. Coleção própria — ver `QuoteServiceItemDto`. Vem sempre, vazia quando o documento não tem serviço nenhum: ausência e lista vazia significariam a mesma coisa, e a de leitura opcional só criaria um ramo `?? []` em cada consumidor.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteServiceItemDto"
             }
           }
         }
@@ -7865,8 +8549,14 @@
             "format": "uuid"
           },
           "projectName": {
-            "description": "`Descrição da Obra` — como o operador chama a obra.",
-            "type": ["string", "null"]
+            "description": "**Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.\n\nContinua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.",
+            "type": ["string", "null"],
+            "deprecated": true
+          },
+          "workId": {
+            "description": "A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.\n\n`null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.",
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "folderNumber": {
             "description": "`Nº Pasta`.",
@@ -7888,14 +8578,21 @@
             "format": "uuid"
           },
           "discountMode": {
-            "description": "Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).",
+            "description": "Como o desconto é aplicado — `Ven_TipoDesc` do legado.\n\n- `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.\n- `general` — um percentual só, no documento; o das linhas é zero.\n- `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.\n\n`group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).",
             "type": "string",
-            "enum": ["product", "general"]
+            "enum": ["product", "general", "group"]
           },
           "discountPercent": {
-            "description": "Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.",
+            "description": "Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.\n\nInteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.\n\nO **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.",
             "type": "integer",
             "format": "int32"
+          },
+          "groupDiscounts": {
+            "description": "Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.\n\nFora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca \"não implementado\" por \"contrato quebrado\" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteGroupDiscountWriteRequest"
+            }
           },
           "environments": {
             "description": "Ambientes do documento, na ordem de exibição.",
@@ -7908,6 +8605,18 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/QuoteItemWriteRequest"
+            }
+          },
+          "paymentTermId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "A condição de pagamento. O servidor resolve o resto do bloco — nome, parcelas e o carimbo da política — e o devolve no detalhe. 400 quando o id não é condição ATIVA da empresa ativa, e 400 quando o plano dela não cabe na política vigente, e aí o `type` diz QUAL das três: `urn:cabinet:erro:valor-nao-parcelavel` (total abaixo de `minTotalToInstallCents` com condição parcelada) · `urn:cabinet:erro:parcelas-acima-do-teto` (mais parcelas que `maxInstallments`) · `urn:cabinet:erro:parcela-abaixo-do-minimo` (alguma parcela abaixo de `minInstallmentCents`). São três correções DIFERENTES para quem está na tela, e conflatá-las em `campos-invalidos` obrigaria a ler a frase — que é o que este vocabulário existe para impedir."
+          },
+          "serviceItems": {
+            "description": "As linhas da aba Serviços. **OPCIONAL, e ausente é VAZIO — nunca \"preserva o que estava\".** O `PUT` é integral, e essa semântica vale para os serviços exatamente como vale para `items` e `environments`: gravar sem o campo APAGA os serviços do documento.\n\nÉ opcional, e não obrigatório como `items`, por uma razão de transição e só: a seção nasce no contrato antes da tela, e um campo obrigatório faria toda escrita existente de documento virar 400 no dia do merge — inclusive a conversão do CRM. Vira obrigatório quando a aba existir dos dois lados.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuoteServiceItemWriteRequest"
             }
           }
         }
@@ -8742,8 +9451,13 @@
             "type": ["string", "null"]
           },
           "productGroup": {
-            "description": "Grupo de produto.",
+            "description": "Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa.",
             "type": ["string", "null"]
+          },
+          "productGroupId": {
+            "description": "Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.",
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "pieceType": {
             "description": "Tipo da peça — kind `TIPO_PECA`.",
@@ -8822,12 +9536,135 @@
             "type": ["string", "null"]
           },
           "productGroup": {
-            "description": "Grupo de produto.",
+            "description": "Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa.",
             "type": ["string", "null"]
+          },
+          "productGroupId": {
+            "description": "Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.",
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "pieceType": {
             "description": "Tipo da peça — kind `TIPO_PECA`.",
             "type": ["string", "null"]
+          }
+        }
+      },
+      "OrderServiceItemDto": {
+        "description": "Proposto. Linha da ABA SERVIÇOS do documento — a seção que o comparativo (02-vendas) apontou como faltando, e que no legado é `VendaServico` (4.450 linhas; `Orcamento_servico_det` e `pedido_servico_det` existem no schema e estão ZERADAS, então quem descreve a operação real é `VendaServico`).\n\nColeção SEPARADA de `items`, e não um item com flag: as duas linhas não têm as mesmas colunas. Serviço não tem acabamento, tamanho, unidade, fornecedor nem código no fornecedor, e tem percentual de eletricista, que produto nenhum tem. Uma coleção só obrigaria metade dos campos a serem `null` conforme a outra metade — e o total do documento é a soma das DUAS, calculada pelo servidor.\n\nComo em `QuoteItemDto`, descrição e preço são SNAPSHOT da emissão: corrigir o cadastro não pode reescrever documento fechado.",
+        "required": [
+          "lineNumber",
+          "description",
+          "quantity",
+          "unitPriceCents",
+          "discountPercent",
+          "electricianPercent",
+          "electricianAmountCents",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "description": "Coluna `Item`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environmentCode": {
+            "description": "Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "serviceId": {
+            "description": "Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "Descrição congelada na emissão.",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Até 3 casas.",
+            "type": "number",
+            "format": "double"
+          },
+          "unitPriceCents": {
+            "description": "Valor unitário congelado, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountPercent": {
+            "description": "Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.\n\n**O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "electricianPercent": {
+            "description": "Percentual do eletricista congelado na emissão — o do cadastro, ou o override que a escrita mandou. Nunca `null` na leitura: o servidor já resolveu a herança, e devolver `null` obrigaria quem lê a refazer a conta contra um cadastro que pode ter mudado desde então.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "electricianAmountCents": {
+            "description": "Quanto desta linha é do instalador, em centavos — `VenSer_VlEletricista` do legado. Calculado pelo servidor: a escrita não manda.\n\nEle é campo, e não conta que quem lê refaz, porque é o número que vira PAGAMENTO (`acerto_eletrecistas_servicos`). Recalcular no cliente daria um arredondamento por cliente sobre uma linha que alguém recebe.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCents": {
+            "description": "Valor da linha. Calculado pelo servidor — a escrita não manda.",
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OrderServiceItemWriteRequest": {
+        "description": "Proposto. Linha da aba Serviços na escrita. Sem `totalCents` nem `electricianAmountCents`: quem calcula é o servidor.",
+        "required": [
+          "lineNumber",
+          "description",
+          "quantity",
+          "unitPriceCents",
+          "discountPercent",
+          "electricianPercent"
+        ],
+        "type": "object",
+        "properties": {
+          "lineNumber": {
+            "description": "Coluna `Item`.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "environmentCode": {
+            "description": "Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "serviceId": {
+            "description": "Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "description": {
+            "description": "Descrição congelada na emissão.",
+            "type": "string"
+          },
+          "quantity": {
+            "description": "Até 3 casas.",
+            "type": "number",
+            "format": "double"
+          },
+          "unitPriceCents": {
+            "description": "Valor unitário congelado, em centavos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountPercent": {
+            "description": "Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.\n\n**O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "electricianPercent": {
+            "description": "Percentual do eletricista NESTA linha. **`null` = herda do cadastro** (`ServiceDto.electricianPercent`) no momento da gravação; qualquer valor é OVERRIDE explícito, inclusive `0`.\n\nA distinção entre `null` e `0` é a que o campo existe para carregar: zero é \"esta linha não paga instalador\", e omitir é \"use o que o cadastro diz\". Um campo não-nulável forçaria o cliente a copiar o percentual do cadastro para dentro do corpo — e aí quem gravasse com o cadastro desatualizado na tela congelaria o número velho sem ninguém pedir.",
+            "type": ["integer", "null"],
+            "format": "int32"
           }
         }
       },
@@ -8862,7 +9699,17 @@
             "type": "string"
           },
           "projectName": {
-            "description": "`Descrição da Obra` — como o operador chama a obra.",
+            "description": "**Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.\n\nContinua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.",
+            "type": ["string", "null"],
+            "deprecated": true
+          },
+          "workId": {
+            "description": "A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.\n\n`null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "workName": {
+            "description": "Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`.",
             "type": ["string", "null"]
           },
           "status": {
@@ -8894,7 +9741,9 @@
           "discountMode",
           "discountPercent",
           "environments",
-          "items"
+          "items",
+          "paymentInstallments",
+          "serviceItems"
         ],
         "type": "object",
         "properties": {
@@ -8924,7 +9773,17 @@
             "type": "string"
           },
           "projectName": {
-            "description": "`Descrição da Obra` — como o operador chama a obra.",
+            "description": "**Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.\n\nContinua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.",
+            "type": ["string", "null"],
+            "deprecated": true
+          },
+          "workId": {
+            "description": "A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.\n\n`null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.",
+            "type": ["string", "null"],
+            "format": "uuid"
+          },
+          "workName": {
+            "description": "Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`.",
             "type": ["string", "null"]
           },
           "status": {
@@ -8963,14 +9822,21 @@
             "type": ["string", "null"]
           },
           "discountMode": {
-            "description": "Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).",
+            "description": "Como o desconto é aplicado — `Ven_TipoDesc` do legado.\n\n- `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.\n- `general` — um percentual só, no documento; o das linhas é zero.\n- `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.\n\n`group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).",
             "type": "string",
-            "enum": ["product", "general"]
+            "enum": ["product", "general", "group"]
           },
           "discountPercent": {
-            "description": "Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.",
+            "description": "Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.\n\nInteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.\n\nO **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.",
             "type": "integer",
             "format": "int32"
+          },
+          "groupDiscounts": {
+            "description": "Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.\n\nFora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca \"não implementado\" por \"contrato quebrado\" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderGroupDiscountDto"
+            }
           },
           "environments": {
             "description": "Ambientes do documento, na ordem de exibição.",
@@ -8993,6 +9859,33 @@
           "quoteNumber": {
             "description": "Número do orçamento de origem, resolvido pelo servidor — a tela mostra 'veio do orçamento 1234' sem uma segunda consulta.",
             "type": ["string", "null"]
+          },
+          "paymentTermId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "A condição escolhida — `PaymentTermDto.id`, `Ven_formaPag` do legado. `null` enquanto o documento não tem plano de pagamento, que é o estado do orçamento recém-aberto."
+          },
+          "paymentTermName": {
+            "type": ["null", "string"],
+            "description": "Nome da condição na emissão, resolvido pelo servidor — mesmo par de `customerName`/`salespersonName`. Sem ele a grade do documento precisaria da listagem inteira de condições só para escrever uma linha."
+          },
+          "paymentInstallments": {
+            "type": "array",
+            "description": "O plano CARIMBADO na gravação: as parcelas da condição resolvidas contra `totalCents` e `issuedAt`.\n\n**Ecoadas, nunca escritas** — não existem em `QuoteWriteRequest`/`OrderWriteRequest`. Quem manda o `paymentTermId` recebe o plano de volta; deixar o cliente propor as parcelas abriria a porta para um documento cujo plano não soma o total dele.\n\n**Carimbado e não derivado na leitura:** alterar a condição depois não pode mudar o vencimento de parcela que o cliente já recebeu (ver `UpdatePaymentTerm`). É o que o legado faz ao copiar os parâmetros para a linha da `Venda`.\n\n**`[]` quando não há condição escolhida** — array vazio, nunca ausente: campo que às vezes não vem é o que faz a tela quebrar num `.map` só no documento sem plano.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentInstallmentDto"
+            }
+          },
+          "installmentPolicy": {
+            "$ref": "#/components/schemas/InstallmentPolicyDto",
+            "description": "Os três limites que valiam quando este documento foi gravado — `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela`, que no legado são COLUNAS da própria `Venda`.\n\n**Ausente (e não `null`) no documento anterior à publicação deste bloco.** Carimbo que nunca foi feito não se inventa com o vigente de hoje: seria reescrever a regra sob a qual o documento foi assinado, e o valor todo do carimbo é justamente não fazer isso."
+          },
+          "serviceItems": {
+            "description": "As linhas da aba Serviços, na ordem de exibição. Coleção própria — ver `OrderServiceItemDto`. Vem sempre, vazia quando o documento não tem serviço nenhum: ausência e lista vazia significariam a mesma coisa, e a de leitura opcional só criaria um ramo `?? []` em cada consumidor.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderServiceItemDto"
+            }
           }
         }
       },
@@ -9015,8 +9908,14 @@
             "format": "uuid"
           },
           "projectName": {
-            "description": "`Descrição da Obra` — como o operador chama a obra.",
-            "type": ["string", "null"]
+            "description": "**Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.\n\nContinua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.",
+            "type": ["string", "null"],
+            "deprecated": true
+          },
+          "workId": {
+            "description": "A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.\n\n`null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.",
+            "type": ["string", "null"],
+            "format": "uuid"
           },
           "folderNumber": {
             "description": "`Nº Pasta`.",
@@ -9038,14 +9937,21 @@
             "format": "uuid"
           },
           "discountMode": {
-            "description": "Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).",
+            "description": "Como o desconto é aplicado — `Ven_TipoDesc` do legado.\n\n- `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.\n- `general` — um percentual só, no documento; o das linhas é zero.\n- `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.\n\n`group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).",
             "type": "string",
-            "enum": ["product", "general"]
+            "enum": ["product", "general", "group"]
           },
           "discountPercent": {
-            "description": "Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.",
+            "description": "Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.\n\nInteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.\n\nO **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.",
             "type": "integer",
             "format": "int32"
+          },
+          "groupDiscounts": {
+            "description": "Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.\n\nFora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca \"não implementado\" por \"contrato quebrado\" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderGroupDiscountWriteRequest"
+            }
           },
           "environments": {
             "description": "Ambientes do documento, na ordem de exibição.",
@@ -9059,6 +9965,18 @@
             "items": {
               "$ref": "#/components/schemas/OrderItemWriteRequest"
             }
+          },
+          "paymentTermId": {
+            "type": ["null", "string"],
+            "format": "uuid",
+            "description": "A condição de pagamento. O servidor resolve o resto do bloco — nome, parcelas e o carimbo da política — e o devolve no detalhe. 400 quando o id não é condição ATIVA da empresa ativa, e 400 quando o plano dela não cabe na política vigente, e aí o `type` diz QUAL das três: `urn:cabinet:erro:valor-nao-parcelavel` (total abaixo de `minTotalToInstallCents` com condição parcelada) · `urn:cabinet:erro:parcelas-acima-do-teto` (mais parcelas que `maxInstallments`) · `urn:cabinet:erro:parcela-abaixo-do-minimo` (alguma parcela abaixo de `minInstallmentCents`). São três correções DIFERENTES para quem está na tela, e conflatá-las em `campos-invalidos` obrigaria a ler a frase — que é o que este vocabulário existe para impedir."
+          },
+          "serviceItems": {
+            "description": "As linhas da aba Serviços. **OPCIONAL, e ausente é VAZIO — nunca \"preserva o que estava\".** O `PUT` é integral, e essa semântica vale para os serviços exatamente como vale para `items` e `environments`: gravar sem o campo APAGA os serviços do documento.\n\nÉ opcional, e não obrigatório como `items`, por uma razão de transição e só: a seção nasce no contrato antes da tela, e um campo obrigatório faria toda escrita existente de documento virar 400 no dia do merge — inclusive a conversão do CRM. Vira obrigatório quando a aba existir dos dois lados.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderServiceItemWriteRequest"
+            }
           }
         }
       },
@@ -9070,6 +9988,143 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/OrderDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ServiceDto": {
+        "description": "Proposto. Um SERVIÇO do cadastro da empresa ativa. Fonte: `Servicos` do legado (16 colunas). As quatro de auditoria (`usr_cod_criacao`/`usr_dt_hr_*`) e `Emp_codigo` não sobem: as primeiras são trilho próprio (auditoria viva), e a empresa é decidida pela sessão, nunca declarada pelo cliente.",
+        "required": [
+          "id",
+          "code",
+          "description",
+          "priceCents",
+          "electricianPercent",
+          "priceLocked",
+          "delivery",
+          "active"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "description": "Código curto do serviço, único na empresa. É onde o `sev_cod` do legado aterrissa na carga — mesmo papel que `code` faz no depósito. `sev_cod` é `int` lá e `string` aqui porque um dia ele deixa de ser sequência e vira código que o operador escolhe; a chave de verdade é o `id`."
+          },
+          "description": {
+            "type": "string",
+            "description": "`Serv_Desc` — o nome do serviço, e o texto que a linha do documento CONGELA na emissão. Chama-se `description` e não `name` porque é isso que ele é do outro lado: `QuoteServiceItemDto.description` sai daqui."
+          },
+          "priceCents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "`Serv_Preco` em CENTAVOS. `money` do SQL Server tem 4 casas; centavos são 2, e a carga precisa conferir se alguma linha usa as duas casas extras — arredondar em silêncio na migração é perder dinheiro que ninguém procura depois."
+          },
+          "electricianPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`Serv_Pc_Eletricista` — quanto da linha vai para quem instala. Int com 4 casas implícitas: `10000` = 1%, a MESMA convenção de `discountPercent`. É o padrão do cadastro, e a linha do documento pode sobrepô-lo (ver `QuoteServiceItemWriteRequest.electricianPercent`)."
+          },
+          "type": {
+            "type": ["null", "string"],
+            "description": "`Serv_tipo`. **Texto livre, e é assim de propósito.** O legado o guarda em `varchar(12)` sem FK e sem tabela de domínio, e o dump de schema não traz linhas: publicar `enum` ou kind de `catalog-lookups` aqui seria inventar o vocabulário em vez de lê-lo. Vira lista de apoio quando houver dado na mão para escrever a lista — e essa é mudança de contrato, não de servidor."
+          },
+          "installationMinutes": {
+            "type": ["null", "integer"],
+            "format": "int32",
+            "description": "`Serv_tempoInstalacao` — quanto tempo a instalação leva, insumo da agenda. **A UNIDADE é decisão desta publicação, não leitura do legado:** lá a coluna é `int` e não diz se conta minuto ou hora. MINUTOS porque é a unidade que não perde informação nas duas leituras possíveis. A carga precisa da conferência com quem opera antes de multiplicar por 60."
+          },
+          "nfseCode": {
+            "type": ["null", "string"],
+            "description": "`Serv_NFSECodigo` — o código do serviço na NFS-e, que é lista MUNICIPAL. Viaja como texto porque tem ponto (`7.02`) e porque cada município publica a sua; validá-lo aqui exigiria a tabela do município da empresa, que este contrato ainda não tem."
+          },
+          "productGroup": {
+            "type": ["null", "string"],
+            "description": "`GrupoProduto_codigo` — o grupo, para relatório e para a NFS-e. Texto, e não par `id`+`name`, pela mesma razão que `QuoteItemDto.productGroup` já é texto: não existe kind `GRUPO_PRODUTO` em `catalog-lookups`. É dívida declarada, e ela aparece nos dois lugares ao mesmo tempo quando for paga."
+          },
+          "priceLocked": {
+            "type": "boolean",
+            "description": "`Serv_NaoAtualizarValor` — a linha nova do documento NÃO puxa o preço do cadastro; quem digita o valor é o operador. Bit nulável no legado, booleano aqui: `null` e `false` significam a mesma coisa, e três estados num campo de dois seria estado que ninguém sabe ler."
+          },
+          "delivery": {
+            "type": "boolean",
+            "description": "`Serv_Entrega` — este serviço É a entrega (frete), não instalação. É o que separa o 1001 = FRETE do legado do resto, e o que a impressão do documento usa para pôr a linha no lugar certo."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "`Serv_situacao` (`char(1)`) virado booleano — padrão 8, desativação lógica."
+          }
+        }
+      },
+      "ServiceWriteRequest": {
+        "description": "Proposto. Corpo de criação e de alteração. **`PUT` substitui o registro INTEIRO**: campo ausente APAGA, não preserva. Sem `id`.",
+        "required": [
+          "code",
+          "description",
+          "priceCents",
+          "electricianPercent",
+          "priceLocked",
+          "delivery",
+          "active"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": ["null", "string"]
+          },
+          "description": {
+            "type": ["null", "string"]
+          },
+          "priceCents": {
+            "type": ["null", "integer"],
+            "format": "int64",
+            "description": "Em centavos."
+          },
+          "electricianPercent": {
+            "type": ["null", "integer"],
+            "format": "int32",
+            "description": "Int com 4 casas implícitas: `10000` = 1%."
+          },
+          "type": {
+            "type": ["null", "string"]
+          },
+          "installationMinutes": {
+            "type": ["null", "integer"],
+            "format": "int32",
+            "description": "Em minutos — ver `ServiceDto`."
+          },
+          "nfseCode": {
+            "type": ["null", "string"]
+          },
+          "productGroup": {
+            "type": ["null", "string"]
+          },
+          "priceLocked": {
+            "type": ["null", "boolean"]
+          },
+          "delivery": {
+            "type": ["null", "boolean"]
+          },
+          "active": {
+            "type": ["null", "boolean"]
+          }
+        }
+      },
+      "PagedResultOfServiceDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceDto"
             }
           },
           "total": {
@@ -9364,6 +10419,315 @@
             }
           },
           "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PaymentTermInstallmentDto": {
+        "required": ["number", "daysAfterIssue", "percent", "amountCents"],
+        "type": "object",
+        "description": "Proposto. Uma PARCELA da condição — `Forma_Pagamento_Parcela` do legado, PK `(Fpg_codigo, Fpp_parcela)`. Não tem id: a identidade dela é o par condição + `number`, e é por isso que ela viaja embutida (ver `ListPaymentTerms`).",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Ordinal da parcela dentro da condição, 1-based e único nela — `Fpp_parcela`. É a ordem de exibição e a metade legível da chave."
+          },
+          "daysAfterIssue": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Dias corridos entre a EMISSÃO do documento e o vencimento desta parcela — `Fpp_dias`. Absoluto, não incremental: `30/60/90` são três linhas com 30, 60 e 90.\n\n`Fpg_DiasPrimeiraParcela` e `Fpg_DiasEntreParcelas` do cabeçalho do legado ficaram de fora porque são o GERADOR destas linhas, não dado a mais — guardar os dois lados deixaria duas verdades sobre o mesmo vencimento, e a tela que edita uma parcela do meio quebraria a fórmula sem ninguém ver. Entrada à vista é uma parcela com `0`."
+          },
+          "percent": {
+            "type": ["null", "integer"],
+            "format": "int32",
+            "description": "Fatia do total, int com 4 casas implícitas — `1000000` = 100%, `500000` = 50%. Mesma escala de `QuoteDetailDto.discountPercent`. `null` quando a parcela é de valor fixo."
+          },
+          "amountCents": {
+            "type": ["null", "integer"],
+            "format": "int64",
+            "description": "Valor fixo da parcela, em centavos — a entrada de R$ 500 que não é fração do total. `null` quando a parcela é percentual."
+          }
+        }
+      },
+      "PaymentTermDto": {
+        "required": ["id", "name", "active", "installmentCount", "installments"],
+        "type": "object",
+        "description": "Proposto. Uma CONDIÇÃO DE PAGAMENTO da empresa ativa — `Forma_Pagamento` do legado.\n\n**O que ficou de fora, e por quê.** O legado carrega na condição seis colunas de desconto/acréscimo (`Fpg_desconto`, `Fpg_acrescimo` e os pares `_lu`/`_ma`/`_se`) e mais a tabela `Forma_PagamentoGrupProd`, com desconto e acréscimo por GRUPO DE PRODUTO. **Nada disso entra aqui, e a razão é que não há em que pendurar:** grupo de produto não é entidade neste contrato — ele existe como `QuoteItemDto.productGroup`, TEXTO livre digitado na linha do orçamento. Um ajuste por grupo precisaria de um id, e casar por texto faria \"PENDENTES\" e \"Pendentes\" renderem descontos diferentes no mesmo documento.\n\nFica como dívida DECLARADA, não como esquecimento: quando o grupo de produto virar cadastro com id, o ajuste por grupo entra pendurado nele — e é lá que ele pertence, porque o desconto é do par (condição, grupo) e não da condição.\n\n**E há uma SEGUNDA verdade sobre condição de pagamento neste contrato, hoje:** `PartnerDto.paymentTerms` é `string` livre, sem descrição — a condição habitual do parceiro, digitada. Ela NÃO foi trocada por `paymentTermId` aqui de propósito: o campo é do VÍNCULO do parceiro com a empresa, converter texto em id é migração de dado (e escolha de para qual condição cada texto aponta), e fazer as duas coisas na mesma PR deixaria a segunda sem quem a revisasse. Enquanto isso não acontece, as duas convivem e o documento manda: quem grava orçamento escolhe `paymentTermId`, e o texto do parceiro é sugestão para quem digita.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Como o operador a chama — `Fpg_descricao`. Único na empresa (409 no repetido)."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "Desativação lógica — `Fpg_situacao` (A/I). Condição inativa sai do combo e continua legível nos documentos que a usaram."
+          },
+          "installmentCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Quantas parcelas a condição tem — `Fpg_quantidade`. DERIVADO de `installments`, calculado pelo servidor, e por isso não existe na escrita.\n\nEle é redundante de propósito: existe porque é COLUNA de grade e chave de `sortBy`, e ordenar por tamanho de array não é coisa que a fronteira de listagem saiba fazer. No legado os dois lados podiam divergir (a coluna era gravada à mão); aqui não podem, e é essa a diferença que justifica manter o campo em vez de copiar a coluna."
+          },
+          "installments": {
+            "type": "array",
+            "description": "As parcelas, em ordem de `number`.",
+            "items": {
+              "$ref": "#/components/schemas/PaymentTermInstallmentDto"
+            }
+          }
+        }
+      },
+      "PaymentTermInstallmentWriteRequest": {
+        "required": ["number", "daysAfterIssue"],
+        "type": "object",
+        "description": "Proposto. Uma parcela no corpo de escrita.\n\n**Mesma forma do DTO, e ainda assim schema próprio:** o dia em que a leitura ganhar campo derivado (como `installmentCount` já é na condição), reusar o DTO na escrita deixaria o cliente mandando o que o servidor calcula, e o Fastify o apagaria em silêncio.\n\n**Exatamente UM entre `percent` e `amountCents`.** Os dois preenchidos, ou nenhum, é **400** com `fields[]` apontando a linha — nunca \"vale o percentual e ignora o valor\", que é a aparadura silenciosa que faz o operador conferir a soma e não achar o erro.",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "daysAfterIssue": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "percent": {
+            "type": ["null", "integer"],
+            "format": "int32"
+          },
+          "amountCents": {
+            "type": ["null", "integer"],
+            "format": "int64"
+          }
+        }
+      },
+      "PaymentTermWriteRequest": {
+        "required": ["name", "active", "installments"],
+        "type": "object",
+        "description": "Proposto. Corpo de criação e de alteração. **`PUT` substitui a condição INTEIRA**, parcelas junto. Sem `id` e sem `installmentCount` (o servidor deriva).\n\n**Três recusas, e nenhuma delas apara em silêncio** (todas 400, com `fields[]`):\n\n1. `installments` VAZIO. Condição sem parcela não diz quando se paga; \"à vista\" é uma parcela com `daysAfterIssue: 0` e `percent: 1000000`, que é dado, não ausência de dado.\n2. `number` repetido ou com buraco na sequência. A chave do legado é `(condição, número)`, e uma sequência `1,2,4` não tem leitura única na hora de imprimir.\n3. Parcelas todas percentuais cuja soma não fecha **exatamente** `1000000` (100%). Somar 99,99% e deixar o resto para o arredondamento do servidor põe centavo órfão num documento assinado.\n\n**Misturar percentual e valor fixo na mesma condição também é 400**, e essa é a única das quatro que é dívida e não regra: o legado permite (`Fpp_porc_valor` e `Fpp_PorcentagemDoTotal` convivem na linha), mas a ordem de aplicação — se o fixo sai do total antes de os percentuais incidirem, e o que acontece quando o fixo é maior que o total — **não foi decidida por ninguém**. Publicar uma regra de arredondamento aqui a fixaria no servidor para sempre. Recusar deixa a falta visível.",
+        "properties": {
+          "name": {
+            "type": ["null", "string"]
+          },
+          "active": {
+            "type": ["null", "boolean"]
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentTermInstallmentWriteRequest"
+            }
+          }
+        }
+      },
+      "PagedResultOfPaymentTermDto": {
+        "required": ["rows", "total"],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentTermDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InstallmentPolicyDto": {
+        "required": ["minTotalToInstallCents", "minInstallmentCents", "maxInstallments"],
+        "type": "object",
+        "description": "Proposto. Os três limites de parcelamento — e o mesmo schema serve para o CARIMBO no documento (`QuoteDetailDto.installmentPolicy`), porque é literalmente o valor que valia na gravação.\n\n**Nenhum campo é anulável, e é decisão.** \"Sem teto\" seria um segundo modo de ler o mesmo campo, e o legado não o tem: `Par_QuantMaxParcela` é sempre um número. Quem não quer teto grava um alto.\n\n---\n\n**DECISÃO PENDENTE — org × empresa, e ela está aqui em cima da mesa.**\n\nNo legado os dois níveis DISCORDAM, e não por descuido de leitura: `Forma_Pagamento` tem `Emp_codigo` (condição é por empresa), enquanto `Paramentros` — a tabela onde os três limites moram — tem **uma linha, sem chave primária e sem `Emp_codigo`**, ou seja, vale para a instalação inteira.\n\nPublicado aqui **por empresa ativa**, por dois motivos: o isolamento do Cabinet é por `tenant_id` e uma tabela sem ele seria a segunda global do repo (`catalog_lookups` é a primeira, e cada uma custa uma exceção à RLS); e um limite que governa uma tabela POR EMPRESA não se sustenta acima dela — a empresa que precisasse de 10× não teria como, sem mudar o limite das outras.\n\nSe o user decidir org, o que muda é onde a linha mora: a LEITURA continua sendo \"a política da empresa ativa\", então nenhum caminho deste contrato muda. E em qualquer das duas, o carimbo no documento é o que protege o histórico.",
+        "properties": {
+          "minTotalToInstallCents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total mínimo do documento para que ele possa ser parcelado — `par_ParcelarVlAcima` (R$ 100 na Vertz = `10000`). Abaixo dele, só condição de parcela única."
+          },
+          "minInstallmentCents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Valor mínimo de CADA parcela — `Par_VlMinParcela` (R$ 50 = `5000`). É o limite que corta o plano na prática: um total de R$ 240 em 6× dá R$ 40 e não passa."
+          },
+          "maxInstallments": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Teto de parcelas — `Par_QuantMaxParcela` (6 na Vertz)."
+          }
+        }
+      },
+      "InstallmentPolicyWriteRequest": {
+        "required": ["minTotalToInstallCents", "minInstallmentCents", "maxInstallments"],
+        "type": "object",
+        "description": "Proposto. Os três, todos obrigatórios — `PUT` de singleton substitui a política inteira, e política pela metade não tem leitura.",
+        "properties": {
+          "minTotalToInstallCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "minInstallmentCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maxInstallments": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DocumentInstallmentDto": {
+        "required": ["number", "dueDate", "amountCents"],
+        "type": "object",
+        "description": "Proposto. Uma parcela DO DOCUMENTO — o plano já resolvido em datas e centavos, não mais a regra.\n\n**Um schema só para orçamento e pedido**, ao contrário de `QuoteEnvironmentDto`/`OrderEnvironmentDto`. Aqueles são duas coisas que já divergem; esta é a MESMA conta a partir da MESMA condição, e duas cópias idênticas seriam dois lugares para mudar quando a soma dos centavos mudar de regra.",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Ordinal, 1-based."
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Vencimento resolvido: `issuedAt` + `daysAfterIssue` da parcela da condição. Data, não instante — parcela vence no DIA."
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Valor da parcela em centavos, já resolvido. A soma das parcelas é `totalCents` EXATA: a sobra do arredondamento vai para a ÚLTIMA, que é onde o legado a põe e onde ela é conferível a olho contra o total impresso."
+          }
+        }
+      },
+      "QuoteGroupDiscountDto": {
+        "description": "Proposto. Uma linha de desconto por grupo de produto — `VendaDesconto` do legado (300.337 linhas). Vive DENTRO do documento, como ambiente e item: não tem identidade fora dele, e sub-recurso por linha faria um `Gravar` virar N requisições sem transação entre elas.\n\n**Ficaram de fora, e a omissão é declarada:** `VenDesc_DescontoValor` (desconto digitado em dinheiro) seria uma segunda forma de dizer a mesma coisa que `discountPercent`, e conviver com as duas exige uma regra de desempate que a extração não fixou; `VenDesc_DescPorcUsuario` (o percentual que o usuário pediu, ao lado do que valeu) só faz sentido junto com a regra que os separa — o teto — e essa regra é do servidor. Entram quando houver decisão escrita, não antes.",
+        "required": [
+          "productGroupId",
+          "productGroupName",
+          "discountPercent",
+          "subtotalCents",
+          "discountCents",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "productGroupId": {
+            "description": "Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "productGroupName": {
+            "description": "Nome do grupo CONGELADO na emissão, pelo mesmo motivo de `QuoteEnvironmentDto.name`: renomear o grupo no catálogo não pode reescrever orçamento fechado.",
+            "type": "string"
+          },
+          "discountPercent": {
+            "description": "Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "subtotalCents": {
+            "description": "Soma das linhas do grupo ANTES do desconto (`VenDesc_ValorGrupo`), em centavos. Calculado pelo servidor.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountCents": {
+            "description": "Quanto o desconto tirou, em centavos. Calculado pelo servidor, e não refeito na tela: percentual de 4 casas sobre centavos arredonda, e a conta refeita no cliente erra o último centavo em parte dos casos — o total do documento deixaria de fechar com a soma dos grupos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCents": {
+            "description": "Total do grupo depois do desconto (`VenDesc_ValorGrupoDesc`), em centavos. Calculado pelo servidor.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "description": "Quantidade somada das linhas do grupo (`VenDesc_Quantidade`), até 3 casas. Calculada pelo servidor.",
+            "type": ["number", "null"],
+            "format": "double"
+          }
+        }
+      },
+      "QuoteGroupDiscountWriteRequest": {
+        "description": "Proposto. Uma linha de desconto por grupo na ESCRITA — só o que o operador decide: o grupo e o percentual. `subtotalCents`, `discountCents`, `totalCents` e `quantity` são do servidor, como `totalCents` do item: a tela que os mandasse estaria propondo o próprio total.",
+        "required": ["productGroupId", "discountPercent"],
+        "type": "object",
+        "properties": {
+          "productGroupId": {
+            "description": "Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "discountPercent": {
+            "description": "Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.",
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OrderGroupDiscountDto": {
+        "description": "Proposto. Uma linha de desconto por grupo de produto — `VendaDesconto` do legado (300.337 linhas). Vive DENTRO do documento, como ambiente e item: não tem identidade fora dele, e sub-recurso por linha faria um `Gravar` virar N requisições sem transação entre elas.\n\n**Ficaram de fora, e a omissão é declarada:** `VenDesc_DescontoValor` (desconto digitado em dinheiro) seria uma segunda forma de dizer a mesma coisa que `discountPercent`, e conviver com as duas exige uma regra de desempate que a extração não fixou; `VenDesc_DescPorcUsuario` (o percentual que o usuário pediu, ao lado do que valeu) só faz sentido junto com a regra que os separa — o teto — e essa regra é do servidor. Entram quando houver decisão escrita, não antes.",
+        "required": [
+          "productGroupId",
+          "productGroupName",
+          "discountPercent",
+          "subtotalCents",
+          "discountCents",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "productGroupId": {
+            "description": "Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "productGroupName": {
+            "description": "Nome do grupo CONGELADO na emissão, pelo mesmo motivo de `OrderEnvironmentDto.name`: renomear o grupo no catálogo não pode reescrever orçamento fechado.",
+            "type": "string"
+          },
+          "discountPercent": {
+            "description": "Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.",
+            "type": "integer",
+            "format": "int32"
+          },
+          "subtotalCents": {
+            "description": "Soma das linhas do grupo ANTES do desconto (`VenDesc_ValorGrupo`), em centavos. Calculado pelo servidor.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "discountCents": {
+            "description": "Quanto o desconto tirou, em centavos. Calculado pelo servidor, e não refeito na tela: percentual de 4 casas sobre centavos arredonda, e a conta refeita no cliente erra o último centavo em parte dos casos — o total do documento deixaria de fechar com a soma dos grupos.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCents": {
+            "description": "Total do grupo depois do desconto (`VenDesc_ValorGrupoDesc`), em centavos. Calculado pelo servidor.",
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "description": "Quantidade somada das linhas do grupo (`VenDesc_Quantidade`), até 3 casas. Calculada pelo servidor.",
+            "type": ["number", "null"],
+            "format": "double"
+          }
+        }
+      },
+      "OrderGroupDiscountWriteRequest": {
+        "description": "Proposto. Uma linha de desconto por grupo na ESCRITA — só o que o operador decide: o grupo e o percentual. `subtotalCents`, `discountCents`, `totalCents` e `quantity` são do servidor, como `totalCents` do item: a tela que os mandasse estaria propondo o próprio total.",
+        "required": ["productGroupId", "discountPercent"],
+        "type": "object",
+        "properties": {
+          "productGroupId": {
+            "description": "Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.",
+            "type": "string",
+            "format": "uuid"
+          },
+          "discountPercent": {
+            "description": "Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.",
             "type": "integer",
             "format": "int32"
           }

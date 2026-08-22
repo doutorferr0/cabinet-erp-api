@@ -156,6 +156,22 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // dia em que existir escrita aqui (permissão criada em runtime), a conta é de
   // quem a criar abrir a linha de propósito. A LEITURA não passa por esta coluna
   // em momento nenhum: quem tem vínculo lê.
+  // SERVIÇO, CONDIÇÃO DE PAGAMENTO e POLÍTICA DE PARCELAMENTO chegaram pelo
+  // contrato (web#307/#308/#309) e ainda não têm handler — respondem 501, e o
+  // nome delas está em `AINDA_SEM_HANDLER`, com dono. A linha existe porque a
+  // guarda cobra linha por caminho do contrato, não porque a política já foi
+  // decidida: nasce FECHADA, como as de baixo.
+  //
+  // FECHADA e não `operator-full` por herança do vizinho, que é o defeito que a
+  // #66 pagou uma vez: quem implementar a rota decide a ação de propósito, e
+  // `sistema:administrar` é ruidoso o bastante para não passar despercebido. O
+  // candidato óbvio de serviço é `produtos:editar` — e é exatamente por ser
+  // óbvio que ele não entra aqui sem alguém olhar: serviço não é produto (é a
+  // decisão 1 da web#308), e a condição de pagamento não é nem uma coisa nem
+  // outra.
+  ['/api/services', PERMISSAO_RESERVADA],
+  ['/api/payment-terms', PERMISSAO_RESERVADA],
+  ['/api/installment-policy', PERMISSAO_RESERVADA],
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
