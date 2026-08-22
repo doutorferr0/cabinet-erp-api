@@ -18,6 +18,12 @@
  * | alterar orçamento cancelado | **409** | o contrato diz "é 409, não 400" |
  * | cancelar duas vezes | **409** | |
  * | corpo inválido | **400 + `fields[]`** | erro ao lado do controle, não frase solta |
+ * | corpo válido que pede EXCEÇÃO sem ter a permissão | **403** | `./especiais.ts` |
+ *
+ * A última linha é a fase 1 das permissões especiais: desconto acima do teto e
+ * valor diferente do de tabela deixaram de ser 400 para todo mundo e passaram a
+ * depender de QUEM pede. O mesmo corpo grava para um papel e é recusado para
+ * outro — e quando grava, fica registrado em `audit_log`.
  *
  * **O detalhe sem empresa ativa é 404, e não o 409 de `GET /api/products/{id}`.**
  * Não é incoerência minha: `GetProduct` declara 409 no contrato e `GetQuote` não
@@ -60,7 +66,6 @@ import {
   type ItemParaCalculo,
   type ModoDeDesconto,
   milesimosDaQuantidade,
-  TETO_DE_DESCONTO,
   validadePadrao,
 } from './calculo.ts'
 import {
@@ -75,6 +80,7 @@ import {
   recorteDaListagem,
   situacaoDe,
 } from './consulta.ts'
+import { auditarOverrides, conferirEspeciais, type VendaParaConferir } from './especiais.ts'
 
 type AmbienteDoCorpo = { code?: string; name?: string; order?: number }
 
@@ -179,6 +185,9 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         documento.totalCents,
         documento.issuedAt ?? hoje(),
       )
+      // Corpo válido; falta saber se ele pede EXCEÇÃO — desconto acima do teto,
+      // valor diferente do de tabela. Recusa com 403 aqui, antes do INSERT.
+      const excecoes = await conferirEspeciais(cliente, req.poder, comoVenda(documento))
 
       // O número vem do `DEFAULT nextval(...)` — nunca de `MAX(number)+1`, que é
       // como o legado dava o mesmo número a dois operadores simultâneos.
@@ -195,6 +204,7 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
       const id = rows[0]?.id as string
       await gravarCorpo(cliente, empresa, id, documento)
       await gravarPlano(cliente, 'quote', empresa, id, bloco)
+      auditarOverrides(req, id, excecoes)
       return reply.code(201).send(await documentoInteiro(cliente, id))
     },
 
@@ -214,6 +224,7 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         documento.totalCents,
         documento.issuedAt ?? hoje(),
       )
+      const excecoes = await conferirEspeciais(cliente, req.poder, comoVenda(documento))
 
       // PUT substitui o documento INTEIRO. `customer_name` é regravado com o
       // nome de agora: é a emissão que congela, e esta É a emissão corrente.
@@ -241,6 +252,7 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
       await apagarPlano(cliente, 'quote', id)
       await gravarCorpo(cliente, empresa, id, documento)
       await gravarPlano(cliente, 'quote', empresa, id, bloco)
+      auditarOverrides(req, id, excecoes)
       return reply.send(await documentoInteiro(cliente, id))
     },
 
@@ -263,6 +275,18 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
       return reply.send(await documentoInteiro(cliente, id))
     },
   }
+}
+
+/**
+ * O documento validado, na forma que `./especiais.ts` confere.
+ *
+ * `documento.itens` são os itens que SOBREVIVERAM à validação, e a conversão só
+ * é honesta porque `conferir` já lançou 400 se algum caiu: com item reprovado no
+ * meio, o índice daqui deixaria de ser o índice do corpo e o 403 apontaria para
+ * a linha errada na tela.
+ */
+function comoVenda(documento: Documento): VendaParaConferir {
+  return { discountPercent: documento.discountPercent, itens: documento.itens.map((i) => i.bruto) }
 }
 
 // --- leitura ------------------------------------------------------------------
@@ -318,9 +342,10 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
       message: 'No modo `product` o desconto geral tem de ser zero — quem desconta é a linha.',
     })
   }
-  if (descontoGeral > TETO_DE_DESCONTO) {
-    erros.push({ path: 'discountPercent', message: mensagemDoTeto() })
-  }
+  // O TETO não é conferido aqui desde a fase 1 das permissões especiais: passar
+  // dele deixou de ser corpo inválido e virou exceção que alguém pode ter poder
+  // para autorizar (`./especiais.ts`). O que sobra nesta função é o absurdo —
+  // desconto negativo ou acima de 100% —, que papel nenhum autoriza.
   if (descontoGeral < 0n || descontoGeral > DESCONTO_TOTAL) {
     erros.push({ path: 'discountPercent', message: 'Desconto vai de 0 a 100%.' })
   }
@@ -436,9 +461,6 @@ function conferirItens(
     const desconto = BigInt(item.discountPercent ?? 0)
     if (desconto < 0n || desconto > DESCONTO_TOTAL) {
       erros.push({ path: onde('discountPercent'), message: 'Desconto vai de 0 a 100%.' })
-      valido = false
-    } else if (desconto > TETO_DE_DESCONTO) {
-      erros.push({ path: onde('discountPercent'), message: mensagemDoTeto() })
       valido = false
     } else if (modo === 'general' && desconto !== 0n) {
       erros.push({
@@ -564,10 +586,6 @@ async function conferirProfissional(
       message: 'Este parceiro não tem o papel de Profissional Externo.',
     })
   }
-}
-
-function mensagemDoTeto(): string {
-  return `O desconto ao cliente vai até ${Number(TETO_DE_DESCONTO) / 10_000}%.`
 }
 
 /** Data de HOJE em `YYYY-MM-DD`, que é o formato `date` do contrato. */

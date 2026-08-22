@@ -28,6 +28,7 @@
  * | escrita/cancelamento sem empresa | **409** | a borda para antes do handler |
  * | id que não existe nesta empresa | **404** | |
  * | alterar pedido cancelado | **409** | o contrato diz "é 409, não 400" |
+ * | corpo válido que pede EXCEÇÃO sem ter a permissão | **403** | `../orcamento/especiais.ts` |
  * | cancelar duas vezes | **409** | |
  * | converter orçamento cancelado | **409** | |
  * | converter duas vezes o mesmo orçamento | **409** | e o índice único segura a corrida |
@@ -65,8 +66,12 @@ import {
   type ItemParaCalculo,
   type ModoDeDesconto,
   milesimosDaQuantidade,
-  TETO_DE_DESCONTO,
 } from '../orcamento/calculo.ts'
+import {
+  auditarOverrides,
+  conferirEspeciais,
+  type VendaParaConferir,
+} from '../orcamento/especiais.ts'
 import {
   apagarPlano,
   type BlocoResolvido,
@@ -187,12 +192,16 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
         documento.totalCents,
         documento.issuedAt ?? hoje(),
       )
+      // Corpo válido; falta saber se ele pede EXCEÇÃO — desconto acima do teto,
+      // valor diferente do de tabela. Recusa com 403 aqui, antes do INSERT.
+      const excecoes = await conferirEspeciais(cliente, req.poder, comoVenda(documento))
 
       // Pedido lançado DIRETO: `quote_id` nulo, que o contrato prevê como caso
       // real ("o legado permite"). Quem tem origem nasce em `CreateOrderFromQuote`.
       const id = await gravarCabecalho(cliente, empresa, documento, null, bloco)
       await gravarCorpo(cliente, empresa, id, documento)
       await gravarPlano(cliente, 'order', empresa, id, bloco)
+      auditarOverrides(req, id, excecoes)
       return reply.code(201).send(await documentoInteiro(cliente, id))
     },
 
@@ -212,6 +221,7 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
         documento.totalCents,
         documento.issuedAt ?? hoje(),
       )
+      const excecoes = await conferirEspeciais(cliente, req.poder, comoVenda(documento))
 
       // PUT substitui o documento INTEIRO. **`quote_id` fica fora do UPDATE de
       // propósito** — é o único campo do cabeçalho que a escrita não alcança, e
@@ -237,6 +247,7 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
       await apagarPlano(cliente, 'order', id)
       await gravarCorpo(cliente, empresa, id, documento)
       await gravarPlano(cliente, 'order', empresa, id, bloco)
+      auditarOverrides(req, id, excecoes)
       return reply.send(await documentoInteiro(cliente, id))
     },
 
@@ -285,6 +296,13 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
         throw conflito('Este orçamento já foi convertido em pedido.', TIPO.pedidoJaConvertido)
       }
 
+      // **A conversão NÃO confere permissão especial de novo, e é decisão.** O
+      // corpo aqui não vem do cliente: vem do orçamento, que já passou pela
+      // conferência quando foi gravado — se ele tem 30% de desconto, alguém com
+      // `venda:desconto-acima-do-teto` autorizou aquilo, e o registro está no
+      // `audit_log`. Reexigir a permissão de quem CONVERTE faria a autorização
+      // valer para o documento e não valer para a consequência dele: o vendedor
+      // veria o orçamento aprovado pelo gerente e não conseguiria fechá-lo.
       const { cabecalho, ambientes, itens } = orcamento
       const { rows } = await cliente.query<{ id: string }>(
         // O bloco de PAGAMENTO é COPIADO, não recalculado — e a escolha merece a
@@ -396,6 +414,18 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
   }
 }
 
+/**
+ * O documento validado, na forma que `../orcamento/especiais.ts` confere.
+ *
+ * `documento.itens` são os itens que SOBREVIVERAM à validação, e a conversão só
+ * é honesta porque `conferir` já lançou 400 se algum caiu: com item reprovado no
+ * meio, o índice daqui deixaria de ser o índice do corpo e o 403 apontaria para
+ * a linha errada na tela.
+ */
+function comoVenda(documento: Documento): VendaParaConferir {
+  return { discountPercent: documento.discountPercent, itens: documento.itens.map((i) => i.bruto) }
+}
+
 // --- leitura ------------------------------------------------------------------
 
 async function documentoInteiro(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
@@ -448,9 +478,10 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
       message: 'No modo `product` o desconto geral tem de ser zero — quem desconta é a linha.',
     })
   }
-  if (descontoGeral > TETO_DE_DESCONTO) {
-    erros.push({ path: 'discountPercent', message: mensagemDoTeto() })
-  }
+  // O TETO não é conferido aqui desde a fase 1 das permissões especiais: passar
+  // dele deixou de ser corpo inválido e virou exceção que alguém pode ter poder
+  // para autorizar (`../orcamento/especiais.ts`). O que sobra nesta função é o
+  // absurdo — desconto negativo ou acima de 100% —, que papel nenhum autoriza.
   if (descontoGeral < 0n || descontoGeral > DESCONTO_TOTAL) {
     erros.push({ path: 'discountPercent', message: 'Desconto vai de 0 a 100%.' })
   }
@@ -559,9 +590,6 @@ function conferirItens(
     const desconto = BigInt(item.discountPercent ?? 0)
     if (desconto < 0n || desconto > DESCONTO_TOTAL) {
       erros.push({ path: onde('discountPercent'), message: 'Desconto vai de 0 a 100%.' })
-      valido = false
-    } else if (desconto > TETO_DE_DESCONTO) {
-      erros.push({ path: onde('discountPercent'), message: mensagemDoTeto() })
       valido = false
     } else if (modo === 'general' && desconto !== 0n) {
       erros.push({
@@ -687,10 +715,6 @@ async function conferirProfissional(
       message: 'Este parceiro não tem o papel de Profissional Externo.',
     })
   }
-}
-
-function mensagemDoTeto(): string {
-  return `O desconto ao cliente vai até ${Number(TETO_DE_DESCONTO) / 10_000}%.`
 }
 
 /** Data de HOJE em `YYYY-MM-DD`, que é o formato `date` do contrato. */

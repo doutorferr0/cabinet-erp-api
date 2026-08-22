@@ -560,7 +560,10 @@ export const org_role_permissions = pgTable(
       name: 'org_role_permissions_role_id_fkey',
     }).onDelete('cascade'),
     primaryKey({ columns: [table.role_id, table.permission], name: 'pk_org_role_permissions' }),
-    check('ck_org_role_permissions_formato', sql`(permission)::text ~ '^[a-z]+:[a-z]+$'::text`),
+    check(
+      'ck_org_role_permissions_formato',
+      sql`(permission)::text ~ '^[a-z]+:[a-z]+(-[a-z]+)*$'::text`,
+    ),
   ],
 )
 

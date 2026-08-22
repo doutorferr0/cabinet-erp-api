@@ -29,6 +29,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   PERMISSAO_RESERVADA,
   PERMISSOES,
+  PERMISSOES_FINAS,
   type Permissao,
   type Poder,
   poderPermite,
@@ -46,19 +47,32 @@ const SENHA = 'senha-de-teste-123'
 
 // --- 0. o catálogo não tem permissão que ninguém exige (sem banco) -------------
 
-/** Permissões declaradas no catálogo que nenhuma família de caminho exige. */
+/**
+ * Permissões declaradas no catálogo que ninguém exige.
+ *
+ * "Ninguém" tem duas metades desde as permissões especiais (api#84 fase 1 das
+ * exceções): a família de CAMINHO, que a borda confere antes do handler, e a
+ * condição de CORPO, que só o handler pode conferir porque depende do que foi
+ * mandado. A segunda entra por `finas`, e o que ela compra em troca da folga
+ * está em `tests/permissoes-especiais.test.ts`: lá cada entrada de
+ * `PERMISSOES_FINAS` é obrigada a ter cenário HTTP medindo 403 sem a permissão e
+ * sucesso com ela. Sem aquela metade, esta lista viraria a porta dos fundos por
+ * onde a fantasia volta.
+ */
 function permissoesSemDono(
   catalogo: readonly string[],
   matriz: ReadonlyArray<EntradaDaMatriz>,
+  finas: readonly string[] = [],
 ): string[] {
-  const exigidas = new Set(matriz.map(([, permissao]) => permissao as string))
+  const exigidas = new Set<string>(matriz.map(([, permissao]) => permissao as string))
+  for (const fina of finas) exigidas.add(fina)
   return catalogo.filter((permissao) => !exigidas.has(permissao)).sort()
 }
 
 describe('0. o catálogo e a matriz se cobrem', () => {
   it('toda permissão do catálogo é exigida por alguma família de caminho', () => {
     expect(
-      permissoesSemDono(PERMISSOES, MATRIZ),
+      permissoesSemDono(PERMISSOES, MATRIZ, PERMISSOES_FINAS),
       'Permissão declarada no catálogo que nenhum caminho exige. Ela aparece como checkbox na ' +
         'tela de papéis e desmarcá-la não muda nada — quem a desmarcou fica achando que fechou ' +
         'alguma coisa. Permissão nasce JUNTO do código que a exige: ou entra a linha na matriz ' +
@@ -80,7 +94,32 @@ describe('0. o catálogo e a matriz se cobrem', () => {
 
   it('o catálogo foi lido de verdade — tem permissão, não zero', () => {
     expect(PERMISSOES.length).toBeGreaterThanOrEqual(10)
-    expect(PERMISSOES.every((p) => /^[a-z]+:[a-z]+$/.test(p))).toBe(true)
+    // `modulo:acao-com-hifen` — o hífen entrou com `venda:desconto-acima-do-teto`.
+    // A chave continua sendo kebab de uma linha só: sem maiúscula, sem espaço,
+    // sem segundo `:`, porque o módulo do catálogo publicado sai do prefixo até
+    // o primeiro `:` (`src/modules/papeis/catalogo.ts`).
+    expect(PERMISSOES.every((p) => /^[a-z]+:[a-z]+(-[a-z]+)*$/.test(p))).toBe(true)
+  })
+
+  it('permissão FINA é do catálogo, e não tem linha na matriz', () => {
+    // As duas metades da mesma decisão. Uma fina fora de `PERMISSOES` seria
+    // texto solto que o tipo não cobre; uma fina COM linha na matriz teria duas
+    // autoridades decidindo o mesmo — a borda fecharia a família inteira para
+    // quem não a tem, que é o contrário do que "exceção" significa.
+    for (const fina of PERMISSOES_FINAS) {
+      expect(PERMISSOES as readonly string[], `${fina} fora do catálogo`).toContain(fina)
+      expect(
+        MATRIZ.some(([, permissao]) => permissao === fina),
+        `${fina} tem linha na matriz por caminho — exceção de corpo não fecha família`,
+      ).toBe(false)
+    }
+  })
+
+  it('a guarda da fina sabe reprovar — fina que ninguém confere continua órfã', () => {
+    // Prova que `finas` não é um passe livre: ela só cobre o que está NA lista.
+    expect(
+      permissoesSemDono(['venda:alterar-valor', 'venda:inventada'], [], ['venda:alterar-valor']),
+    ).toEqual(['venda:inventada'])
   })
 })
 
