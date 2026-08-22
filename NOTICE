@@ -17,9 +17,14 @@ Licença: Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
 Origem: https://github.com/apache/ofbiz-framework
         applications/datamodel/entitydef/party-entitymodel.xml
         applications/datamodel/entitydef/workeffort-entitymodel.xml
+        framework/security/entitydef/entitymodel.xml
 Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N papéis)
           `projects`, `plan_phases`, `plan_items` (WorkEffort — progresso e datas
           no próprio esforço; aqui SEM a recursão de `workEffortParentId`)
+          `org_roles`, `org_role_permissions` (SecurityGroup/SecurityGroupPermission —
+          permissão é LINHA numa tabela de ligação, não coluna no papel; aqui SEM a
+          vigência `fromDate`/`thruDate` e com o catálogo de permissões fixo no
+          código, não em `SecurityPermission`)
 
 --------------------------------------------------------------------------------
 InvenTree

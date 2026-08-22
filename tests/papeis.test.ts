@@ -25,7 +25,8 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { alcanca, PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
+import { PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
+import { PERMISSAO_RESERVADA, PERMISSOES, TEMPLATES } from '../src/core/auth/permissoes.ts'
 import { protegerSenha } from '../src/core/auth/senha.ts'
 import {
   classificar,
@@ -58,7 +59,7 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
     expect(semLinha).toEqual([])
   })
 
-  it('todo caminho de `/api` declara um papel; `/auth` e `/health` não declaram nenhum', async () => {
+  it('todo caminho de `/api` declara uma AÇÃO; `/auth` e `/health` não declaram nenhuma', async () => {
     const contrato = JSON.parse(
       await readFile(path.resolve(import.meta.dirname, '../contracts/openapi-v1.json'), 'utf8'),
     ) as { paths: Record<string, unknown> }
@@ -67,31 +68,28 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
       const exigencia = classificar(caminho)
       if (caminho.startsWith('/api')) {
         expect(exigencia.dominio, caminho).toBe(true)
-        expect(exigencia.papelParaEscrever, caminho).not.toBeNull()
+        expect(exigencia.permissaoParaEscrever, caminho).not.toBeNull()
       } else {
         // Trocar a PRÓPRIA senha e escolher a PRÓPRIA empresa ativa não são poder
         // sobre dado de ninguém — e `/auth/change-password` precisa funcionar
         // exatamente quando o resto está bloqueado.
         expect(exigencia.dominio, caminho).toBe(false)
-        expect(exigencia.papelParaEscrever, caminho).toBeNull()
+        expect(exigencia.permissaoParaEscrever, caminho).toBeNull()
       }
     }
   })
 
-  it('a escala é aninhada: quem escreve mais escreve tudo o que o menor escreve', () => {
-    // A escala linear só é honesta enquanto a matriz for aninhada. No dia em que
-    // um papel puder X e não Y enquanto outro puder Y e não X, este caso continua
-    // passando e o desenho para de servir — por isso ele está aqui escrito como
-    // afirmação, e não escondido num comentário.
-    const ordem: Papel[] = ['viewer', 'operator-sales', 'operator-full', 'admin', 'owner']
-    expect([...PAPEIS].sort()).toEqual([...ordem].sort())
-    for (let i = 0; i < ordem.length; i++) {
-      for (let j = 0; j < ordem.length; j++) {
-        const maior = ordem[i] as Papel
-        const menor = ordem[j] as Papel
-        expect(alcanca(maior, menor), `${maior} >= ${menor}`).toBe(i >= j)
-      }
-    }
+  it('os cinco papéis do contrato são exatamente os cinco templates da `0031`', () => {
+    // O elo da COMPAT, e ele é de presença: papel que a escrita de vínculo aceita
+    // e que não tem template não resolve permissão nenhuma — a pessoa vinculada
+    // com ele para de escrever em silêncio. A FK da `0031` recusaria o INSERT,
+    // mas só depois de a tela ter oferecido o papel.
+    //
+    // A escala numérica que morava aqui foi embora com a issue #84. A afirmação
+    // de que a conversão preservou o comportamento dos cinco está em
+    // `tests/permissoes.test.ts`, com a matriz antiga congelada lá dentro —
+    // aqui ela seria a mesma tabela escrita duas vezes.
+    expect([...PAPEIS].sort()).toEqual(TEMPLATES.map((t) => t.slug).sort())
   })
 
   /**
@@ -167,9 +165,9 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
     it('acusa o prefixo repetido, dizendo em que linhas ele está', () => {
       expect(
         prefixosRepetidos([
-          ['/api/quotes', 'operator-sales'],
-          ['/api/works', 'operator-sales'],
-          ['/api/works', 'operator-full'],
+          ['/api/quotes', 'orcamento:editar'],
+          ['/api/works', 'obras:editar'],
+          ['/api/works', 'produtos:editar'],
         ]),
       ).toEqual(['/api/works (linhas 1 e 2)'])
     })
@@ -177,8 +175,8 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
     it('acusa a entrada sombreada, nomeando quem a sombreia', () => {
       expect(
         entradasInalcancaveis([
-          ['/api/partners', 'operator-sales'],
-          ['/api/partners/{partnerId}/contacts', 'admin'],
+          ['/api/partners', 'parceiros:editar'],
+          ['/api/partners/{partnerId}/contacts', 'colaboradores:gerenciar'],
         ]),
       ).toEqual([
         '/api/partners/{partnerId}/contacts (linha 1) nunca é alcançado — /api/partners vem antes',
@@ -188,16 +186,16 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
     it('a MESMA dupla na ordem certa não acusa nada — específico ANTES do amplo', () => {
       expect(
         entradasInalcancaveis([
-          ['/api/partners/{partnerId}/contacts', 'admin'],
-          ['/api/partners', 'operator-sales'],
+          ['/api/partners/{partnerId}/contacts', 'colaboradores:gerenciar'],
+          ['/api/partners', 'parceiros:editar'],
         ]),
       ).toEqual([])
     })
 
     it('sombra e repetição não se confundem: cada uma acusa só o que é seu', () => {
       const matriz: EntradaDaMatriz[] = [
-        ['/api/works', 'operator-sales'],
-        ['/api/works', 'operator-sales'],
+        ['/api/works', 'obras:editar'],
+        ['/api/works', 'obras:editar'],
       ]
       // Prefixo igual é REPETIÇÃO, não sombra — senão a mesma linha sairia
       // nomeada duas vezes, em dois casos diferentes, e quem lesse a falha
@@ -212,56 +210,73 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
    * cada um mata um mutante que sobrevivia à bateria inteira. Sobreviver aqui é
    * o mesmo defeito da guarda que fica verde para sempre — a diferença é que o
    * Stryker sabe dizer QUAL afirmação faltava.
+   *
+   * Os três foram PORTADOS na #84, quando a coluna da direita da matriz deixou
+   * de ser um degrau e virou uma AÇÃO. O mutante que cada um mata é o mesmo, e
+   * o estrago também: continua sendo a família que recusa todo mundo em
+   * silêncio. Trocá-los por nada teria devolvido a cobertura que o Stryker
+   * acabara de medir.
    */
 
-  it('toda entrada da matriz declara um papel que existe — papel vazio recusa em silêncio', () => {
-    // O mutante: trocar `'operator-sales'` por `''` numa linha da matriz. Ele
+  it('toda entrada da matriz declara uma AÇÃO do catálogo — ação vazia recusa em silêncio', () => {
+    // O mutante: trocar `'orcamento:editar'` por `''` numa linha da matriz. Ele
     // sobrevivia em OITO famílias (`/api/quotes`, `/api/orders`, `/api/crm`,
     // `/api/works`, `/api/activities`, `/api/tasks`, `/api/todos`,
     // `/api/variants`) — as que a bateria não escreve por HTTP.
     //
-    // E o estrago é real: `alcanca(papel, '')` lê `NIVEL['']`, que é `undefined`,
-    // e `4 >= undefined` é `false`. A família inteira passa a recusar TODO
-    // mundo, `owner` incluído, com o 403 de papel insuficiente. Fecha em vez de
-    // abrir — ruidoso, não permissivo —, mas ninguém descobre pela suíte.
-    const invalidas = MATRIZ.filter(([, papel]) => !(PAPEIS as readonly string[]).includes(papel))
+    // E o estrago é o mesmo de antes, por outro caminho: `poderPermite` pergunta
+    // se o conjunto CONTÉM a ação exigida, e nenhum papel contém `''`. A família
+    // inteira passa a recusar TODO mundo — menos quem tem `tudo`, porque papel
+    // de sistema nem chega a olhar o conjunto. Fecha em vez de abrir, mas
+    // ninguém descobre pela suíte.
+    const invalidas = MATRIZ.filter(
+      ([, permissao]) => !(PERMISSOES as readonly string[]).includes(permissao),
+    )
     expect(invalidas).toEqual([])
   })
 
-  it('a matriz casa por PREFIXO: sub-recurso herda o papel da família', () => {
-    // O mutante: `startsWith` virar `endsWith` em `papelDaFamilia`. Para o
+  it('a matriz casa por PREFIXO: sub-recurso herda a ação da família', () => {
+    // O mutante: `startsWith` virar `endsWith` em `permissaoDaFamilia`. Para o
     // caminho exato os dois concordam, e a bateria só escrevia em caminhos
     // exatos — por isso ele sobrevivia. Num sub-recurso eles divergem, e o
     // divergir é a decisão declarada no comentário da matriz:
     // `/api/quotes/{id}/cancel` é a mesma política de `/api/quotes`.
-    expect(classificar('/api/quotes/{quoteId}/cancel').papelParaEscrever).toBe('operator-sales')
-    expect(classificar('/api/partners/{partnerId}/contacts').papelParaEscrever).toBe(
-      'operator-sales',
+    expect(classificar('/api/quotes/{quoteId}/cancel').permissaoParaEscrever).toBe(
+      'orcamento:editar',
     )
-    expect(classificar('/api/products/{productId}/variants').papelParaEscrever).toBe(
-      'operator-full',
+    expect(classificar('/api/partners/{partnerId}/contacts').permissaoParaEscrever).toBe(
+      'parceiros:editar',
+    )
+    expect(classificar('/api/products/{productId}/variants').permissaoParaEscrever).toBe(
+      'produtos:editar',
     )
   })
 
-  it('caminho de domínio SEM linha na matriz cai em `owner` — a rede embaixo existe', () => {
-    // A rede de segurança de `papelDaFamilia` nunca era exercitada: todo caminho
-    // do contrato tem linha (o primeiro caso deste arquivo cobra isso), então o
-    // `?? 'owner'` ficava sem cobertura nenhuma. Dois mutantes viviam ali — o
-    // `'owner'` virando `''` e o `?.` virando `.` — e os dois mudam o que
-    // acontece com a rota que entrar amanhã sem passar pela matriz.
+  it('caminho de domínio SEM linha na matriz cai na ação reservada — a rede embaixo existe', () => {
+    // A rede de segurança de `permissaoDaFamilia` nunca era exercitada: todo
+    // caminho do contrato tem linha (o primeiro caso deste arquivo cobra isso),
+    // então o `?? PERMISSAO_RESERVADA` ficava sem cobertura nenhuma. Dois
+    // mutantes viviam ali — o valor do `??` e o `?.` virando `.` — e os dois
+    // mudam o que acontece com a rota que entrar amanhã sem passar pela matriz.
     const inventado = '/api/familia-que-ainda-nao-existe'
     expect(temLinhaNaMatriz(inventado)).toBe(false)
-    expect(classificar(inventado).papelParaEscrever).toBe('owner')
+    expect(classificar(inventado).permissaoParaEscrever).toBe(PERMISSAO_RESERVADA)
     expect(classificar(inventado).dominio).toBe(true)
   })
 
-  it('família sem escrita no contrato nasce fechada em `owner`', () => {
+  it('família sem escrita no contrato nasce FECHADA na ação reservada', () => {
     // `/api/projects` e `/api/dashboard` só têm GET hoje. A linha existe para que
     // a PRIMEIRA escrita ali seja uma decisão, e não um esquecimento.
-    expect(classificar('/api/projects').papelParaEscrever).toBe('owner')
-    expect(classificar('/api/dashboard/summary').papelParaEscrever).toBe('owner')
-    // Nem `admin` alcança — é o único degrau que sobra acima dele.
-    expect(alcanca('admin', 'owner')).toBe(false)
+    expect(classificar('/api/projects').permissaoParaEscrever).toBe(PERMISSAO_RESERVADA)
+    expect(classificar('/api/dashboard/summary').permissaoParaEscrever).toBe(PERMISSAO_RESERVADA)
+    // E "fechada" tem de ser verdade: nenhum papel montado por checkbox pode
+    // conter esta ação, hoje ou depois. Só papel de SISTEMA a alcança, e só
+    // porque papel de sistema alcança tudo.
+    const montados = TEMPLATES.filter((t) => !t.tudo)
+    expect(montados.length).toBeGreaterThan(0)
+    for (const t of montados) {
+      expect(t.permissoes, t.slug).not.toContain(PERMISSAO_RESERVADA)
+    }
   })
 })
 
@@ -483,14 +498,18 @@ describe('3b. `admin` e `owner`', () => {
     expect(r.statusCode, r.body).toBe(201)
   })
 
-  it('a recusa de `admin` não tem ROTA para acontecer hoje — é regra, não caso', () => {
-    // Honesto e declarado: o único degrau acima de `admin` é `owner`, e as duas
-    // famílias reservadas a ele (`/api/projects`, `/api/dashboard`) não têm
-    // escrita no contrato de hoje. Sem rota, não há caso HTTP para escrever —
-    // então a guarda aqui é a regra, e ela vira caso HTTP no dia em que a
-    // primeira escrita dessas famílias entrar no contrato.
-    expect(alcanca('admin', classificar('/api/projects').papelParaEscrever ?? 'owner')).toBe(false)
-    expect(alcanca('owner', classificar('/api/projects').papelParaEscrever ?? 'owner')).toBe(true)
+  it('`admin` deixou de parar num degrau acima — decisão do user, não acidente', () => {
+    // Até 2026-08-22 `admin` não alcançava as duas famílias reservadas ao
+    // `owner`. A issue #84 diz que `admin` é "acesso completo", e os dois viraram
+    // papel de SISTEMA — a diferença entre eles deixou de ser poder e passou a
+    // ser "dono da organização, não removível", que é regra de CRUD (fase 3).
+    //
+    // Nenhuma dessas famílias tem escrita no contrato de hoje, então não há
+    // caminho HTTP em que a mudança seja observável. Ela está escrita aqui
+    // porque é a ÚNICA diferença de comportamento da conversão, e o lugar de uma
+    // diferença declarada é um caso que reprova quando ela deixar de valer.
+    const sistema = TEMPLATES.filter((t) => t.tudo).map((t) => t.slug)
+    expect(sistema.sort()).toEqual(['admin', 'owner'])
   })
 })
 

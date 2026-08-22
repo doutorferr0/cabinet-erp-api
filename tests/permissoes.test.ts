@@ -1,0 +1,447 @@
+/**
+ * Permissão por AÇÃO — o que o papel do vínculo CONTÉM, e não em que degrau ele
+ * está.
+ *
+ * Este arquivo é o par de `papeis.test.ts`. Lá se mede que a matriz cobre o
+ * contrato e que a borda recusa; aqui se mede as três coisas que a troca de
+ * modelo (issue #84, decisão do user em 2026-08-22) precisa provar:
+ *
+ *   1. **O catálogo não tem fantasia.** Toda permissão declarada no código é
+ *      exigida por alguma família de caminho. Permissão que ninguém confere é
+ *      checkbox que não faz nada — e a tela da fase 2 mentiria para quem o
+ *      desmarcasse.
+ *   2. **A conversão preservou os cinco.** A matriz ANTIGA está congelada aqui
+ *      dentro, com a escala antiga junto, e cada par (papel, família) é conferido
+ *      contra o que os templates da `0031` concedem. É a compat, medida — não
+ *      prometida.
+ *   3. **O modelo novo é mesmo um conjunto, não uma escala disfarçada.** Um papel
+ *      criado por checkbox, que não é nenhum dos cinco, escreve numa família e é
+ *      recusado na outra. Sob escala linear isso não teria como acontecer.
+ *
+ * O que NÃO se mede aqui, e é de propósito: leitura. Ela não passa por permissão
+ * nenhuma — quem tem vínculo lê tudo da empresa em que tem vínculo, e o RLS já
+ * garante que "tudo" é só o da empresa declarada.
+ */
+
+import { randomUUID } from 'node:crypto'
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
+import {
+  PERMISSAO_RESERVADA,
+  PERMISSOES,
+  type Permissao,
+  type Poder,
+  poderPermite,
+  TEMPLATES,
+} from '../src/core/auth/permissoes.ts'
+import { protegerSenha } from '../src/core/auth/senha.ts'
+import { type EntradaDaMatriz, MATRIZ } from '../src/core/http/classificacao.ts'
+import { construirServidor } from '../src/core/http/servidor.ts'
+import { comEmpresa } from '../src/core/tenancy/contexto.ts'
+import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
+import { type Banco, subirBanco } from './apoio/banco.ts'
+
+const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
+const SENHA = 'senha-de-teste-123'
+
+// --- 0. o catálogo não tem permissão que ninguém exige (sem banco) -------------
+
+/** Permissões declaradas no catálogo que nenhuma família de caminho exige. */
+function permissoesSemDono(
+  catalogo: readonly string[],
+  matriz: ReadonlyArray<EntradaDaMatriz>,
+): string[] {
+  const exigidas = new Set(matriz.map(([, permissao]) => permissao as string))
+  return catalogo.filter((permissao) => !exigidas.has(permissao)).sort()
+}
+
+describe('0. o catálogo e a matriz se cobrem', () => {
+  it('toda permissão do catálogo é exigida por alguma família de caminho', () => {
+    expect(
+      permissoesSemDono(PERMISSOES, MATRIZ),
+      'Permissão declarada no catálogo que nenhum caminho exige. Ela aparece como checkbox na ' +
+        'tela de papéis e desmarcá-la não muda nada — quem a desmarcou fica achando que fechou ' +
+        'alguma coisa. Permissão nasce JUNTO do código que a exige: ou entra a linha na matriz ' +
+        'de `classificacao.ts`, ou a permissão sai do catálogo.',
+    ).toEqual([])
+  })
+
+  it('a guarda sabe reprovar — catálogo de mentira com permissão órfã', () => {
+    // Sem este caso, a guarda acima ficaria verde para sempre no dia em que
+    // `PERMISSOES` ou `MATRIZ` mudasse de forma e ela passasse a percorrer lista
+    // vazia. É o modo de falha que `tests/procedencia.test.ts` já pagou uma vez.
+    expect(
+      permissoesSemDono(
+        ['parceiros:editar', 'depositos:gerenciar'],
+        [['/api/partners', 'parceiros:editar']],
+      ),
+    ).toEqual(['depositos:gerenciar'])
+  })
+
+  it('o catálogo foi lido de verdade — tem permissão, não zero', () => {
+    expect(PERMISSOES.length).toBeGreaterThanOrEqual(10)
+    expect(PERMISSOES.every((p) => /^[a-z]+:[a-z]+$/.test(p))).toBe(true)
+  })
+})
+
+// --- 1. COMPAT: os cinco papéis escrevem exatamente onde escreviam ------------
+
+/**
+ * A matriz ANTIGA, congelada. Estado da `main` em 2026-08-22, antes da #84 —
+ * já com `/api/catalog-lookups` em `operator-full` (issue #66).
+ *
+ * Congelada e não importada de propósito: se ela viesse do código de hoje, este
+ * arquivo compararia a conversão consigo mesma e ficaria verde para sempre.
+ * Ela é a afirmação histórica do que o sistema fazia, e é contra ela que a compat
+ * se mede.
+ */
+const MATRIZ_ANTIGA: ReadonlyArray<readonly [string, Papel]> = [
+  ['/api/employees', 'admin'],
+  ['/api/catalog-lookups', 'operator-full'],
+  ['/api/products', 'operator-full'],
+  ['/api/variants', 'operator-full'],
+  ['/api/quotes', 'operator-sales'],
+  ['/api/orders', 'operator-sales'],
+  ['/api/crm', 'operator-sales'],
+  ['/api/partners', 'operator-sales'],
+  ['/api/works', 'operator-sales'],
+  ['/api/activities', 'operator-sales'],
+  ['/api/tasks', 'operator-sales'],
+  ['/api/todos', 'operator-sales'],
+  ['/api/projects', 'owner'],
+  ['/api/dashboard', 'owner'],
+]
+
+/** A escala antiga, congelada junto. Era `alcanca()` em `src/core/auth/papeis.ts`. */
+const NIVEL_ANTIGO: Record<Papel, number> = {
+  viewer: 0,
+  'operator-sales': 1,
+  'operator-full': 2,
+  admin: 3,
+  owner: 4,
+}
+const alcancava = (papel: Papel, minimo: Papel): boolean =>
+  NIVEL_ANTIGO[papel] >= NIVEL_ANTIGO[minimo]
+
+/**
+ * A ÚNICA diferença de comportamento que a conversão introduz, e ela é decisão
+ * do user: `admin` virou papel de sistema ("acesso completo") e passou a
+ * alcançar as duas famílias que a escala reservava só ao `owner`.
+ *
+ * Nenhuma das duas tem escrita no contrato de hoje, então não há caminho HTTP em
+ * que isso seja observável agora. Está aqui porque diferença declarada tem de
+ * viver num caso que reprova quando ela deixar de valer — e porque, no dia em
+ * que a primeira escrita de `/api/projects` entrar no contrato, quem a
+ * implementar precisa achar esta linha e decidir de novo.
+ */
+const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([
+  'admin@/api/projects',
+  'admin@/api/dashboard',
+])
+
+/** O poder do template, do jeito que a borda o monta a partir do banco. */
+function poderDoTemplate(slug: string): Poder {
+  const template = TEMPLATES.find((t) => t.slug === slug)
+  if (!template) throw new Error(`sem template para ${slug}`)
+  return { papel: slug, tudo: template.tudo, permissoes: new Set(template.permissoes) }
+}
+
+/** A ação que o caminho exige HOJE, pela matriz nova. */
+function exigidaHoje(prefixo: string): Permissao {
+  const linha = MATRIZ.find(([p]) => p === prefixo)
+  if (!linha) throw new Error(`a matriz de hoje não tem linha para ${prefixo}`)
+  return linha[1]
+}
+
+describe('1. compat — a conversão não mexeu no que os cinco papéis escrevem', () => {
+  it('as duas matrizes cobrem as mesmas famílias', () => {
+    // Se a matriz de hoje perdesse ou ganhasse uma família, a varredura abaixo
+    // continuaria passando sobre as que sobraram e a diferença passaria calada.
+    expect(MATRIZ.map(([p]) => p).sort()).toEqual(MATRIZ_ANTIGA.map(([p]) => p).sort())
+  })
+
+  it('cada um dos 5 × cada uma das 14 famílias responde igual ao que respondia', () => {
+    const divergencias: string[] = []
+    for (const papel of PAPEIS) {
+      const poder = poderDoTemplate(papel)
+      for (const [prefixo, papelAntigo] of MATRIZ_ANTIGA) {
+        const antes = alcancava(papel, papelAntigo)
+        const agora = poderPermite(poder, exigidaHoje(prefixo))
+        if (antes === agora) continue
+        if (DIFERENCA_DECLARADA.has(`${papel}@${prefixo}`)) continue
+        divergencias.push(`${papel} em ${prefixo}: antes ${antes}, agora ${agora}`)
+      }
+    }
+    expect(
+      divergencias.sort(),
+      'A conversão para permissões mudou o que um dos cinco papéis pode escrever. Diferença ' +
+        'de propósito entra em `DIFERENCA_DECLARADA`, com o motivo escrito ao lado; sem isso, ' +
+        'é regressão — e do tipo que só aparece como "essa tela parou de funcionar pra mim".',
+    ).toEqual([])
+  })
+
+  it('`viewer` continua sem escrever em lugar nenhum', () => {
+    const poder = poderDoTemplate('viewer')
+    for (const [prefixo] of MATRIZ) {
+      expect(poderPermite(poder, exigidaHoje(prefixo)), prefixo).toBe(false)
+    }
+  })
+
+  it('`admin` e `owner` continuam escrevendo em tudo', () => {
+    for (const slug of ['admin', 'owner']) {
+      const poder = poderDoTemplate(slug)
+      for (const permissao of PERMISSOES) {
+        expect(poderPermite(poder, permissao), `${slug} / ${permissao}`).toBe(true)
+      }
+    }
+  })
+
+  it('a guarda de compat sabe reprovar — template mutilado acusa a família', () => {
+    // Prova que a varredura acima mede alguma coisa: tirar `produtos:editar` do
+    // Operação completa tem de aparecer como divergência em `/api/products`.
+    const mutilado: Poder = { papel: 'operator-full', tudo: false, permissoes: new Set() }
+    expect(poderPermite(mutilado, exigidaHoje('/api/products'))).toBe(false)
+    expect(alcancava('operator-full', 'operator-full')).toBe(true)
+  })
+})
+
+// --- o resto precisa de banco --------------------------------------------------
+
+let banco: Banco
+let app: FastifyInstance
+/** Papel CUSTOM, criado como o admin criaria: nenhum dos cinco, um checkbox só. */
+let financeiro: string
+let visualizador: string
+let administrador: string
+
+beforeAll(async () => {
+  banco = await subirBanco('nenhuma')
+  esquecerOrganizacao()
+  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  await app.ready()
+
+  // O papel que o modelo novo torna possível e o antigo não: ele escreve
+  // parceiro e NÃO escreve produto, sem estar em degrau nenhum entre os cinco.
+  await banco.dono.query(
+    `INSERT INTO org_roles (slug, name, description, kind)
+     VALUES ('financeiro', 'Financeiro', 'Criado por checkbox, como o admin criaria.', 'custom')`,
+  )
+  await banco.dono.query(
+    `INSERT INTO org_role_permissions (role_id, permission)
+     SELECT id, 'parceiros:editar' FROM org_roles WHERE slug = 'financeiro'`,
+  )
+
+  const hash = await protegerSenha(SENHA)
+  const entrarComo = async (rotulo: string, papel: string): Promise<string> => {
+    const { rows } = await banco.dono.query<{ id: string; email: string }>(
+      `INSERT INTO employees (email, name, password_hash, must_change_password)
+       VALUES ($1, $2, $3, false) RETURNING id, email`,
+      [`${rotulo}-${randomUUID().slice(0, 8)}@cabinet.test`, `Pessoa ${rotulo}`, hash],
+    )
+    const pessoa = rows[0]
+    if (!pessoa) throw new Error(`seed não devolveu ${rotulo}`)
+    await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
+      await cliente.query(
+        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
+        [banco.cenario.abacaxi, pessoa.id, papel],
+      )
+    })
+    const r = await app.inject({
+      method: 'POST',
+      url: '/auth/login',
+      payload: { email: pessoa.email, password: SENHA },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    const c = r.cookies.find((x) => x.name === 'cabinet_sessao')
+    if (!c) throw new Error('login não devolveu cookie')
+    return `${c.name}=${c.value}`
+  }
+
+  financeiro = await entrarComo('financeiro', 'financeiro')
+  visualizador = await entrarComo('visualizador', 'viewer')
+  administrador = await entrarComo('administrador', 'admin')
+}, 120_000)
+
+afterAll(async () => {
+  await app?.close()
+  await banco?.encerrar()
+})
+
+function documento(): string {
+  return randomUUID().replace(/\D/g, '').padEnd(14, '0').slice(0, 14)
+}
+
+const parceiro = () => ({
+  document: documento(),
+  legalName: 'Fornecedor da Permissão LTDA',
+  tradeName: 'Fornecedor da Permissão',
+  email: 'contato@fornecedor.test',
+  isCustomer: false,
+  isSupplier: true,
+  isProfessional: false,
+  code: null,
+  paymentTerms: null,
+  active: true,
+})
+
+const produto = () => ({
+  code: `P-${randomUUID().slice(0, 8)}`,
+  description: 'Produto da permissão',
+  active: true,
+})
+
+function escrever(cookie: string, url: string, payload: unknown) {
+  return app.inject({ method: 'POST', url, headers: { cookie }, payload: payload as never })
+}
+
+function esperarRecusaPorPapel(resposta: { statusCode: number; json: () => never; body: string }) {
+  expect(resposta.statusCode, resposta.body).toBe(403)
+  expect(resposta.json()).toMatchObject({
+    status: 403,
+    type: 'urn:cabinet:erro:papel-insuficiente',
+  })
+}
+
+// --- 2. o banco tem o que o código afirma que ele tem --------------------------
+
+describe('2. a `0031` semeia exatamente os templates declarados no código', () => {
+  it('os papéis, com o mesmo `slug`, o mesmo tipo e o mesmo `grants_all`', async () => {
+    const { rows } = await banco.dono.query<{
+      slug: string
+      kind: string
+      grants_all: boolean
+    }>("SELECT slug, kind, grants_all FROM org_roles WHERE kind <> 'custom' ORDER BY slug")
+
+    expect(rows).toEqual(
+      [...TEMPLATES]
+        .sort((a, b) => a.slug.localeCompare(b.slug))
+        .map((t) => ({ slug: t.slug, kind: t.tipo, grants_all: t.tudo })),
+    )
+  })
+
+  it('as permissões de cada template, uma a uma', async () => {
+    for (const template of TEMPLATES) {
+      const { rows } = await banco.dono.query<{ permission: string }>(
+        `SELECT rp.permission
+           FROM org_role_permissions rp
+           JOIN org_roles r ON r.id = rp.role_id
+          WHERE r.slug = $1 ORDER BY rp.permission`,
+        [template.slug],
+      )
+      expect(
+        rows.map((r) => r.permission),
+        `template ${template.slug}: a \`0031\` e \`permissoes.ts\` divergiram`,
+      ).toEqual([...template.permissoes].sort())
+    }
+  })
+
+  it('nenhuma linha do banco concede permissão que o catálogo não conhece', async () => {
+    // A coluna é texto livre por desenho — o catálogo mora no código, e um CHECK
+    // aqui seria a segunda cópia da lista. Esta é a guarda que substitui o CHECK:
+    // linha órfã não vira poder nenhum na borda (o `filter` de `poderNoVinculo` a
+    // descarta), então ela só existiria para enganar quem lê a tabela.
+    const { rows } = await banco.dono.query<{ permission: string }>(
+      'SELECT DISTINCT permission FROM org_role_permissions ORDER BY permission',
+    )
+    const orfas = rows
+      .map((r) => r.permission)
+      .filter((p) => !(PERMISSOES as readonly string[]).includes(p))
+    expect(orfas).toEqual([])
+  })
+
+  it('a ação reservada não é concedida a ninguém, nem em `custom`', async () => {
+    const { rows } = await banco.dono.query<{ n: string }>(
+      'SELECT count(*) AS n FROM org_role_permissions WHERE permission = $1',
+      [PERMISSAO_RESERVADA],
+    )
+    expect(rows[0]?.n).toBe('0')
+  })
+})
+
+// --- 3. o vínculo não aponta mais para texto solto ----------------------------
+
+describe('3. a FK da `0031` fechou o buraco que o CHECK da `0014` deixava', () => {
+  it('vínculo com papel que não existe em `org_roles` é RECUSADO pelo banco', async () => {
+    const { rows } = await banco.dono.query<{ id: string }>(
+      `INSERT INTO employees (email, name, password_hash)
+       VALUES ($1, 'Pessoa do papel inventado', 'x') RETURNING id`,
+      [`inventado-${randomUUID().slice(0, 8)}@cabinet.test`],
+    )
+    const id = rows[0]?.id
+    await expect(
+      comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
+        cliente.query(
+          'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
+          [banco.cenario.abacaxi, id, 'papel-que-nao-existe'],
+        ),
+      ),
+    ).rejects.toThrow(/fk_employee_company_role|foreign key/i)
+  })
+
+  it('papel CUSTOM é aceito no vínculo — coisa que o CHECK dos cinco recusava', async () => {
+    // A prova de que a fase 3 (CRUD de papéis) não vai esbarrar no schema: o
+    // vínculo do `financeiro` já existe, e ele fez login no `beforeAll`.
+    const { rows } = await banco.dono.query<{ kind: string }>(
+      "SELECT kind FROM org_roles WHERE slug = 'financeiro'",
+    )
+    expect(rows[0]?.kind).toBe('custom')
+  })
+})
+
+// --- 4. o enforcement é por CONJUNTO, e dá para ver ---------------------------
+
+describe('4. um papel criado por checkbox escreve numa família e não na outra', () => {
+  it('`Financeiro` escreve parceiro — a única ação que ele tem', async () => {
+    const r = await escrever(financeiro, '/api/partners', parceiro())
+    expect(r.statusCode, r.body).toBe(201)
+  })
+
+  it('`Financeiro` é recusado em produto — e não há degrau que explique isso', async () => {
+    // Sob a escala linear, um papel que escreve parceiro (`operator-sales`) e não
+    // escreve produto (`operator-full`) existia; o que NÃO existia era um papel
+    // fora dos cinco. Este caso só passa porque o poder virou conjunto.
+    esperarRecusaPorPapel(await escrever(financeiro, '/api/products', produto()))
+  })
+
+  it('`Financeiro` LÊ produto mesmo sem poder escrever — leitura não passa por permissão', async () => {
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/products',
+      headers: { cookie: financeiro },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+  })
+})
+
+describe('5. compat medida no HTTP, não só na tabela', () => {
+  it('`viewer` lê e não escreve — o papel continua sendo o que era', async () => {
+    const leitura = await app.inject({
+      method: 'GET',
+      url: '/api/partners',
+      headers: { cookie: visualizador },
+    })
+    expect(leitura.statusCode, leitura.body).toBe(200)
+    esperarRecusaPorPapel(await escrever(visualizador, '/api/partners', parceiro()))
+  })
+
+  it('`admin` escreve nas três famílias de exigência diferente', async () => {
+    // Uma de cada faixa da escala antiga: venda, cadastro-mestre e quem dá
+    // acesso. Papel de sistema alcança as três porque alcança tudo — e é isso
+    // que "acesso completo" quer dizer.
+    const naVenda = await escrever(administrador, '/api/partners', parceiro())
+    expect(naVenda.statusCode, naVenda.body).toBe(201)
+
+    const noMestre = await escrever(administrador, '/api/products', produto())
+    expect(noMestre.statusCode, noMestre.body).toBe(201)
+
+    const noAcesso = await escrever(administrador, '/api/employees', {
+      name: 'Pessoa criada pelo administrador',
+      document: null,
+      email: `novo-${randomUUID().slice(0, 8)}@cabinet.test`,
+      phone: null,
+      active: true,
+    })
+    expect(noAcesso.statusCode, noAcesso.body).toBe(201)
+  })
+})
