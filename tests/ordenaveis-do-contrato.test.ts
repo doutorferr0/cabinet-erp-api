@@ -52,6 +52,7 @@ import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
 import { ORDENAVEIS as OBRAS } from '../src/modules/obras/rotas.ts'
 import { CAMPOS as ORCAMENTOS } from '../src/modules/orcamento/consulta.ts'
+import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
@@ -78,6 +79,7 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
   ListQuotes: ORCAMENTOS,
+  ListRoles: PAPEIS_CRUD,
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
 }

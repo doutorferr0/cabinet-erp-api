@@ -3,16 +3,21 @@ import { defineConfig } from 'vitest/config'
 /**
  * A suíte do PILOTO de mutation testing — não a suíte inteira, e isso é escolha.
  *
- * O Stryker roda a bateria uma vez por mutante. Rodar as 33 baterias por mutante
+ * O Stryker roda a bateria uma vez por mutante. Rodar as 34 baterias por mutante
  * multiplicaria containers de Postgres por dezenas sem medir nada a mais: o que
- * mata mutante em `papeis.ts` e `classificacao.ts` é o que EXERCITA esses dois
- * arquivos, e são estes três:
+ * mata mutante nos três arquivos de `mutate` é o que os EXERCITA, e são estes
+ * quatro:
  *
- *   `papeis.test.ts`   a matriz e a escala, direto — o único que os importa.
- *   `http.test.ts`     a borda, que é quem chama `classificar` e `alcanca` em
- *                      todo request. É onde a política vira 401/403/409.
- *   `sessoes.test.ts`  `ehPapel`, pelo caminho de verdade: `repositorio.ts`
- *                      estreitando o `role` que veio do banco como `text`.
+ *   `papeis.test.ts`      a matriz, direto — a cobertura de presença dela.
+ *   `permissoes.test.ts`  o catálogo, a compat dos cinco e o papel montado por
+ *                         checkbox. Entrou com a api#84, junto de
+ *                         `permissoes.ts` no `mutate`: é ele que exercita
+ *                         `poderPermite`, a linha que hoje separa 201 de 403.
+ *   `http.test.ts`        a borda, que é quem chama `classificar` em todo
+ *                         request. É onde a política vira 401/403/409.
+ *   `sessoes.test.ts`     o `role` que veio do banco como `text` virando poder,
+ *                         pelo caminho de verdade: `poderNoVinculo` em
+ *                         `repositorio.ts`, sob a transação já recortada.
  *
  * Qualquer arquivo a mais aqui é custo por mutante; qualquer um a menos é
  * mutante sobrevivendo por falta de quem o exercitasse — e o score mentiria para
@@ -22,7 +27,12 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['tests/papeis.test.ts', 'tests/http.test.ts', 'tests/sessoes.test.ts'],
+    include: [
+      'tests/papeis.test.ts',
+      'tests/permissoes.test.ts',
+      'tests/http.test.ts',
+      'tests/sessoes.test.ts',
+    ],
     testTimeout: 60_000,
     hookTimeout: 300_000,
     fileParallelism: false,

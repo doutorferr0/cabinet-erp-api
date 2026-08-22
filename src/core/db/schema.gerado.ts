@@ -354,6 +354,54 @@ export const partners = pgTable(
   ],
 )
 
+export const org_roles = pgTable(
+  'org_roles',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    slug: varchar({ length: 50 }).notNull(),
+    name: varchar({ length: 80 }).notNull(),
+    description: varchar({ length: 300 }),
+    kind: varchar({ length: 10 }).notNull(),
+    grants_all: boolean().default(false).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    active: boolean().default(true).notNull(),
+  },
+  (table) => [
+    uniqueIndex('ux_org_roles_name').using('btree', sql`lower(btrim((name)::text))`),
+    unique('uq_org_roles_slug').on(table.slug),
+    check(
+      'ck_org_roles_kind',
+      sql`(kind)::text = ANY ((ARRAY['system'::character varying, 'factory'::character varying, 'custom'::character varying])::text[])`,
+    ),
+    check(
+      'ck_org_roles_grants_all_so_sistema',
+      sql`(NOT grants_all) OR ((kind)::text = 'system'::text)`,
+    ),
+    check('ck_org_roles_slug_nao_vazio', sql`length(btrim((slug)::text)) > 0`),
+    check('ck_org_roles_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+    check('ck_org_roles_sistema_sempre_ativo', sql`active OR ((kind)::text <> 'system'::text)`),
+  ],
+)
+
+export const org_role_permissions = pgTable(
+  'org_role_permissions',
+  {
+    role_id: uuid().notNull(),
+    permission: varchar({ length: 60 }).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.role_id],
+      foreignColumns: [org_roles.id],
+      name: 'org_role_permissions_role_id_fkey',
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.role_id, table.permission], name: 'pk_org_role_permissions' }),
+    check('ck_org_role_permissions_formato', sql`(permission)::text ~ '^[a-z]+:[a-z]+$'::text`),
+  ],
+)
+
 export const stock_balances = pgTable(
   'stock_balances',
   {
@@ -1061,6 +1109,7 @@ export const employee_company = pgTable(
         table.employee_id.asc().nullsLast().op('uuid_ops'),
       )
       .where(sql`(customer_facing AND active)`),
+    index('ix_employee_company_role').using('btree', table.role.asc().nullsLast().op('text_ops')),
     foreignKey({
       columns: [table.tenant_id],
       foreignColumns: [tenants.id],
@@ -1081,6 +1130,11 @@ export const employee_company = pgTable(
       foreignColumns: [catalog_lookups.id],
       name: 'employee_company_job_title_id_fkey',
     }),
+    foreignKey({
+      columns: [table.role],
+      foreignColumns: [org_roles.slug],
+      name: 'fk_employee_company_role',
+    }),
     primaryKey({ columns: [table.tenant_id, table.employee_id], name: 'pk_employee_company' }),
     pgPolicy('employee_company_sel', {
       as: 'permissive',
@@ -1094,10 +1148,6 @@ export const employee_company = pgTable(
     check(
       'ck_employee_company_datas',
       sql`(dismissed_at IS NULL) OR (hired_at IS NULL) OR (dismissed_at >= hired_at)`,
-    ),
-    check(
-      'ck_employee_company_role',
-      sql`(role)::text = ANY ((ARRAY['owner'::character varying, 'admin'::character varying, 'operator-full'::character varying, 'operator-sales'::character varying, 'viewer'::character varying])::text[])`,
     ),
   ],
 )

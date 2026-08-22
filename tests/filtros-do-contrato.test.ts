@@ -480,7 +480,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(13)
+    ).toBe(14)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -508,6 +508,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartners',
       'ListProducts',
       'ListQuotes',
+      // A `web#292` trouxe a décima quarta, e ela passou por esta trava como as
+      // onze da `web#286`: o `sync:contract` reprovou aqui, e a whitelist
+      // (`name`, `active`) foi conferida contra `CAMPOS_DE_PAPEL` em
+      // `src/modules/papeis/rotas.ts` antes deste número subir.
+      'ListRoles',
       'ListStockMovements',
       'ListWorks',
     ])

@@ -18,10 +18,16 @@
  *      contrato reserva para isso: o pedido está bem formado, falta uma escolha.
  *   4. **empresa ativa sem vínculo → 403**, conferido DENTRO da transação já
  *      recortada pela política, antes de qualquer query de negócio.
- *   5. **papel que não alcança a escrita → 403** com `type` próprio. Sai da
- *      MESMA linha do passo 4 — o vínculo já era lido, o papel vinha junto e era
- *      descartado. Leitura não passa por aqui: quem tem vínculo lê o da empresa
- *      em que tem vínculo, e é para isso que `viewer` existe.
+ *   5. **papel sem a AÇÃO que o caminho exige → 403** com `type` próprio. Sai da
+ *      MESMA consulta do passo 4 — o vínculo já era lido, e o poder vem junto
+ *      pelo mesmo preço. Leitura não passa por aqui: quem tem vínculo lê o da
+ *      empresa em que tem vínculo, e é para isso que o Visualizador existe.
+ *
+ *      Até 2026-08-22 o passo 5 comparava DEGRAU (`alcanca(papel, minimo)`).
+ *      Desde a issue #84 ele pergunta se o conjunto de ações do papel contém a
+ *      ação exigida pelo caminho. O que a borda decide não mudou; o que ela
+ *      compara, sim — e é por isso que o papel do vínculo continua saindo do
+ *      banco, dentro da transação já recortada, e nunca do cookie.
  *
  * A transação do request abre aqui, no passo 4, e fecha no `onSend`: COMMIT se a
  * resposta é 2xx/3xx, ROLLBACK caso contrário. Handler nenhum abre conexão — o
@@ -31,8 +37,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import type { Pool } from 'pg'
-import { alcanca } from '../auth/papeis.ts'
-import { papelNoVinculo } from '../auth/repositorio.ts'
+import { PERMISSAO_RESERVADA, poderPermite } from '../auth/permissoes.ts'
+import { poderNoVinculo } from '../auth/repositorio.ts'
 import { declararEmpresa } from '../tenancy/contexto.ts'
 import { classificar, type Exigencia } from './classificacao.ts'
 import { naoAutenticado, papelInsuficiente, proibido, semEmpresaAtiva, TIPO } from './problema.ts'
@@ -93,16 +99,21 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
     try {
       await cliente.query('BEGIN')
       await declararEmpresa(cliente, empresa)
-      const papel = await papelNoVinculo(cliente, req.session.employeeId)
-      if (papel === null) {
+      const poder = await poderNoVinculo(cliente, req.session.employeeId)
+      if (poder === null) {
         throw proibido('Usuário não tem vínculo com a empresa ativa.', TIPO.semVinculoComEmpresa)
       }
-      // O papel exigido é do CAMINHO, e a leitura não o consulta. Note que isto
+      // A ação exigida é do CAMINHO, e a leitura não a consulta. Note que isto
       // roda depois do BEGIN e antes do handler: a recusa não deixa meia escrita
       // atrás de si porque nada foi escrito ainda — e o `onSend` faz ROLLBACK de
       // qualquer forma, porque 403 não é 2xx.
-      if (!SO_LEITURA.has(req.method) && !alcanca(papel, exigencia.papelParaEscrever ?? 'owner')) {
-        throw papelInsuficiente(papel)
+      //
+      // O `??` é a mesma rede de `permissaoDaFamilia`, um degrau acima: se a
+      // classificação chegar aqui sem ação declarada num caminho de domínio, o
+      // pedido morre fechado em vez de passar sem exigência nenhuma.
+      const exigida = exigencia.permissaoParaEscrever ?? PERMISSAO_RESERVADA
+      if (!SO_LEITURA.has(req.method) && !poderPermite(poder, exigida)) {
+        throw papelInsuficiente(poder.papel)
       }
     } catch (erro) {
       await cliente.query('ROLLBACK').catch(() => {})

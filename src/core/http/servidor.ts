@@ -28,6 +28,7 @@ import { rotasDeDashboard } from '../../modules/dashboard/rotas.ts'
 import { rotasDeEstoque } from '../../modules/estoque/rotas.ts'
 import { rotasDeObras } from '../../modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
+import { rotasDePapeis } from '../../modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../../modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../../modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../../modules/planner/rotas.ts'
@@ -112,6 +113,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
 
   const manipuladores: Record<string, ReturnType<typeof rotasDeSaude>[string]> = {
     ...rotasDeSaude(pool),
+    ...rotasDePapeis(),
     ...rotasDeAutenticacao(pool),
     ...rotasDeCatalogo(),
     ...rotasDeLookups(),

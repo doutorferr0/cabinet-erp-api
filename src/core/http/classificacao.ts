@@ -7,7 +7,7 @@
  * do front — política de acesso do servidor não é assunto dele.
  */
 
-import type { Papel } from '../auth/papeis.ts'
+import { PERMISSAO_RESERVADA, type Permissao } from '../auth/permissoes.ts'
 
 export type Exigencia = {
   /** Não precisa de sessão. Só prova de vida, entrar e sair. */
@@ -15,35 +15,48 @@ export type Exigencia = {
   /** Rota de domínio: precisa de empresa e é bloqueada por `mustChangePassword`. */
   dominio: boolean
   /**
-   * Papel MÍNIMO para ESCREVER neste caminho. `null` fora do domínio.
+   * A AÇÃO que o papel do vínculo precisa conter para ESCREVER neste caminho.
+   * `null` fora do domínio.
+   *
+   * Era `papelParaEscrever: Papel` até 2026-08-22 — um degrau da escala linear,
+   * comparado por `alcanca()`. Virou permissão por decisão do user (issue #84):
+   * o papel deixou de ser um número e passou a ser um conjunto de ações que o
+   * admin monta por checkbox, e "papel mínimo" não é pergunta que se faça a um
+   * conjunto.
    *
    * Leitura não entra aqui: quem tem vínculo lê tudo da empresa em que tem
-   * vínculo, e `viewer` existe exatamente para isso. Esconder leitura por papel
-   * seria outra decisão, e ela não foi tomada — o RLS já garante que "tudo" é
-   * só o da empresa declarada.
+   * vínculo, e `Visualizador` existe exatamente para isso. Esconder leitura por
+   * permissão seria outra decisão, e ela não foi tomada — o RLS já garante que
+   * "tudo" é só o da empresa declarada.
    */
-  papelParaEscrever: Papel | null
+  permissaoParaEscrever: Permissao | null
 }
 
 /**
- * A matriz, por FAMÍLIA de caminho. Decidida com o user em 2026-08-19.
+ * A matriz, por FAMÍLIA de caminho. Decidida com o user em 2026-08-19, e
+ * reescrita em 2026-08-22 (issue #84): as MESMAS famílias, com a coluna da
+ * direita trocada de degrau da escala para AÇÃO do catálogo.
  *
- *   `viewer`          só leitura — não aparece aqui porque não escreve em lugar
- *                     nenhum, e é isso que a ausência quer dizer.
- *   `operator-sales`  quem vende: orçamento, pedido, CRM, parceiro, agenda,
- *                     tarefa. **Fora** do cadastro-mestre.
- *   `operator-full`   o acima + catálogo e estoque — o cadastro que vale para o
- *                     grupo inteiro, onde o erro de um vaza para todo mundo.
- *   `admin`           o acima + colaborador e vínculo: quem dá acesso.
- *   `owner`           tudo.
+ * A tradução foi uma a uma, e é ela que sustenta a compat — `tests/permissoes.
+ * test.ts` congela a matriz antiga e cobra que cada um dos cinco papéis escreva
+ * exatamente onde escrevia antes:
+ *
+ *   `operator-sales`  virou o template Vendedor, com as sete ações de venda.
+ *   `operator-full`   virou Operação completa: as sete + `produtos:editar` e
+ *                     `estoque:movimentar`, o cadastro-mestre que vale para o
+ *                     grupo inteiro.
+ *   `admin` e `owner` viraram papel de SISTEMA, que alcança tudo — inclusive as
+ *                     duas famílias que a escala reservava só ao `owner`.
+ *   `viewer`          virou Visualizador, sem ação nenhuma, e a ausência é o
+ *                     papel: leitura nunca passou por permissão.
  *
  * A primeira entrada que casar o PREFIXO vence, então a ordem importa: o mais
  * específico vem antes. Prefixo e não igualdade porque `/api/quotes/{id}/cancel`
  * é a mesma política de `/api/quotes` — se cada sufixo precisasse de linha
  * própria, a rota nova é que ficaria sem.
  */
-/** Uma linha da matriz: o PREFIXO do caminho e o papel mínimo para escrever nele. */
-export type EntradaDaMatriz = readonly [prefixo: string, papel: Papel]
+/** Uma linha da matriz: o PREFIXO do caminho e a ação exigida para escrever nele. */
+export type EntradaDaMatriz = readonly [prefixo: string, permissao: Permissao]
 
 /**
  * Exportada por causa da GUARDA, e é uma decisão, não um vazamento.
@@ -65,12 +78,23 @@ export type EntradaDaMatriz = readonly [prefixo: string, papel: Papel]
 export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Quem dá acesso a quem. Vínculo é o que decide o papel dos outros, então ele
   // não pode ser escrito por quem o papel limita.
-  ['/api/employees', 'admin'],
+  ['/api/employees', 'colaboradores:gerenciar'],
+  // O CRUD de papéis entra na MESMA família de "quem dá acesso a quem", e por
+  // decisão: criar papel é criar poder, e quem pode montar um papel com
+  // `colaboradores:gerenciar` pode se dar o acesso que quiser. Uma permissão
+  // própria (`papeis:gerenciar`) separaria as duas coisas na tela sem separá-las
+  // na prática — quem tem uma consegue a outra em dois cliques.
+  //
+  // Consequência declarada: nenhum template de FÁBRICA contém esta ação, então
+  // hoje só `owner` e `admin` (papel de sistema, `grants_all`) escrevem em
+  // `/api/roles`. É o que o contrato descreve quando diz que a tela de papéis é
+  // do admin.
+  ['/api/roles', 'colaboradores:gerenciar'],
 
   // Cadastro-mestre: produto, variante e estoque valem para a organização
   // inteira, e o preço/saldo por empresa pende deles.
-  ['/api/products', 'operator-full'],
-  ['/api/variants', 'operator-full'],
+  ['/api/products', 'produtos:editar'],
+  ['/api/variants', 'estoque:movimentar'],
   // As LISTAS DE APOIO entram aqui pelo mesmo critério, e a linha desceu para
   // este bloco em 2026-08-20 para que ele fique visível (issue #66). Ela nasceu
   // em `admin` quando não havia escrita no contrato — "nasce FECHADA", a regra
@@ -89,13 +113,13 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // NÃO é `operator-sales`, e o argumento da OBRA (abaixo) é justamente o que
   // mostra por quê: ele vale lá porque obra TEM `tenant_id`, e o erro fica dentro
   // do tenant de quem errou. Aqui não fica.
-  ['/api/catalog-lookups', 'operator-full'],
+  ['/api/catalog-lookups', 'lookups:gerenciar'],
 
   // Operacional de venda.
-  ['/api/quotes', 'operator-sales'],
-  ['/api/orders', 'operator-sales'],
-  ['/api/crm', 'operator-sales'],
-  ['/api/partners', 'operator-sales'],
+  ['/api/quotes', 'orcamento:editar'],
+  ['/api/orders', 'pedidos:editar'],
+  ['/api/crm', 'crm:editar'],
+  ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela
   // nasce DENTRO da venda: o orçamento é que pergunta onde o móvel vai. Exigir
   // `operator-full` faria o vendedor parar no meio do atendimento para pedir que
@@ -107,46 +131,54 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // mudava o resultado — `find` devolve a primeira e as duas diziam
   // `operator-sales` —, e é justamente por isso que precisava sumir: com duas
   // linhas, mudar o papel na de baixo não muda nada e ninguém descobre por quê.
-  ['/api/works', 'operator-sales'],
-  ['/api/activities', 'operator-sales'],
-  ['/api/tasks', 'operator-sales'],
-  ['/api/todos', 'operator-sales'],
+  ['/api/works', 'obras:editar'],
+  ['/api/activities', 'atividades:editar'],
+  ['/api/tasks', 'tarefas:editar'],
+  ['/api/todos', 'tarefas:editar'],
   // Sem escrita no contrato de hoje, e sem decisão de produto sobre quem
   // escreveria. Nascem FECHADAS: o dia em que a operação de escrita aparecer, a
   // conta é de quem a criou abrir a linha de propósito — não de quem esqueceu.
-  ['/api/projects', 'owner'],
-  ['/api/dashboard', 'owner'],
+  // Catálogo de permissões: GET e nada mais. Nasce FECHADA como as de baixo — o
+  // dia em que existir escrita aqui (permissão criada em runtime), a conta é de
+  // quem a criar abrir a linha de propósito. A LEITURA não passa por esta coluna
+  // em momento nenhum: quem tem vínculo lê.
+  ['/api/permissions', PERMISSAO_RESERVADA],
+  ['/api/projects', PERMISSAO_RESERVADA],
+  ['/api/dashboard', PERMISSAO_RESERVADA],
 ]
 
 export function classificar(caminho: string): Exigencia {
   if (caminho.startsWith('/health')) {
-    return { publica: true, dominio: false, papelParaEscrever: null }
+    return { publica: true, dominio: false, permissaoParaEscrever: null }
   }
   // Entrar e sair não podem exigir estar dentro.
   if (caminho === '/auth/login' || caminho === '/auth/logout') {
-    return { publica: true, dominio: false, papelParaEscrever: null }
+    return { publica: true, dominio: false, permissaoParaEscrever: null }
   }
   // O resto de `/auth` exige sessão mas NÃO é domínio: trocar a senha precisa
   // funcionar exatamente quando `mustChangePassword` está bloqueando o resto. E
   // não carrega papel: trocar a PRÓPRIA senha e escolher a PRÓPRIA empresa ativa
   // não são poder sobre dado de ninguém.
   if (caminho.startsWith('/auth')) {
-    return { publica: false, dominio: false, papelParaEscrever: null }
+    return { publica: false, dominio: false, permissaoParaEscrever: null }
   }
-  return { publica: false, dominio: true, papelParaEscrever: papelDaFamilia(caminho) }
+  return { publica: false, dominio: true, permissaoParaEscrever: permissaoDaFamilia(caminho) }
 }
 
 /**
- * Caminho de domínio sem linha na matriz cai em `owner` — fecha, não abre.
+ * Caminho de domínio sem linha na matriz cai em `sistema:administrar` — fecha,
+ * não abre. É o mesmo desenho de antes, com o nome novo: era `owner`, o degrau
+ * que nenhum outro alcançava, e virou a ação que nenhum papel montado por
+ * checkbox pode conter.
  *
  * Um `null` aqui viraria "sem exigência", e a rota esquecida entraria liberada
- * para `viewer`. Fechado ela para de funcionar para todo mundo menos o dono, o
- * que é ruidoso e rápido de achar; aberta ela funciona perfeitamente e cala.
- * `tests/papeis.test.ts` reprova antes disso, varrendo o contrato — este ramo é
- * a rede embaixo, não o plano.
+ * para o Visualizador. Fechada, ela para de funcionar para todo mundo menos o
+ * papel de sistema, o que é ruidoso e rápido de achar; aberta, ela funciona
+ * perfeitamente e cala. `tests/papeis.test.ts` reprova antes disso, varrendo o
+ * contrato — este ramo é a rede embaixo, não o plano.
  */
-function papelDaFamilia(caminho: string): Papel {
-  return MATRIZ.find(([prefixo]) => caminho.startsWith(prefixo))?.[1] ?? 'owner'
+function permissaoDaFamilia(caminho: string): Permissao {
+  return MATRIZ.find(([prefixo]) => caminho.startsWith(prefixo))?.[1] ?? PERMISSAO_RESERVADA
 }
 
 /** Só para a guarda: o caminho tem linha própria na matriz? */

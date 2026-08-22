@@ -865,6 +865,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O CATÁLOGO de permissões — tudo que um papel pode conceder, agrupado por módulo. É a lista de caixas que a tela de papéis desenha, e não é dado da empresa: vem do CÓDIGO do servidor, é igual para todas as organizações e só muda em deploy (api#84).
+         *
+         *     **Viaja por HTTP justamente para o front NÃO ter a lista.** Só dev acrescenta permissão, e do lado do servidor — uma cópia aqui envelheceria em silêncio, e a tela desenharia o conjunto de ontem sem ninguém perceber. Pelo mesmo motivo o rótulo vem junto: permissão nova sem rótulo do servidor apareceria como chave crua ao lado da caixa.
+         *
+         *     A granularidade é por AÇÃO, no formato `modulo:acao` — `produtos:editar`, `estoque:movimentar`, `depositos:gerenciar`, `orcamento:imprimir`. As chaves NÃO são enum deste contrato de propósito: congelá-las aqui faria cada permissão nova exigir PR de contrato mais codegen, que é exatamente o acoplamento que este caminho existe para desfazer.
+         *
+         *     Sem paginação: o catálogo é o conjunto inteiro, sempre. Página aqui entregaria tela de checkbox com metade das caixas, e o admin gravaria papel sem as permissões que não chegou a ver.
+         */
+        get: operations["ListPermissions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Papéis da ORGANIZAÇÃO — os de sistema, os templates de fábrica e os que o admin criou, na mesma lista. Papel é da organização e a ATRIBUIÇÃO é por empresa (`employee_company`): a mesma pessoa pode ser "Financeiro" numa empresa do grupo e nada na outra.
+         *
+         *     A linha traz `permissionCount`, não o conjunto de permissões: a coluna que a tela desenha é "12 permissões", e mandar o array inteiro em cada linha multiplicaria o corpo pelo catálogo sem ninguém ler. Quem quer as caixas marcadas abre `GET /api/roles/{id}`.
+         *
+         *     `sortBy` aceita `name` e `active`.
+         */
+        get: operations["ListRoles"];
+        put?: never;
+        /**
+         * @description Proposto. Cria papel na organização, com as permissões que vierem no corpo. Nasce sempre `system: false` e `template: false` — as duas marcas são do servidor, e papel que se declara de sistema pelo corpo seria o caminho para burlar a recusa de edição.
+         *
+         *     **Clonar um template é ler `GET /api/roles/{id}` e postar as `permissions` que vieram.** Não há operação de clonagem porque ela não diria nada que o corpo já não diga — e o admin quase sempre muda algo antes de gravar, que é o ponto de partir de um template.
+         *
+         *     Nome repetido na organização é 409 `about:blank`: a tela não tem saída própria a oferecer, quem criou corrige o nome ali mesmo. Permissão que não está no catálogo é 400 `urn:cabinet:erro:campos-invalidos`, com `fields[]` apontando `permissions`.
+         */
+        post: operations["CreateRole"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/roles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. O papel com o conjunto de permissões — é este corpo que marca as caixas da tela, e é por ele que se clona um template. */
+        get: operations["GetRole"];
+        /**
+         * @description Proposto. Substitui o papel INTEIRO — `permissions` que vier é o conjunto final, não um acréscimo: desmarcar caixa precisa ter efeito, e corpo que só soma nunca tira permissão.
+         *
+         *     **Papel de sistema é 409 `urn:cabinet:erro:papel-de-sistema`,** em alterar e em desativar. `owner` e `admin` são a garantia de que a organização não se tranca para fora: um admin que se desmarcasse da permissão de gerenciar papéis perderia a própria tela que devolveria a permissão. Template de fábrica NÃO é de sistema — ele é da organização e o admin edita à vontade; `template: true` só conta de onde o papel veio.
+         *
+         *     **Não há `DELETE`.** Vale o padrão de cadastro do produto: desativação lógica por `active: false`. Papel apagado deixaria vínculo apontando para o nada, e "quem podia o quê em março" ficaria sem resposta. Papel inativo some da escolha do vínculo e continua legível no que já foi atribuído.
+         */
+        put: operations["UpdateRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/orders": {
         parameters: {
             query?: never;
@@ -1371,7 +1450,7 @@ export interface components {
          *     | `urn:cabinet:erro:ordenacao-invalida` | 400 | `Ordenação inválida` | `sortBy` fora da whitelist da listagem |
          *     | `urn:cabinet:erro:paginacao-invalida` | 400 | `Paginação inválida` | `page`/`pageSize` fora do que a listagem aceita (teto de 100) |
          *     | `urn:cabinet:erro:filtro-invalido` | 400 | `Filtro inválido` | `filters`/`joinOperator` malformado, campo fora da whitelist ou operador que o tipo do campo não aceita |
-         *     | `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | papel pedido no vínculo não existe na matriz do servidor |
+         *     | `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | o papel pedido no vínculo não existe: `roleId` que não é papel desta organização, papel inativo, ou `role` fora dos cinco antigos. Enquanto a conversão do api#84 não termina, os dois caminhos de atribuição respondem por esta URN |
          *     | `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |
          *     | `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |
          *     | `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |
@@ -1381,6 +1460,7 @@ export interface components {
          *     | `urn:cabinet:erro:email-ja-cadastrado` | 409 | `E-mail já cadastrado` | e-mail de colaborador repetido. Separado do documento porque é CREDENCIAL: não existe "vincular ao existente", duas pessoas não compartilham login |
          *     | `urn:cabinet:erro:codigo-ja-cadastrado` | 409 | `Código já cadastrado` | código único do recurso já em uso (produto no grupo, variante no produto) |
          *     | `urn:cabinet:erro:vinculo-ja-existe` | 409 | `Vínculo já existe` | `POST` de vínculo que já existe — o caminho de mudar é o `PUT` |
+         *     | `urn:cabinet:erro:papel-de-sistema` | 409 | `Papel de sistema` | tentativa de alterar ou desativar `owner`/`admin`, que toda organização tem e ninguém edita. 409 e não 403: quem pede TEM a permissão de gerenciar papéis — o que recusa é o RECURSO, não o pedinte, e um 403 aqui mandaria o admin procurar uma permissão que não existe. URN própria porque a tela tem o que fazer com ela: esconder `Alterar` na linha do papel de sistema |
          *     | `urn:cabinet:erro:pedido-ja-convertido` | 409 | `Pedido já gerado` | o orçamento já virou pedido. URN própria porque a tela tem uma ação para ela — abrir o pedido que existe. Sem discriminador, o operador tenta de novo e a compra sai dobrada |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
@@ -1388,7 +1468,7 @@ export interface components {
          *     O 409 de nome repetido em `/api/catalog-lookups` fica no `about:blank` de propósito: a tela não tem saída própria a oferecer — quem inclui pelo `+...` corrige o nome ali mesmo.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -2499,7 +2579,14 @@ export interface components {
             photoUrl?: string | null;
             /** @description Ativo na ORGANIZAÇÃO. Desligar aqui tira a pessoa de todas as empresas do grupo. */
             active: boolean;
-            /** @description Papel de PERMISSÃO na empresa ativa (`employee_company.role`) — não é cargo. `null` quando não há vínculo. */
+            /**
+             * Format: uuid
+             * @description `RoleDto.id` do papel atribuído na empresa ativa. `null` quando não há vínculo, e também enquanto o vínculo ainda guarda um dos cinco papéis antigos — aí quem responde é `role` (api#84, fase 3).
+             */
+            roleId?: string | null;
+            /** @description Nome do papel, resolvido pelo servidor — o mesmo serviço que `sector` e `jobTitle` prestam. A tela imprime isto; sem ele imprimiria uuid ou faria uma busca só para achar o nome de uma linha. */
+            roleName?: string | null;
+            /** @description Papel de PERMISSÃO na empresa ativa pelo identificador ANTIGO (`employee_company.role`) — não é cargo. `null` quando não há vínculo, e também quando o vínculo já aponta `roleId`. Sai na fase 3 do api#84. */
             role?: string | null;
             /**
              * Format: uuid
@@ -2540,10 +2627,19 @@ export interface components {
             photoUrl?: string | null;
             active: null | boolean;
         };
-        /** @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404). */
+        /**
+         * @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404).
+         *
+         *     **O papel entra por `roleId` OU por `role`, exatamente um dos dois** — nenhum dos dois é 400 `urn:cabinet:erro:campos-invalidos`. São os dois lados da conversão do api#84: `role` é o identificador antigo da escala fechada (`owner`, `admin`, `operator-full`, `operator-sales`, `viewer`) e `roleId` aponta um papel de `GET /api/roles`. Enquanto a fase 3 não converte os cinco em papéis de fábrica, o servidor aceita os dois caminhos; quando converter, `role` sai daqui por PR neste repositório e some sozinho do cliente gerado.
+         */
         EmployeeLinkRequest: {
-            /** @description Papel de permissão. Conjunto validado pelo servidor; valor fora dele é 400. */
-            role: string;
+            /**
+             * Format: uuid
+             * @description `RoleDto.id` — papel desta organização. Papel inexistente, de outra organização ou inativo é 400 `urn:cabinet:erro:papel-invalido`.
+             */
+            roleId?: string | null;
+            /** @description Papel de permissão pelo identificador ANTIGO. Conjunto validado pelo servidor; valor fora dele é 400. Deixa de existir na fase 3 do api#84 — quem já sabe o `roleId` manda `roleId` e omite este. */
+            role?: string | null;
             /**
              * Format: uuid
              * @description `CatalogLookupDto.id`, kind `SETOR`.
@@ -2837,6 +2933,86 @@ export interface components {
         };
         PagedResultOfOrderDto: {
             rows: components["schemas"]["OrderDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. Uma permissão do catálogo — uma AÇÃO, a unidade que vira uma caixa marcável. */
+        PermissionDto: {
+            /** @description A chave que o papel guarda, no formato `modulo:acao` — `produtos:editar`, `depositos:gerenciar`. É o valor que viaja em `RoleDetailDto.permissions`, e o front nunca o escreve à mão: quem enumera é este catálogo. */
+            key: string;
+            /** @description Rótulo em PT-BR, o texto da caixa. Do servidor, porque a lista é dele. */
+            label: string;
+            /** @description O que a permissão libera, em uma frase — a ajuda ao lado da caixa. `null` quando o rótulo já diz tudo; a tela não inventa texto no lugar. */
+            description?: string | null;
+        };
+        /** @description Proposto. Um módulo do catálogo com as permissões dele — o agrupamento é do servidor porque é ele quem sabe a que módulo a permissão nova pertence. */
+        PermissionModuleDto: {
+            /** @description Identificador do módulo — o prefixo das chaves deste grupo (`produtos`, `estoque`). */
+            key: string;
+            /** @description Rótulo em PT-BR, o título da seção de caixas. */
+            label: string;
+            /** @description Nunca vazio: módulo sem permissão não é módulo, é ruído na tela. */
+            permissions: components["schemas"]["PermissionDto"][];
+        };
+        /** @description Proposto. O catálogo inteiro. Não é `PagedResult`: não há página, não há total a paginar — o que vem é tudo que existe. */
+        PermissionCatalogDto: {
+            /** @description Versão do catálogo, OPACA. Muda quando o servidor acrescenta ou aposenta permissão, e serve para o cliente cachear com validade longa e comparar por IGUALDADE. Não tem formato prometido e não se ordena — tratar como texto. */
+            version: string;
+            modules: components["schemas"]["PermissionModuleDto"][];
+        };
+        /** @description Proposto. A LINHA da listagem de papéis — o que a tabela desenha, sem o conjunto de permissões. */
+        RoleDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nome do papel, como o admin o batizou ("Financeiro", "Vendedor externo"). Único na organização. */
+            name: string;
+            /** @description Para que serve, em uma frase. `null` é o normal — papel criado às pressas não ganha texto. */
+            description?: string | null;
+            /** @description Papel de SISTEMA (`owner`, `admin`): existe em toda organização, não é editável nem desativável, e alterar é 409 `urn:cabinet:erro:papel-de-sistema`. A tela esconde `Alterar` na linha em vez de deixar o admin descobrir pelo erro. */
+            system: boolean;
+            /** @description Papel de FÁBRICA, entregue junto (Vendedor, Visualizador, Estoquista) como ponto de partida. Marca de ORIGEM, não de proteção: template é da organização, o admin edita, desativa e clona à vontade — quem recusa edição é `system`. Usar direto, sem clonar, também vale. */
+            template: boolean;
+            /** @description Desativação lógica: papel aposentado some da escolha do vínculo e continua legível em quem já o tem. É o que substitui o `DELETE` que este recurso não publica. */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description Quantas permissões o papel concede — a coluna da listagem. O conjunto está em `GET /api/roles/{id}`.
+             */
+            permissionCount: number;
+        };
+        /** @description Proposto. O papel com o conjunto de permissões — o corpo que marca as caixas da tela e o que se lê para clonar um template. */
+        RoleDetailDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nome do papel, único na organização. */
+            name: string;
+            description?: string | null;
+            /** @description Papel de sistema — alterar é 409 `urn:cabinet:erro:papel-de-sistema`. */
+            system: boolean;
+            /** @description Papel de fábrica; marca de origem, editável como qualquer outro. */
+            template: boolean;
+            /** @description Desativação lógica. */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description O tamanho de `permissions`, repetido para a linha e o detalhe terem a mesma forma.
+             */
+            permissionCount: number;
+            /** @description As chaves de `PermissionDto.key` que este papel concede. Papel de sistema `admin` pode devolver o catálogo inteiro, e `[]` quer dizer papel que não concede nada — não é "não sei". */
+            permissions: string[];
+        };
+        /** @description Proposto. Corpo de criação e de alteração do papel. `system` e `template` NÃO entram: são marcas do servidor, e papel que se declarasse de sistema pelo corpo burlaria a recusa de edição. */
+        RoleWriteRequest: {
+            /** @description Único na organização; repetido é 409. */
+            name: string;
+            description?: string | null;
+            /** @description O conjunto FINAL de chaves do catálogo — substitui o que havia, não acrescenta. Chave fora de `GET /api/permissions` é 400 `urn:cabinet:erro:campos-invalidos`, com `fields[]` em `permissions`. */
+            permissions: string[];
+            /** @description Desativação lógica; `false` tira o papel da escolha do vínculo. */
+            active: boolean;
+        };
+        PagedResultOfRoleDto: {
+            rows: components["schemas"]["RoleDto"][];
             /** Format: int32 */
             total: number;
         };
@@ -6069,6 +6245,199 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListPermissions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionCatalogDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListRoles: {
+        parameters: {
+            query?: {
+                /** @description Busca por nome do papel. */
+                q?: string;
+                /** @description Whitelist: `name`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfRoleDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleDetailDto"];
                 };
             };
             /** @description Bad Request */

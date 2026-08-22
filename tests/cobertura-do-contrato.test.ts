@@ -66,6 +66,7 @@ import { rotasDeDashboard } from '../src/modules/dashboard/rotas.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
 import { rotasDeObras } from '../src/modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../src/modules/orcamento/rotas.ts'
+import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
@@ -165,6 +166,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeCatalogo(),
       ...rotasDeLookups(),
       ...rotasDeEstoque(),
+      ...rotasDePapeis(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),
