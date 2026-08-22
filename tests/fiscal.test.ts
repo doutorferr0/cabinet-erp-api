@@ -29,12 +29,15 @@ import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { calcularImpostosDoItem } from '../src/modules/fiscal/calculo.ts'
 import { conferirTributacao, normalizar } from '../src/modules/fiscal/normalizacao.ts'
 import { resolverRegra } from '../src/modules/fiscal/regra.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, type CenarioFiscal, semearFiscal, subirBanco } from './apoio/banco.ts'
 
 let banco: Banco
+/** Semeado aqui, e nao no cenario base — ver `CenarioFiscal` em `apoio/banco.ts`. */
+let fiscal: CenarioFiscal
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
+  fiscal = await semearFiscal(banco.dono, banco.cenario.abacaxi, banco.cenario.uva)
 }, 120_000)
 
 afterAll(async () => {
@@ -45,7 +48,7 @@ afterAll(async () => {
 function chaveDoCenario(sobrepor: Record<string, unknown> = {}) {
   return {
     ncm: '94051000',
-    operationId: banco.cenario.operacaoFiscal,
+    operationId: fiscal.operacaoFiscal,
     cfop: '5102',
     finalConsumer: true,
     uf: 'SP',
@@ -65,9 +68,9 @@ describe('resolverRegra', () => {
       resolverRegra(cliente, chaveDoCenario()),
     )
 
-    expect(daAbacaxi?.id).toBe(banco.cenario.regraAbacaxi)
+    expect(daAbacaxi?.id).toBe(fiscal.regraAbacaxi)
     expect(daAbacaxi?.icmsRate).toBe(180_000)
-    expect(daUva?.id).toBe(banco.cenario.regraUva)
+    expect(daUva?.id).toBe(fiscal.regraUva)
     expect(daUva?.icmsRate).toBe(120_000)
   })
 
@@ -81,8 +84,8 @@ describe('resolverRegra', () => {
       return rows.map((r) => r.id)
     })
 
-    expect(vistas).toEqual([banco.cenario.regraAbacaxi])
-    expect(vistas).not.toContain(banco.cenario.regraUva)
+    expect(vistas).toEqual([fiscal.regraAbacaxi])
+    expect(vistas).not.toContain(fiscal.regraUva)
   })
 
   it('chave que não casa devolve null, e null não é zero', async () => {
@@ -120,7 +123,7 @@ describe('resolverRegra', () => {
 
     expect(antes).toBeNull()
     // O primeiro dia da vigência JÁ vale — `valid_from <= em`, e não `<`.
-    expect(noPrimeiroDia?.id).toBe(banco.cenario.regraAbacaxi)
+    expect(noPrimeiroDia?.id).toBe(fiscal.regraAbacaxi)
   })
 
   it('a regra que sai do banco alimenta o cálculo sem conversão à mão', async () => {

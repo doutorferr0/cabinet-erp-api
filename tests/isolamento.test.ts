@@ -27,12 +27,21 @@ import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEmpresa, declararEmpresa } from '../src/core/tenancy/contexto.ts'
 import { TABELAS_POR_EMPRESA } from '../src/core/tenancy/tabelas.ts'
-import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
+import {
+  type Banco,
+  type CenarioFiscal,
+  semearFiscal,
+  subirBanco,
+  vincular,
+} from './apoio/banco.ts'
 
 let banco: Banco
+/** Semeado aqui, e não no cenário base — ver `CenarioFiscal` em `apoio/banco.ts`. */
+let fiscal: CenarioFiscal
 
 beforeAll(async () => {
   banco = await subirBanco()
+  fiscal = await semearFiscal(banco.dono, banco.cenario.abacaxi, banco.cenario.uva)
 })
 
 afterAll(async () => {
@@ -742,7 +751,8 @@ describe('1. recorte entre empresas', () => {
     // TÊM de enxergar a mesma "5102". Provar isso junto importa porque o reflexo
     // ao ver a bateria de isolamento é pôr `tenant_id` em tudo — e aí a mesma
     // codificação nacional passaria a ter N verdades.
-    const { abacaxi, uva, regraAbacaxi, regraUva } = banco.cenario
+    const { abacaxi, uva } = banco.cenario
+    const { regraAbacaxi, regraUva } = fiscal
 
     const regrasDe = async (empresa: string) =>
       comEmpresa(banco.runtime, empresa, async (cliente) => {
@@ -774,7 +784,8 @@ describe('1. recorte entre empresas', () => {
     // pode escrever é quem pode escrever DEMAIS. Sem ele, a abacaxi zeraria o
     // imposto da uva e nada acusaria: `UPDATE` que alcança zero linhas e
     // `UPDATE` que alcança a linha errada têm a mesma cara no log.
-    const { abacaxi, uva, regraUva } = banco.cenario
+    const { abacaxi, uva } = banco.cenario
+    const { regraUva } = fiscal
 
     const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
       const r = await cliente.query(
