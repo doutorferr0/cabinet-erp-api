@@ -51,6 +51,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
 
+  schema-tipado:
+    # `src/core/db/schema.gerado.ts` é FOTO do banco que `migrations/` constrói,
+    # e não desenho de schema — a direção do fluxo é só `pull`. Este job sobe um
+    # Postgres limpo, aplica as migrações versionadas e refaz o pull: divergiu,
+    # reprova. É a mesma guarda do sha do contrato, aplicada ao schema — sem ela
+    # o tipo passa a descrever um banco que não existe, e isso COMPILA.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:schema
+
   prova-negativa:
     # Bateria de isolamento verde não prova nada se ela não souber ficar
     # vermelha. Este job desliga o RLS de propósito e exige a reprovação.
