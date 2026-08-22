@@ -292,12 +292,21 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
   DESIGNER: [
     ['MILAN', 'Linha Milano'],
     ['NORD', 'Linha Nórdica'],
-  // O motivo da devolução (G5). **Estes quatro são PLAUSÍVEIS, não medidos:** o
-  // legado tem `DEVOLUÇÃO` com ~13 mil linhas em `estoque_log.Elg_tipo`, mas a
-  // lista de motivos dele mora em `comparativo-softlux/02-vendas.md` §8, que não
-  // chegou a este assento. Semente de dev é dado de par local e serve para o
-  // combo não abrir vazio — quando a fonte chegar, a lista REAL substitui esta,
-  // e é por isso que o `code` aqui não é chave de negócio de lugar nenhum.
+  ],
+  // O motivo da devolução (G5). A tabela do legado é `Motivo_devolucao` e tem
+  // **16 linhas** (`docs/legado/schema/bdprincipal-linhas.csv` do web) — mas o
+  // que foi extraído do legado é CATÁLOGO, não dado: colunas, FKs, gatilhos,
+  // índices e CONTAGEM. Sabe-se que são 16 e não quais são, então **estes quatro
+  // seguem PLAUSÍVEIS — agora por motivo medido, não por fonte ausente.**
+  //
+  // Semente de dev é dado de par local e serve para o combo não abrir vazio;
+  // quando a lista real chegar, ela substitui esta, e é por isso que o `code`
+  // aqui não é chave de negócio de lugar nenhum.
+  //
+  // **O catálogo é mais largo que o nome:** `Motivo_devolucao` recebe FK de
+  // `Nota_entrada` (duas), `NotaFiscal`, `TransferenciaEstoque` e
+  // `controle_entrega_data`. Se o Cabinet reusar a lista fora da devolução, o
+  // kind fica apertado — decisão na issue #116.
   MOTIVO_DEVOLUCAO: [
     ['AVARIA', 'Avaria no transporte'],
     ['DEFEITO', 'Defeito de fabricação'],
