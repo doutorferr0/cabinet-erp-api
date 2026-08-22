@@ -23,6 +23,7 @@
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down -v",
     "seed:dev": "node --env-file-if-exists=.env src/core/db/semear-dev.ts",
+    "seed:prod": "node --env-file-if-exists=.env src/core/db/semear-producao.ts",
     "setup:dev": "pnpm db:up && pnpm migrate && pnpm db:runtime && pnpm seed:dev",
     "migrate": "node --env-file-if-exists=.env src/core/db/migrar.ts",
     "db:runtime": "node --env-file-if-exists=.env src/core/db/runtime.ts",
