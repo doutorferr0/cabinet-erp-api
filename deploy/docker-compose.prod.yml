@@ -1,0 +1,65 @@
+# Produção no VPS. Nenhuma porta publicada no host: quem entra é o cloudflared,
+# por conexão de SAÍDA até a Cloudflare — o firewall da VM fica fechado.
+#
+# Ordem de subida = a mesma do setup:dev, cada passo com a credencial mínima:
+#   postgres (init cria cabinet_owner) → migrate (dono aplica schema e cria o
+#   papel de runtime) → api (runtime, sem BYPASSRLS) → cloudflared.
+name: cabinet
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPER_PASSWORD:?defina no .env}
+      POSTGRES_DB: cabinet
+      CABINET_OWNER_PASSWORD: ${CABINET_OWNER_PASSWORD:?defina no .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./preparar-banco.sh:/docker-entrypoint-initdb.d/10-preparar-banco.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d cabinet']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Migração como serviço de passagem: roda como DONO, termina e sai. A api só
+  # sobe se ele terminar bem — o processo que serve request nunca carrega a
+  # credencial que pode desligar o RLS.
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: cabinet-erp-api:prod
+    command: sh -c "node src/core/db/migrar.ts && node src/core/db/runtime.ts"
+    environment:
+      DATABASE_URL_MIGRACAO: postgres://cabinet_owner:${CABINET_OWNER_PASSWORD:?}@postgres:5432/cabinet
+      DATABASE_URL: postgres://cabinet_runtime:${CABINET_RUNTIME_PASSWORD:?defina no .env}@postgres:5432/cabinet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: cabinet-erp-api:prod
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgres://cabinet_runtime:${CABINET_RUNTIME_PASSWORD:?}@postgres:5432/cabinet
+      SESSION_SECRET: ${SESSION_SECRET:?defina no .env}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  cloudflared:
+    # Sem tag `latest` de propósito: atualização de conector é decisão, não acaso.
+    image: cloudflare/cloudflared:2026.8.2
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:?defina no .env}
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
