@@ -95,6 +95,20 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // inteira, e o preço/saldo por empresa pende deles.
   ['/api/products', 'produtos:editar'],
   ['/api/variants', 'estoque:movimentar'],
+  // O DEPÓSITO não fica com quem movimenta: criar ou desativar depósito muda a
+  // leitura de saldo de TODO mundo na empresa, e não é operação de atendimento.
+  //
+  // **É a permissão que a #84 previu e não pôde criar** — `permissoes.ts` diz,
+  // por escrito, que `depositos:gerenciar` "nasce com a issue #79 fase 2", e
+  // nasceu aqui: permissão sem caminho que a exija é fantasia de catálogo, e até
+  // este PR não havia caminho. A decisão 4 do user (2026-08-22) pedia `admin`
+  // como piso INTERINO enquanto a matriz fosse por papel; a matriz virou
+  // conjunto de ações antes de o interino chegar, então ele não chegou a existir.
+  //
+  // Nenhum template de fábrica a concede: `Proprietário` e `Administrador`
+  // alcançam por `grants_all`, e `Operação completa` movimenta estoque sem
+  // redesenhar o galpão.
+  ['/api/stock-locations', 'depositos:gerenciar'],
   // As LISTAS DE APOIO entram aqui pelo mesmo critério, e a linha desceu para
   // este bloco em 2026-08-20 para que ele fique visível (issue #66). Ela nasceu
   // em `admin` quando não havia escrita no contrato — "nasce FECHADA", a regra

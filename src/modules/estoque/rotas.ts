@@ -32,11 +32,23 @@
  * Dois movimentos simultâneos na mesma variante pegam as mesmas travas na mesma
  * ordem, e serializam em vez de se enroscarem.
  *
- * **O DTO não ganhou `locationId`, e isso não é esquecimento.** O contrato é do
- * front e ainda não declara o campo (web#291 está aberta); o serializador do
- * Fastify apaga em SILÊNCIO o que não está no schema da resposta, então um
- * `locationId` sairia daqui e não chegaria ao cliente. Ele entra no mesmo PR em
- * que o contrato passar a declará-lo.
+ * **O DTO ganhou `locationId` quando o contrato passou a declará-lo** (web#300,
+ * a que fechou a web#291). Antes dela o campo saía daqui e o serializador do
+ * Fastify o apagava em SILÊNCIO — o que não está no schema da resposta não
+ * chega ao cliente. Agora que está declarado, o kardex diz ONDE.
+ *
+ * **Duas recusas nasceram com o corpo aceitando `locationId`:** depósito
+ * INATIVO não recebe movimento (409) e movimento que deixaria o saldo do
+ * DEPÓSITO negativo é recusado (409). A conta que recusa é a do local, não mais
+ * a do produto — é o que `balanceAfter` passou a significar. Ela mora DEPOIS do
+ * `UPSERT`, e de propósito: o `RETURNING` já travou a linha e devolveu o saldo
+ * que de fato ficaria, então não há corrida entre conferir e gravar. Quem
+ * desfaz é o `ROLLBACK` da borda, que é o que ela faz com toda resposta 4xx.
+ *
+ * **Saldo negativo continua POSSÍVEL na coluna** (ADR-009 sem os dois CHECKs,
+ * decisão 5 do user em 2026-08-22): venda antes de a nota entrar acontece, e a
+ * carga do legado chega como está. Quem recusa é esta operação, não o tipo — e
+ * uma carga que escreva direto no cache não passa por aqui.
  *
  * Nenhuma consulta daqui escreve `WHERE tenant_id`: quem recorta é a política
  * sobre a empresa que a borda declarou na transação — e o `WITH CHECK` dela é
@@ -60,6 +72,7 @@ import type { PoolClient } from 'pg'
 import { type BancoTipado, bancoTipado, esquema } from '../../core/db/tipado.ts'
 import {
   camposInvalidos,
+  conflito,
   type ErroDeCampo,
   naoEncontrado,
   semEmpresaAtiva,
@@ -67,6 +80,7 @@ import {
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 import { depositoPadrao } from './deposito.ts'
+import { lerDeposito } from './depositos.ts'
 
 /**
  * A whitelist de ordenação — `occurredAt` é a ordem do kardex e o padrão. Sem
@@ -87,6 +101,7 @@ export const CAMPOS: MapaDeCampos = {
 type LinhaDeMovimento = {
   id: string
   variant_id: string
+  location_id: string
   delta: string
   balance_after: string
   reason: string
@@ -103,10 +118,18 @@ type LinhaDeMovimento = {
   employee_id: string | null
 }
 
-const COLUNAS_DO_MOVIMENTO = `id, variant_id, delta, balance_after,
+const COLUNAS_DO_MOVIMENTO = `id, variant_id, location_id, delta, balance_after,
        reason, occurred_at, employee_id`
 
 type CorpoDeMovimento = {
+  /**
+   * Ausente ou `null` = o depósito PADRÃO da empresa, criado sob demanda.
+   *
+   * Fica FORA do obrigatório no contrato de propósito, ao contrário de `delta` e
+   * `reason`: aqui omitir é uma ESCOLHA com significado, e recusar o corpo sem
+   * ele obrigaria a tela a cadastrar depósito antes do primeiro movimento.
+   */
+  locationId?: string | null
   delta?: number | null
   reason?: string | null
 }
@@ -134,8 +157,11 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
         .values({ tenant_id: empresa, variant_id: variantId })
         .onConflictDoNothing()
 
-      // 2. Onde. Cria o `PRINCIPAL` se a empresa ainda não tem depósito nenhum.
-      const local = await depositoPadrao(banco, empresa)
+      // 2. Onde. Sem `locationId`, o padrão — criado sob demanda se a empresa
+      //    ainda não tem depósito nenhum. Com ele, o depósito TEM de ser da
+      //    empresa (404, como o do `customerId` da obra: do ponto de vista de
+      //    quem pergunta, não está lá) e TEM de estar ativo (409).
+      const local = await ondeMovimentar(banco, empresa, corpo.locationId ?? null)
 
       // 3. O saldo DAQUELE depósito, por delta e com lock de linha: o `ON
       //    CONFLICT DO UPDATE` trava a linha existente, e o `RETURNING` devolve
@@ -163,6 +189,14 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
         })
         .returning({ qty: esquema.stock_balances.qty })
 
+      // 3b. A recusa que o contrato declara: o saldo do DEPÓSITO não fica
+      //     negativo por movimento. O `UPSERT` acima já travou a linha e
+      //     devolveu o número que ficaria, então conferir aqui não tem corrida —
+      //     e o `ROLLBACK` da borda desfaz a escrita junto com o 409.
+      if (Number(saldoDoLocal[0]?.qty ?? 0) < 0) {
+        throw conflito('O movimento deixaria o saldo do depósito negativo.')
+      }
+
       // 4. E o total da empresa, que é o que `ProductVariantDto` carrega. O
       //    mesmo delta, na mesma transação: a soma dos depósitos e este número
       //    andam juntos ou não andam.
@@ -189,6 +223,7 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
         .returning({
           id: esquema.stock_movements.id,
           variant_id: esquema.stock_movements.variant_id,
+          location_id: esquema.stock_movements.location_id,
           delta: esquema.stock_movements.delta,
           balance_after: esquema.stock_movements.balance_after,
           reason: esquema.stock_movements.reason,
@@ -234,6 +269,28 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
       })
     },
   }
+}
+
+/**
+ * O depósito do movimento: o pedido, ou o padrão da empresa.
+ *
+ * As duas recusas do contrato moram aqui, e as duas são sobre o local pedido —
+ * o padrão criado pelo servidor nasce ativo e da empresa, então não passa por
+ * elas. **404 para depósito que a empresa não tem** é a mesma decisão do
+ * `customerId` da obra: "não existe" e "existe, mas não é seu" são a mesma
+ * resposta de propósito, porque distinguir contaria o galpão da vizinha.
+ */
+async function ondeMovimentar(
+  banco: BancoTipado,
+  empresa: string,
+  pedido: string | null,
+): Promise<string> {
+  if (pedido === null) return await depositoPadrao(banco, empresa)
+
+  const deposito = await lerDeposito(banco, pedido)
+  if (deposito === undefined) throw naoEncontrado('Depósito não encontrado.')
+  if (!deposito.active) throw conflito('Depósito inativo não recebe movimento.')
+  return deposito.id
 }
 
 async function existeVariante(banco: BancoTipado, id: string): Promise<boolean> {
@@ -291,6 +348,7 @@ function paraDto(linha: LinhaDeMovimento): Record<string, unknown> {
   return {
     id: linha.id,
     variantId: linha.variant_id,
+    locationId: linha.location_id,
     // `numeric` chega do `pg` como string e o contrato quer número — o mesmo
     // padrão de `priceCents` no catálogo.
     delta: Number(linha.delta),

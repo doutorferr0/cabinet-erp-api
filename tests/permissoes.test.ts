@@ -144,8 +144,17 @@ const alcancava = (papel: Papel, minimo: Papel): boolean =>
  * acesso dela em vez de herdá-lo por acidente.
  *
  * `/api/roles` e `/api/permissions` chegaram com o contrato da `web#292`.
+ * `/api/stock-locations` chegou com a `web#300` (api#79 fase 2) e é a primeira
+ * família a NASCER pedindo permissão nomeada em vez de herdar uma: ela exige
+ * `depositos:gerenciar`, que nenhum template de fábrica concede — só
+ * `Proprietário` e `Administrador` a alcançam, por `grants_all`. O caso seguinte
+ * mede isso.
  */
-const NASCIDAS_DEPOIS: readonly string[] = ['/api/permissions', '/api/roles']
+const NASCIDAS_DEPOIS: readonly string[] = [
+  '/api/permissions',
+  '/api/roles',
+  '/api/stock-locations',
+]
 
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([
   'admin@/api/projects',
@@ -191,6 +200,11 @@ describe('1. compat — a conversão não mexeu no que os cinco papéis escrevem
     // fora do alcance de todo template de fábrica, e isso é decisão, não
     // acidente: quem monta papel monta PODER, e um Vendedor que pudesse criar
     // papéis se daria qualquer acesso em dois cliques.
+    //
+    // `/api/stock-locations` (api#79 fase 2) cai do mesmo lado por outro
+    // caminho: `depositos:gerenciar` existe no catálogo e nenhum template de
+    // fábrica a concede — nem `Operação completa`, que movimenta estoque. Mexer
+    // no galpão não é o mesmo poder que lançar entrada e saída nele.
     for (const prefixo of NASCIDAS_DEPOIS) {
       for (const papel of PAPEIS) {
         const poder = poderDoTemplate(papel)
