@@ -32,25 +32,40 @@ import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 
 /**
- * O que o `filters` deste recurso aceita — e SÓ ele, desde a web#280.
+ * Os campos que as DUAS listas aceitam — os planos da própria `works`.
  *
- * `customerId` está aqui porque é assim que a tela pede "as obras deste cliente":
- * por `filters`, e não por um caminho aninhado em parceiro. É também o único
- * índice da `0027`.
- *
- * `address` NÃO entra, e pela razão de sempre: é objeto no DTO, `sortBy` não sabe
- * resolver caminho pontuado, e publicar um `addressCity` plano só para ordenar
- * daria dois nomes para o mesmo dado.
+ * `address` NÃO entra em nenhuma, e pela razão de sempre: é objeto no DTO,
+ * `sortBy` não sabe resolver caminho pontuado, e publicar um `addressCity` plano
+ * só para ordenar daria dois nomes para o mesmo dado.
  */
-const FILTRAVEIS: MapaDeCampos = {
-  customerId: { coluna: 'w.customer_id', variante: 'uuid' },
+const COMUNS: MapaDeCampos = {
   description: { coluna: 'w.description', variante: 'text' },
   workType: { coluna: 'w.work_type', variante: 'text' },
   active: { coluna: 'w.active', variante: 'boolean' },
 }
 
 /**
- * O que o `sortBy` aceita: os quatro de cima MAIS `customerName`.
+ * O cliente entra nas duas listas por caminhos diferentes: `customerId` filtra e
+ * `customerName` faz as duas. A `web#289` fechou os pontos 2 e 3 da `web#273`.
+ *
+ * Filtrar por NOME não é a segunda forma de perguntar o que o id já responde: é
+ * a pergunta de quem NÃO tem o id — a janela de busca do padrão 5. Quem tem o id
+ * veio do combo e usa `customerId`. `partnerName` em `/api/crm/opportunities` é a
+ * mesma coluna de junção e filtra desde sempre.
+ */
+const FILTRAVEIS: MapaDeCampos = {
+  ...COMUNS,
+  customerId: { coluna: 'w.customer_id', variante: 'uuid' },
+  customerName: { coluna: 'cli.legal_name', variante: 'text' },
+}
+
+/**
+ * O que o `sortBy` aceita — e `customerId` NÃO está aqui.
+ *
+ * Ordenar 9.454 obras por uuid não põe nada em ordem para quem lê a tela:
+ * ninguém procura a obra que vem depois de um id. A remoção coube agora porque
+ * tela de obra ainda não existe — tirar campo do `sortBy` depois de a coluna
+ * existir seria quebra.
  *
  * **As duas listas eram a mesma constante, e o comentário dela dizia que
  * `customerName` não entrava porque "ordenar por ele exigiria índice numa coluna
@@ -72,7 +87,7 @@ const FILTRAVEIS: MapaDeCampos = {
  * cliente e manda o id), enquanto ordenar acontece sobre o que já veio.
  */
 export const ORDENAVEIS: MapaDeCampos = {
-  ...FILTRAVEIS,
+  ...COMUNS,
   customerName: { coluna: 'cli.legal_name', variante: 'text' },
 }
 
