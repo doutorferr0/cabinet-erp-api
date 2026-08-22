@@ -41,15 +41,27 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
- * O piso mora aqui, versionado. Números MEDIDOS na `main` `e798b76`
- * (2026-08-20), com as 23 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
- * as migrações até a `0027`: `tests/isolamento.test.ts` tem 41 casos, `rls-off`
- * derruba 23 e `sem-force` derruba 32.
+ * O piso mora aqui, versionado. Números MEDIDOS na branch da `0030`
+ * (2026-08-22), com as 25 tabelas por empresa de `src/core/tenancy/tabelas.ts` e
+ * as migrações até a `0030`: `tests/isolamento.test.ts` tem 46 casos, `rls-off`
+ * derruba 25 e `sem-force` derruba 34.
  *
- * A subida de 22→23 e 31→32 é a `works` (obra do cliente, `0027`): tabela por
- * EMPRESA nova traz caso próprio, e caso próprio move o piso. Foi o CI que
- * cobrou o número novo — o script reprovou com "troque para 23 em MODOS, neste
- * mesmo commit", que é exatamente o que ele existe para fazer.
+ * A subida de 23→25 e 32→34 é a dimensão DEPÓSITO (`stock_locations` e
+ * `stock_balances`, `0030`): duas tabelas por empresa novas, com os dois casos
+ * de RECORTE que a sabotagem derruba — a árvore mais o saldo que pende dela, e
+ * o UPDATE que não alcança o depósito da vizinha.
+ *
+ * **Os três casos de FK composta da mesma migração NÃO entram nesta conta, e
+ * isso é o esperado:** integridade referencial ignora RLS sempre, então
+ * `fk_stock_locations_parent`, `fk_stock_balances_location` e
+ * `fk_stock_movements_location` continuam recusando o cruzamento mesmo com a
+ * política desligada. Eles passam sob sabotagem porque medem outra trava — a
+ * mesma razão pela qual os casos de FK do orçamento e do plano nunca entraram.
+ *
+ * A subida anterior, de 22→23 e 31→32, foi a `works` (obra do cliente, `0027`).
+ * Nas duas vezes foi o CI que cobrou o número novo — o script reprovou com
+ * "troque para N em MODOS, neste mesmo commit", que é exatamente o que ele
+ * existe para fazer.
  *
  * O piso é o número medido, e a conferência é por IGUALDADE: qualquer caso que
  * pare de reprovar sob sabotagem é perda de cobertura, e perda de cobertura tem
@@ -63,8 +75,8 @@ import { join } from 'node:path'
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 23 },
-  { modo: 'sem-force', piso: 32 },
+  { modo: 'rls-off', piso: 25 },
+  { modo: 'sem-force', piso: 34 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

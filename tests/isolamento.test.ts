@@ -126,13 +126,14 @@ describe('1. recorte entre empresas', () => {
     // O kardex é por empresa desde a `0018`: a variante é do grupo, o movimento
     // não. É o caso de recorte da tabela nova — sem ele, `stock_movements`
     // entraria na prova negativa sem nunca ter ficado vermelha por si.
-    const { abacaxi, uva, varianteUva } = banco.cenario
+    const { abacaxi, uva, varianteUva, depositoAbacaxi } = banco.cenario
 
     await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
       await cliente.query(
-        `INSERT INTO stock_movements (tenant_id, variant_id, delta, balance_after, reason)
-         VALUES ($1, $2, 5, 15, 'caso de isolamento')`,
-        [abacaxi, varianteUva],
+        `INSERT INTO stock_movements (tenant_id, variant_id, location_id, delta,
+                                      balance_after, reason)
+         VALUES ($1, $2, $3, 5, 15, 'caso de isolamento')`,
+        [abacaxi, varianteUva, depositoAbacaxi],
       )
     })
 
@@ -153,6 +154,69 @@ describe('1. recorte entre empresas', () => {
 
     expect(daAbacaxi).toBe(1)
     expect(daUva).toBe(0)
+  })
+
+  it('o DEPÓSITO não atravessa — nem a árvore, nem o saldo que pende dela', async () => {
+    // A `0030` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
+    // caso próprio: sem ele, entrariam na prova negativa sem nunca ter ficado
+    // vermelhas por si — que é a diferença entre estar coberto e estar na lista.
+    //
+    // Positivo antes do negativo: cada empresa enxerga o SEU `PRINCIPAL` e o
+    // saldo dele. As duas usam o MESMO código (`PRINCIPAL`) de propósito — a
+    // unicidade de `uq_stock_locations_code` é por empresa, e um recorte que
+    // falhasse apareceria aqui como dois depósitos com o mesmo código.
+    const { abacaxi, uva, depositoAbacaxi, depositoUva } = banco.cenario
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const locais = await cliente.query<{ id: string; code: string }>(
+          'SELECT id, code FROM stock_locations',
+        )
+        const saldos = await cliente.query<{ location_id: string }>(
+          'SELECT location_id FROM stock_balances',
+        )
+        return {
+          locais: locais.rows.map((r) => r.id),
+          codigos: locais.rows.map((r) => r.code),
+          saldosEm: [...new Set(saldos.rows.map((r) => r.location_id))],
+        }
+      })
+
+    const daAbacaxi = await vistos(abacaxi)
+    const daUva = await vistos(uva)
+
+    expect(daAbacaxi.locais).toEqual([depositoAbacaxi])
+    expect(daUva.locais).toEqual([depositoUva])
+    expect(daAbacaxi.codigos).toEqual(['PRINCIPAL'])
+    expect(daUva.codigos).toEqual(['PRINCIPAL'])
+    // O saldo semeado é o das variantes precificadas: as duas empresas têm
+    // linha, e cada uma só no depósito dela.
+    expect(daAbacaxi.saldosEm).toEqual([depositoAbacaxi])
+    expect(daUva.saldosEm).toEqual([depositoUva])
+  })
+
+  it('UPDATE não desativa o depósito da outra empresa', async () => {
+    // `stock_locations` tem UPDATE no GRANT — depósito se desativa, não se apaga
+    // —, e é justamente por isso que o `USING` da política de UPDATE precisa de
+    // caso próprio: quem pode escrever é quem pode escrever DEMAIS.
+    const { abacaxi, uva, depositoUva } = banco.cenario
+
+    const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query('UPDATE stock_locations SET active = false WHERE id = $1', [
+        depositoUva,
+      ])
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaAtivo = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ active: boolean }>(
+        'SELECT active FROM stock_locations WHERE id = $1',
+        [depositoUva],
+      )
+      return rows[0]?.active
+    })
+    expect(aindaAtivo).toBe(true)
   })
 
   it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
@@ -794,6 +858,73 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_plan_items_phase')
+  })
+
+  it('depósito NÃO pende do PAI de outra empresa — a FK composta, agora sobre si mesma', async () => {
+    // `stock_locations` é a primeira tabela por empresa que aponta para SI
+    // MESMA, e o ataque é o de sempre com uma volta a mais: a uva cadastra uma
+    // "rua" pendurada no "prédio" da abacaxi. O `tenant_id` da linha é o dela,
+    // então o `WITH CHECK` APROVA — a linha é legitimamente sua. Quem recusa é a
+    // chave composta, que não encontra `(uva, deposito-da-abacaxi)`.
+    //
+    // Sem ela a árvore de depósitos de uma empresa teria galhos da outra, e o
+    // `WITH RECURSIVE` que monta o caminho seguiria por eles sem notar nada: a
+    // consulta lê o pai PELO id, e o id existe.
+    const { uva, depositoAbacaxi } = banco.cenario
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO stock_locations (tenant_id, parent_id, code, name)
+           VALUES ($1, $2, 'RUA-INTRUSA', 'Rua pendurada no vizinho')`,
+          [uva, depositoAbacaxi],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_stock_locations_parent')
+  })
+
+  it('saldo NÃO pende do depósito de outra empresa', async () => {
+    // O mesmo ataque em `stock_balances`: a uva declara o saldo DELA dentro do
+    // depósito da abacaxi. Se passasse, a soma por variante da abacaxi
+    // continuaria certa (a linha é da uva e o RLS a esconde) e a da uva
+    // apareceria num local que ela não enxerga — saldo invisível, que é pior do
+    // que saldo errado.
+    const { uva, depositoAbacaxi, varianteUva } = banco.cenario
+    expect(depositoAbacaxi).not.toBe(banco.cenario.depositoUva)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO stock_balances (tenant_id, location_id, variant_id, qty)
+           VALUES ($1, $2, $3, 7)`,
+          [uva, depositoAbacaxi, varianteUva],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_stock_balances_location')
+  })
+
+  it('movimento NÃO é lançado no depósito de outra empresa', async () => {
+    // E o kardex, que ganhou o "onde" na `0030`. É o caso que fecha a trinca: a
+    // coluna `location_id` sem FK composta deixaria a uva escrever no galpão da
+    // abacaxi e o histórico apontaria para um lugar que ela não enxerga.
+    const { uva, depositoAbacaxi, varianteUva } = banco.cenario
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO stock_movements (tenant_id, variant_id, location_id, delta,
+                                        balance_after, reason)
+           VALUES ($1, $2, $3, 1, 1, 'movimento intruso')`,
+          [uva, varianteUva, depositoAbacaxi],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_stock_movements_location')
   })
 })
 

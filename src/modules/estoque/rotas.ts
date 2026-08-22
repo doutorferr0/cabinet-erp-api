@@ -1,35 +1,63 @@
 /**
  * `/api/variants/{variantId}/stock-movements` — o kardex (ADR-009).
  *
- * Estoque é da EMPRESA e vive em `product_tenant.stock_qty`; o kardex é a
- * sequência de movimentos que o explica, em `stock_movements` — por empresa,
- * append-only por GRANT (a migração `0018` dá SELECT e INSERT ao papel de
- * runtime, e nunca UPDATE nem DELETE). Os dois lados nascem na MESMA transação
- * do request, e o `balance_after` de cada linha é o valor que o
- * `UPDATE ... RETURNING stock_qty` devolveu — nunca a soma dos deltas
- * recalculada depois. Saldo e kardex divergindo é o modo de falha que o
- * ADR-009 fecha: se divergirem, foi fraude ou bug, não rotina.
+ * Estoque é da EMPRESA e, desde a `0030`, é também do DEPÓSITO. O kardex é a
+ * sequência de movimentos que explica os dois saldos, em `stock_movements` — por
+ * empresa, append-only por GRANT (a `0018` dá SELECT e INSERT ao papel de
+ * runtime, e nunca UPDATE nem DELETE). Tudo nasce na MESMA transação do request.
+ *
+ * **A mudança da `0030`, e o que ela custa:** `balance_after` passa a ser o
+ * saldo do DEPÓSITO depois do movimento, não o total da empresa (decisão do
+ * user, 2026-08-22, item 2). Enquanto houver um depósito só — que é o estado que
+ * o backfill da migração deixa —, os dois números são o mesmo; o dia em que o
+ * segundo galpão nascer, o kardex passa a reconciliar contra a linha de
+ * `stock_balances` daquele local, e não contra o total. São DOIS caches, e a
+ * conta de cada um está declarada:
+ *
+ *   último `balance_after` por (local, variante) == `stock_balances.qty`
+ *   `SUM(stock_balances.qty)` por variante       == `product_tenant.stock_qty`
+ *
+ * A alternativa — `stock_qty` derivado puro, somado a cada leitura — foi
+ * rejeitada no ADR-009 porque a listagem de catálogo pagaria o preço em toda
+ * tela, e o contrato exige `stockQty` em `ProductVariantDto`. Divergiu = fraude
+ * ou bug, nunca rotina.
  *
  * **Decisão do user (2026-08-18): movimento numa variante nunca precificada
- * CRIA a linha em `product_tenant`.** Até aqui ela só nascia com preço/mínimo;
- * agora nasce também com o primeiro movimento, via `INSERT ... ON CONFLICT DO
- * NOTHING` antes de aplicar o delta. O motivo: o kardex não pode depender de a
- * empresa ter lembrado de precificar a variante antes de movimentá-la —
- * estoque é fato físico, preço é decisão comercial, e um não espera o outro.
+ * CRIA a linha em `product_tenant`.** Estoque é fato físico, preço é decisão
+ * comercial, e um não espera o outro. A `0030` estendeu a mesma regra ao
+ * depósito (ver `deposito.ts`).
+ *
+ * **A ordem das escritas é fixa, e é o que evita deadlock:** `product_tenant` →
+ * depósito → `stock_balances` → `product_tenant` (delta) → `stock_movements`.
+ * Dois movimentos simultâneos na mesma variante pegam as mesmas travas na mesma
+ * ordem, e serializam em vez de se enroscarem.
+ *
+ * **O DTO não ganhou `locationId`, e isso não é esquecimento.** O contrato é do
+ * front e ainda não declara o campo (web#291 está aberta); o serializador do
+ * Fastify apaga em SILÊNCIO o que não está no schema da resposta, então um
+ * `locationId` sairia daqui e não chegaria ao cliente. Ele entra no mesmo PR em
+ * que o contrato passar a declará-lo.
  *
  * Nenhuma consulta daqui escreve `WHERE tenant_id`: quem recorta é a política
  * sobre a empresa que a borda declarou na transação — e o `WITH CHECK` dela é
  * também o que garante que a linha GRAVADA pertence à empresa declarada.
  *
+ * **Este é o SEGUNDO consumidor do Drizzle** (o primeiro foi a fumaça da #82), e
+ * a adoção é deliberadamente parcial: a ESCRITA veio para o tipo estático, onde
+ * o ganho é real — três tabelas, colunas numéricas, um UPSERT com delta —, e a
+ * LISTAGEM continua compondo `src/core/listagem/`. Reescrever a listagem em
+ * Drizzle significaria reimplementar página, teto, `sortBy` e whitelist, e
+ * fronteira em duas cópias vira duas fronteiras.
+ *
  * A listagem NÃO tem 404: o contrato não o declara para ela, e variante
  * inexistente devolve `{rows:[],total:0}` — como toda listagem sem empresa
- * ativa, que é a mesma semântica de `ListProducts` (o 409 que a operação
- * declara é o caso que a borda recusa na ESCRITA; na leitura de lista a
- * invariante do contrato é lista vazia).
+ * ativa.
  */
 
+import { eq, sql } from 'drizzle-orm'
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { type BancoTipado, bancoTipado, esquema } from '../../core/db/tipado.ts'
 import {
   camposInvalidos,
   type ErroDeCampo,
@@ -38,13 +66,12 @@ import {
 } from '../../core/http/problema.ts'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
+import { depositoPadrao } from './deposito.ts'
 
 /**
  * A whitelist de ordenação — `occurredAt` é a ordem do kardex e o padrão. Sem
  * `q` nem `filters`: o contrato não os declara nesta operação, e o que o
- * contrato não declara o recurso não oferece. Coluna sem alias de tabela: a
- * consulta é de uma tabela só, e a lista de colunas abaixo serve ao `SELECT` e
- * ao `RETURNING` do INSERT sem duas cópias.
+ * contrato não declara o recurso não oferece.
  */
 export const CAMPOS: MapaDeCampos = {
   occurredAt: { coluna: 'occurred_at', variante: 'date' },
@@ -63,7 +90,16 @@ type LinhaDeMovimento = {
   delta: string
   balance_after: string
   reason: string
-  occurred_at: Date
+  /**
+   * `Date` pelo `pg` cru, STRING pelo Drizzle — o schema gerado declara
+   * `timestamp({ mode: 'string' })` e essa escolha não é editável à mão.
+   *
+   * O tipo carrega os dois porque o módulo lê pelos dois caminhos, e a conversão
+   * mora num lugar só (`paraIso`). O que não pode existir é a conversão em duas
+   * cópias: o dia em que uma delas mudasse, a listagem e a criação passariam a
+   * responder `occurredAt` em formatos diferentes para o mesmo movimento.
+   */
+  occurred_at: Date | string
   employee_id: string | null
 }
 
@@ -82,42 +118,85 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
       const empresa = req.empresaAtiva as string
       const { variantId } = req.params as { variantId: string }
       const corpo = req.body as CorpoDeMovimento
+      const banco = bancoTipado(cliente)
 
       // A variante é do GRUPO desde a `0005`: existe ou não existe, sem recorte.
-      if (!(await existeVariante(cliente, variantId))) {
+      if (!(await existeVariante(banco, variantId))) {
         throw naoEncontrado('Variante não encontrada.')
       }
       conferirMovimento(corpo)
       const delta = corpo.delta as number
 
-      // A decisão do user declarada no cabeçalho: a linha nasce aqui se ainda
-      // não nasceu — com preço e mínimo nos defaults, que seguem null/zero até
-      // a empresa decidir precificar.
-      await cliente.query(
-        `INSERT INTO product_tenant (tenant_id, variant_id) VALUES ($1, $2)
-         ON CONFLICT (tenant_id, variant_id) DO NOTHING`,
-        [empresa, variantId],
-      )
-      // Atômico e com lock de linha: dois movimentos simultâneos serializam
-      // aqui, e cada um grava no kardex o saldo que DE FATO ficou. Calcular o
-      // saldo numa segunda leitura abriria a janela em que kardex e saldo
-      // divergem.
-      const { rows } = await cliente.query<{ stock_qty: string }>(
-        `UPDATE product_tenant SET stock_qty = stock_qty + $2, updated_at = now()
-          WHERE variant_id = $1
-         RETURNING stock_qty`,
-        [variantId, delta],
-      )
-      const saldo = rows[0]?.stock_qty as string
+      // 1. A linha da empresa nasce aqui se ainda não nasceu — preço e mínimo
+      //    seguem nos defaults até alguém decidir precificar.
+      await banco
+        .insert(esquema.product_tenant)
+        .values({ tenant_id: empresa, variant_id: variantId })
+        .onConflictDoNothing()
 
-      const movimento = await cliente.query<LinhaDeMovimento>(
-        `INSERT INTO stock_movements
-           (tenant_id, variant_id, delta, balance_after, reason, employee_id)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING ${COLUNAS_DO_MOVIMENTO}`,
-        [empresa, variantId, delta, saldo, corpo.reason?.trim(), req.session.employeeId],
-      )
-      return reply.code(201).send(paraDto(movimento.rows[0] as LinhaDeMovimento))
+      // 2. Onde. Cria o `PRINCIPAL` se a empresa ainda não tem depósito nenhum.
+      const local = await depositoPadrao(banco, empresa)
+
+      // 3. O saldo DAQUELE depósito, por delta e com lock de linha: o `ON
+      //    CONFLICT DO UPDATE` trava a linha existente, e o `RETURNING` devolve
+      //    o valor que DE FATO ficou. É este número que vira `balance_after` —
+      //    nunca um saldo lido numa segunda consulta, que é a janela por onde
+      //    kardex e saldo divergem.
+      const saldoDoLocal = await banco
+        .insert(esquema.stock_balances)
+        .values({
+          tenant_id: empresa,
+          location_id: local,
+          variant_id: variantId,
+          qty: String(delta),
+        })
+        .onConflictDoUpdate({
+          target: [
+            esquema.stock_balances.tenant_id,
+            esquema.stock_balances.location_id,
+            esquema.stock_balances.variant_id,
+          ],
+          set: {
+            qty: sql`${esquema.stock_balances.qty} + ${String(delta)}::numeric`,
+            updated_at: sql`now()`,
+          },
+        })
+        .returning({ qty: esquema.stock_balances.qty })
+
+      // 4. E o total da empresa, que é o que `ProductVariantDto` carrega. O
+      //    mesmo delta, na mesma transação: a soma dos depósitos e este número
+      //    andam juntos ou não andam.
+      await banco
+        .update(esquema.product_tenant)
+        .set({
+          stock_qty: sql`${esquema.product_tenant.stock_qty} + ${String(delta)}::numeric`,
+          updated_at: sql`now()`,
+        })
+        .where(eq(esquema.product_tenant.variant_id, variantId))
+
+      // 5. O kardex, por último, com o "onde" e o saldo do local.
+      const movimento = await banco
+        .insert(esquema.stock_movements)
+        .values({
+          tenant_id: empresa,
+          variant_id: variantId,
+          location_id: local,
+          delta: String(delta),
+          balance_after: saldoDoLocal[0]?.qty as string,
+          reason: corpo.reason?.trim() as string,
+          employee_id: req.session.employeeId,
+        })
+        .returning({
+          id: esquema.stock_movements.id,
+          variant_id: esquema.stock_movements.variant_id,
+          delta: esquema.stock_movements.delta,
+          balance_after: esquema.stock_movements.balance_after,
+          reason: esquema.stock_movements.reason,
+          occurred_at: esquema.stock_movements.occurred_at,
+          employee_id: esquema.stock_movements.employee_id,
+        })
+
+      return reply.code(201).send(paraDto(gravado(movimento[0])))
     },
 
     ListStockMovements: async (req, reply) => {
@@ -157,9 +236,13 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
   }
 }
 
-async function existeVariante(cliente: PoolClient, id: string): Promise<boolean> {
-  const { rows } = await cliente.query('SELECT 1 FROM product_variants WHERE id = $1', [id])
-  return rows[0] !== undefined
+async function existeVariante(banco: BancoTipado, id: string): Promise<boolean> {
+  const linhas = await banco
+    .select({ id: esquema.product_variants.id })
+    .from(esquema.product_variants)
+    .where(eq(esquema.product_variants.id, id))
+    .limit(1)
+  return linhas[0] !== undefined
 }
 
 function conferirMovimento(corpo: CorpoDeMovimento): void {
@@ -183,6 +266,27 @@ function exigirEmpresa(db: PoolClient | undefined): PoolClient {
   return db
 }
 
+/**
+ * O `RETURNING` de um INSERT de uma linha só. Vazio aqui não é "nada a fazer": é
+ * a política tendo recusado a gravação, e devolver 201 sobre isso mentiria.
+ */
+function gravado(linha: LinhaDeMovimento | undefined): LinhaDeMovimento {
+  if (linha === undefined) throw new Error('INSERT do movimento não devolveu linha')
+  return linha
+}
+
+/**
+ * O `date-time` do contrato, venha de onde vier.
+ *
+ * O Postgres devolve `timestamptz` como `2026-08-22 13:20:00.123+00` quando o
+ * parser está desligado — separador em ESPAÇO, que não é ISO 8601. Reconstruir
+ * pelo `Date` é o que devolve o `T` e o `Z` que o contrato declara, e é medido
+ * em `tests/estoque.test.ts`: o caso do 201 confere o formato, não só o valor.
+ */
+function paraIso(valor: Date | string): string {
+  return valor instanceof Date ? valor.toISOString() : new Date(valor).toISOString()
+}
+
 function paraDto(linha: LinhaDeMovimento): Record<string, unknown> {
   return {
     id: linha.id,
@@ -192,7 +296,7 @@ function paraDto(linha: LinhaDeMovimento): Record<string, unknown> {
     delta: Number(linha.delta),
     balanceAfter: Number(linha.balance_after),
     reason: linha.reason,
-    occurredAt: linha.occurred_at.toISOString(),
+    occurredAt: paraIso(linha.occurred_at),
     employeeId: linha.employee_id,
   }
 }
