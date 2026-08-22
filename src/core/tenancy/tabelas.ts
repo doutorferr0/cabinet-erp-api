@@ -138,6 +138,17 @@ export const TABELAS_POR_EMPRESA = [
   // simples; o depósito é por empresa, e por isso a dele é composta.
   'goods_receipts',
   'goods_receipt_items',
+  // Separação e entrega (0037). `deliveries` pende de `orders` pela chave
+  // COMPOSTA, e `order_fulfillments` pende de `order_items` por TRÊS colunas
+  // (`tenant_id, order_id, line_number`): o fato físico é da LINHA daquele
+  // pedido, e o mesmo produto aparece duas vezes no mesmo documento quando está
+  // em dois ambientes.
+  //
+  // `order_fulfillments` só tem `SELECT, INSERT` no GRANT — append-only como
+  // `stock_movements` e `audit_log` —, e mesmo assim carrega as QUATRO políticas:
+  // a lista aqui é sobre quem tem `tenant_id`, não sobre quem pode escrever.
+  'deliveries',
+  'order_fulfillments',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
