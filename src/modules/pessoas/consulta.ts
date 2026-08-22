@@ -20,18 +20,6 @@
 
 import type { PoolClient } from 'pg'
 
-export type { Papel } from '../../core/auth/papeis.ts'
-/**
- * Os papéis de permissão — conjunto FECHADO, e o mesmo dos dois lados.
- *
- * A lista mora em `src/core/auth/papeis.ts` desde que ela passou a AUTORIZAR, e
- * não só a validar: duas cópias do conjunto seriam duas respostas para "este
- * papel existe?", e a que decide escrita não pode ser a que ficou para trás.
- * Aqui ela segue reexportada para o valor errado no corpo virar **400 com o
- * campo destacado** em vez do 500 da violação de CHECK.
- */
-export { PAPEIS } from '../../core/auth/papeis.ts'
-
 /** Os `kind` de `catalog_lookups` que a ficha aceita, por campo do DTO. */
 export const KIND_DO_SETOR = 'SETOR'
 export const KIND_DO_CARGO = 'CARGO'
@@ -47,7 +35,7 @@ export const KIND_DO_CARGO = 'CARGO'
  */
 const COLUNAS_DA_FICHA = `e.id, e.name, e.document, e.email, e.phone, e.photo_url,
        e.active,
-       ec.role,
+       ec.role_id, papel.name AS role_name,
        ec.sector_id,    setor.name AS sector_name,
        ec.job_title_id, cargo.name AS job_title_name,
        ec.hired_at::text     AS hired_at,
@@ -58,6 +46,7 @@ const COLUNAS_DA_FICHA = `e.id, e.name, e.document, e.email, e.phone, e.photo_ur
 
 const DA_FICHA = `FROM employees e
        LEFT JOIN employee_company ec    ON ec.employee_id = e.id
+       LEFT JOIN org_roles        papel ON papel.id = ec.role_id
        LEFT JOIN catalog_lookups  setor ON setor.id = ec.sector_id
        LEFT JOIN catalog_lookups  cargo ON cargo.id = ec.job_title_id`
 
@@ -69,7 +58,8 @@ export type LinhaDaFicha = {
   phone: string | null
   photo_url: string | null
   active: boolean
-  role: string | null
+  role_id: string | null
+  role_name: string | null
   sector_id: string | null
   sector_name: string | null
   job_title_id: string | null
