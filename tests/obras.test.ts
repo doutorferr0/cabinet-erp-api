@@ -315,27 +315,51 @@ describe('4. a listagem e a sua fronteira', () => {
     )
   })
 
-  it('`customerName` ordena mas NÃO filtra — as duas listas do contrato divergem', async () => {
-    // Enquanto `sortBy` e `filters` foram o MESMO mapa, acrescentar um campo à
-    // ordenação ligava o filtro de brinde. O contrato publica os dois diferentes
-    // desde a web#280, e é esta asserção que trava a volta do mapa único.
-    const r = await app.inject({
+  it('as duas listas divergem, e agora é o `customerId` que fica fora de uma', async () => {
+    // A `web#289` fechou os pontos 2 e 3 da `web#273`: `customerName` passou a
+    // FILTRAR (é a pergunta de quem não tem o id — a janela de busca) e
+    // `customerId` saiu do `sortBy` (ordem de uuid não significa nada para quem
+    // lê a tela). Enquanto `sortBy` e `filters` foram o MESMO mapa, nada disso
+    // era exprimível: acrescentar à ordenação ligava o filtro de brinde.
+    const porNome = await app.inject({
       method: 'GET',
       url: `/api/works?filters=${encodeURIComponent(
         JSON.stringify([
-          { field: 'customerName', operator: 'eq', value: 'AAA Cliente da Ordem LTDA' },
+          { field: 'customerName', operator: 'iLike', value: 'AAA Cliente da Ordem' },
         ]),
-      )}`,
+      )}&pageSize=100`,
       headers: { cookie },
     })
-    expect(r.statusCode, r.body).toBe(400)
+    expect(porNome.statusCode, porNome.body).toBe(200)
+    const recortada = porNome.json() as { rows: Obra[]; total: number }
+
+    // 200 não distingue "filtrou" de "aceitou e devolveu tudo": a asserção é
+    // sobre as LINHAS, e o cenário tem obra de outro cliente para provar o corte.
+    expect(recortada.total).toBeGreaterThan(0)
+    expect(recortada.rows.every((o) => o.customerName === 'AAA Cliente da Ordem LTDA')).toBe(true)
+    const inteira = await app.inject({
+      method: 'GET',
+      url: '/api/works?pageSize=100',
+      headers: { cookie },
+    })
+    expect((inteira.json() as { total: number }).total).toBeGreaterThan(recortada.total)
+
+    // E a outra ponta: o uuid filtra e não ordena.
+    const porUuid = await app.inject({
+      method: 'GET',
+      url: '/api/works?sortBy=customerId',
+      headers: { cookie },
+    })
+    expect(porUuid.statusCode, porUuid.body).toBe(400)
+    expect(porUuid.json()).toMatchObject({ type: 'urn:cabinet:erro:ordenacao-invalida' })
   })
 
   it('as três recusas que não viram silêncio: whitelist, vocabulário e teto de página', async () => {
     for (const qs of [
       '?sortBy=address', // objeto no DTO, não resolve caminho pontuado
-      // derivado do JOIN, fora da whitelist
-      `?filters=${encodeURIComponent(JSON.stringify([{ field: 'customerName', operator: 'eq', value: 'Fulano' }]))}`,
+      '?sortBy=customerId', // filtra, não ordena — fora da whitelist do `sortBy`
+      // campo que não existe em lista nenhuma deste recurso
+      `?filters=${encodeURIComponent(JSON.stringify([{ field: 'address', operator: 'eq', value: 'Rua X' }]))}`,
       '?pageSize=101', // aparar em silêncio faria quem pediu 500 concluir que só há 100
     ]) {
       const r = await app.inject({ method: 'GET', url: `/api/works${qs}`, headers: { cookie } })

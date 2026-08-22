@@ -296,6 +296,24 @@ describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
         'mudou de forma e a leitura parou de casar "Whitelist deste recurso:").',
     ).toEqual([])
   })
+
+  it('e toda operação que publica `sortBy` também declara a sua', () => {
+    // O espelho do caso de cima, e ele só pôde nascer agora: a #73 o deixou de
+    // fora de propósito, porque 11 das 13 listagens não declaravam a whitelist de
+    // `sortBy` e uma guarda que nasce vermelha por dívida que mora no OUTRO
+    // repositório é guarda que alguém desliga. A `web#286` publicou as onze; daqui
+    // em diante quem escrever listagem nova no contrato tem de dizer por quais
+    // campos ela ordena, e o `sync:contract` cobra.
+    const mudas = listagens
+      .filter((l) => l.ordenaveis !== undefined && l.ordenaveis.length === 0)
+      .map((l) => l.operationId)
+    expect(
+      mudas,
+      'Operação publica `sortBy` e a descrição não diz a whitelist. O valor válido ' +
+        'passa a existir só no `MapaDeCampos` daqui e no `ORDENAVEIS` do front — ' +
+        'duas cópias que não se conhecem, que é como a de `/api/works` ficou errada.',
+    ).toEqual([])
+  })
 })
 
 describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
