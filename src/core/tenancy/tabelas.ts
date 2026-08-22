@@ -64,6 +64,17 @@ export const TABELAS_POR_EMPRESA = [
   // é SIMPLES: o cadastro do cliente é da organização e não tem `tenant_id`
   // para levar junto.
   'works',
+  // Serviço (0034), e repare no que NÃO está aqui: `services`. O CADASTRO é da
+  // ORGANIZAÇÃO, como `products` desde a `0005` — as empresas do grupo não
+  // digitam "Instalação" duas vezes. Por empresa ficou o que de fato varia: o
+  // PREÇO, em `service_tenant`, e as linhas do documento. `service_tenant` tem
+  // FK SIMPLES para `services` porque não há `tenant_id` do outro lado para
+  // levar junto; as duas linhas de documento apontam para `quotes`/`orders`
+  // com a chave COMPOSTA, que é o que impede a linha de serviço de uma empresa
+  // de pender do documento da outra.
+  'service_tenant',
+  'quote_service_items',
+  'order_service_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

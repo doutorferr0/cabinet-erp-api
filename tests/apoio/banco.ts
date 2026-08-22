@@ -79,6 +79,13 @@ export type Cenario = {
    */
   depositoAbacaxi: string
   depositoUva: string
+  /**
+   * O serviço no catálogo da ORGANIZAÇÃO (`0034`) — um só, compartilhado, como
+   * `products`. Quem varia entre as empresas é o PREÇO, em `service_tenant`, e é
+   * esse par que permite provar as duas metades ao mesmo tempo: catálogo
+   * compartilhado de propósito, preço que não atravessa.
+   */
+  servico: string
 }
 
 export type Banco = {
@@ -227,11 +234,20 @@ async function semear(dono: Pool): Promise<Cenario> {
   const depositoAbacaxi = await semearDeposito(dono, abacaxi)
   const depositoUva = await semearDeposito(dono, uva)
 
+  // Serviço tem os MESMOS dois níveis de produto e parceiro: cadastro no grupo,
+  // preço na empresa. A mesma instalação sai por R$ 300 numa e R$ 450 na outra —
+  // é para isso que `service_tenant` existe, e é o par que o recorte precisa.
+  const servico = await semearServico(dono, `SRV-${sufixo}`, [
+    [abacaxi, 30_000],
+    [uva, 45_000],
+  ])
+
   return {
     parceiroAbacaxi,
     parceiroUva,
     depositoAbacaxi,
     depositoUva,
+    servico,
     abacaxi,
     uva,
     funcionario,
@@ -279,6 +295,35 @@ async function semearDeposito(dono: Pool, empresa: string): Promise<string> {
     )
     return id
   })
+}
+
+/**
+ * O serviço do catálogo da ORGANIZAÇÃO, mais uma linha de preço por empresa.
+ *
+ * O `INSERT` em `services` roda FORA de `comEmpresa` — a tabela não tem
+ * `tenant_id` e não há empresa a declarar. Se um dia ela ganhar RLS, este insert
+ * quebra na hora, que é o aviso certo. Já o preço roda DENTRO, porque `FORCE`
+ * vale para o dono e sem o GUC o `WITH CHECK` recusaria.
+ */
+async function semearServico(
+  dono: Pool,
+  codigo: string,
+  precos: Array<[empresa: string, centavos: number]>,
+): Promise<string> {
+  const { rows } = await dono.query<{ id: string }>(
+    `INSERT INTO services (code, name, unit) VALUES ($1, 'Instalação', 'HORA') RETURNING id`,
+    [codigo],
+  )
+  const id = obrigatorio(rows[0]?.id, 'service')
+  for (const [empresa, centavos] of precos) {
+    await comEmpresa(dono, empresa, async (cliente) => {
+      await cliente.query(
+        'INSERT INTO service_tenant (tenant_id, service_id, price_cents) VALUES ($1, $2, $3)',
+        [empresa, id, centavos],
+      )
+    })
+  }
+  return id
 }
 
 async function semearParceiro(dono: Pool, empresa: string, nome: string): Promise<string> {
