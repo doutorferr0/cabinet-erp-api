@@ -31,7 +31,8 @@ morrer() { echo "[restaurar ERRO] $*" >&2; exit 1; }
 
 : "${BACKUP_DESTINO:?defina no .env (ex: R2:cabinet-backups/producao)}"
 TRABALHO="${BACKUP_TRABALHO:-/tmp/cabinet-backup}"
-CONTADOR="${BACKUP_CONTADOR_SQL:-/usr/local/lib/cabinet/contar-linhas.sql}"
+# shellcheck source=comum.sh
+. "${BACKUP_COMUM:-/usr/local/lib/cabinet/comum.sh}"
 ALVO="${1:-ultimo}"
 
 if [ "$ALVO" = '--listar' ]; then
@@ -109,7 +110,7 @@ pg_restore --dbname="$DATABASE_URL_RESTAURACAO" --clean --if-exists --no-comment
 # --- A prova: as linhas voltaram? -------------------------------------------
 # Mesma consulta do backup, do outro lado. Rodada com superusuário, que ignora
 # RLS — contar como runtime devolveria 0 e não significaria perda de dado.
-LINHAS="$(psql "$DATABASE_URL_RESTAURACAO" -tAf "$CONTADOR" | tr -d ' ')"
+LINHAS="$(psql "$DATABASE_URL_RESTAURACAO" -tAc "$SQL_CONTAR_LINHAS" | tr -d ' ')"
 [ "${LINHAS:-0}" -gt 0 ] || morrer 'banco restaurado somou 0 linhas'
 log "restaurado: ${LINHAS} linhas em tabelas base"
 

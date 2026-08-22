@@ -16,7 +16,7 @@ RUN apk add --no-cache rclone
 ENTRYPOINT []
 
 COPY backup.sh restaurar.sh agendador.sh /usr/local/bin/
-COPY contar-linhas.sql /usr/local/lib/cabinet/contar-linhas.sql
+COPY comum.sh /usr/local/lib/cabinet/comum.sh
 RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restaurar.sh /usr/local/bin/agendador.sh
 
 # Padrão do serviço `backup`: roda uma vez e sai, como o `migrate`. O serviço

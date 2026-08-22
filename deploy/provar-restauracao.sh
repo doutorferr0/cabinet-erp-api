@@ -94,7 +94,6 @@ docker run -d --name prova-pg-a --network "$REDE" \
   -e CABINET_OWNER_PASSWORD="$SENHA" -e CABINET_BACKUP_PASSWORD="$SENHA" \
   -v "$AQUI/preparar-banco.sh:/docker-entrypoint-initdb.d/10-preparar-banco.sh:ro" \
   -v "$RAIZ/migrations:/migrations:ro" \
-  -v "$AQUI/prova-dados.sql:/prova-dados.sql:ro" \
   postgres:17-alpine >/dev/null
 esperar_pg prova-pg-a
 
@@ -129,8 +128,50 @@ ok "$(ls "$RAIZ"/migrations/*.sql | wc -l | tr -d ' ') migrations aplicadas"
       psql -q -v ON_ERROR_STOP=1 -U cabinet_owner -h 127.0.0.1 -d cabinet >/dev/null
 ok 'schema_migrations registrada'
 
-docker exec -i prova-pg-a psql -q -v ON_ERROR_STOP=1 -U postgres -d cabinet \
-  -f /prova-dados.sql >/dev/null || falha 'seed não entrou'
+# Dados da prova: DUAS empresas, para que "os dados voltaram" e "as empresas
+# continuam separadas" sejam duas perguntas diferentes.
+#
+# Como SUPERUSUÁRIO, e não é preguiça: com FORCE RLS, o INSERT do próprio dono da
+# tabela é recusado pela política WITH CHECK enquanto `app.current_tenant` não
+# estiver setado — a mensagem parece defeito de schema e não é.
+#
+# O schema é o de DEPOIS da 0005: `products` e `product_variants` viraram mestre
+# da ORGANIZAÇÃO (perderam `tenant_id` e o RLS junto). Quem é por empresa é
+# `product_tenant` — preço e estoque daquela variante NAQUELA empresa. É ela a
+# sentinela do isolamento nesta prova.
+#
+# (Heredoc, e não um `.sql` ao lado: `tests/drizzle.test.ts` reprova `.sql` fora
+# de `migrations/`, para o repositório nunca ter dois lugares de onde vem schema.)
+docker exec -i prova-pg-a psql -q -v ON_ERROR_STOP=1 -U postgres -d cabinet >/dev/null <<'SQL' \
+  || falha 'seed não entrou'
+-- `organization_id` é NOT NULL desde a 0003, e a organização padrão tem id fixo.
+INSERT INTO tenants (id, code, name, cnpj, organization_id) VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'EMP-A', 'Empresa A da Prova', '11111111111111',
+   '0197c1a0-0000-7000-8000-000000000001'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'EMP-B', 'Empresa B da Prova', '22222222222222',
+   '0197c1a0-0000-7000-8000-000000000001');
+
+INSERT INTO employees (id, email, name, password_hash) VALUES
+  ('eeeeeeee-0000-4000-8000-000000000001', 'prova@cabinet.local', 'Pessoa da Prova',
+   '$argon2id$v=19$m=65536,t=3,p=4$naoImportaAqui$naoImportaAqui');
+
+-- Catálogo da organização: um produto só, visto pelas duas empresas.
+INSERT INTO products (id, code, description) VALUES
+  ('11110000-0000-4000-8000-000000000001', 'PROD-1', 'Chapa MDF 18mm');
+
+INSERT INTO product_variants (id, product_id, finish, size) VALUES
+  ('1111aaaa-0000-4000-8000-000000000001', '11110000-0000-4000-8000-000000000001',
+   'Branco TX', '2750x1850');
+
+-- É AQUI que as empresas se separam: a mesma variante, preço e estoque
+-- diferentes em cada uma. Dinheiro em centavos, quantidade com 3 casas — se o
+-- restore mexesse no tipo, apareceria nestas duas linhas.
+INSERT INTO product_tenant (tenant_id, variant_id, price_cents, stock_qty, min_stock) VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000001', '1111aaaa-0000-4000-8000-000000000001',
+   18990, 42.500, 10.000),
+  ('bbbbbbbb-0000-4000-8000-000000000002', '1111aaaa-0000-4000-8000-000000000001',
+   20150, 7.250, 5.000);
+SQL
 ok 'duas empresas semeadas'
 
 # A medição que dá sentido a tudo: o que cada papel VÊ na tabela por empresa. Se

@@ -32,7 +32,8 @@ RETENCAO_DIARIA="${BACKUP_RETENCAO_DIARIA:-7}"
 RETENCAO_SEMANAL="${BACKUP_RETENCAO_SEMANAL:-4}"
 DIA_SEMANAL="${BACKUP_DIA_SEMANAL:-0}"   # 0 = domingo, como em `date +%w`
 TRABALHO="${BACKUP_TRABALHO:-/tmp/cabinet-backup}"
-CONTADOR="${BACKUP_CONTADOR_SQL:-/usr/local/lib/cabinet/contar-linhas.sql}"
+# shellcheck source=comum.sh
+. "${BACKUP_COMUM:-/usr/local/lib/cabinet/comum.sh}"
 
 CARIMBO="$(date -u '+%Y%m%dT%H%M%SZ')"
 ARQUIVO="cabinet-${CARIMBO}.dump"
@@ -54,7 +55,7 @@ BYPASS="$(psql "$DATABASE_URL_BACKUP" -tAc \
 # --- Guarda 2: o banco tem dados? -------------------------------------------
 # Distingue "vazio porque o banco está vazio" de "vazio porque o RLS comeu tudo".
 # Este número viaja no log e é o que a restauração confere do outro lado.
-LINHAS="$(psql "$DATABASE_URL_BACKUP" -tAf "$CONTADOR" | tr -d ' ')"
+LINHAS="$(psql "$DATABASE_URL_BACKUP" -tAc "$SQL_CONTAR_LINHAS" | tr -d ' ')"
 [ "${LINHAS:-0}" -gt 0 ] || morrer \
   'o banco somou 0 linhas — recuso subir um arquivo vazio como se fosse backup'
 log "banco com ${LINHAS} linhas em tabelas base"
