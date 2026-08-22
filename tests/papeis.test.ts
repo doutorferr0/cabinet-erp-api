@@ -207,6 +207,54 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
     })
   })
 
+  /**
+   * Os três casos abaixo nasceram do PILOTO de mutation testing (issue #85):
+   * cada um mata um mutante que sobrevivia à bateria inteira. Sobreviver aqui é
+   * o mesmo defeito da guarda que fica verde para sempre — a diferença é que o
+   * Stryker sabe dizer QUAL afirmação faltava.
+   */
+
+  it('toda entrada da matriz declara um papel que existe — papel vazio recusa em silêncio', () => {
+    // O mutante: trocar `'operator-sales'` por `''` numa linha da matriz. Ele
+    // sobrevivia em OITO famílias (`/api/quotes`, `/api/orders`, `/api/crm`,
+    // `/api/works`, `/api/activities`, `/api/tasks`, `/api/todos`,
+    // `/api/variants`) — as que a bateria não escreve por HTTP.
+    //
+    // E o estrago é real: `alcanca(papel, '')` lê `NIVEL['']`, que é `undefined`,
+    // e `4 >= undefined` é `false`. A família inteira passa a recusar TODO
+    // mundo, `owner` incluído, com o 403 de papel insuficiente. Fecha em vez de
+    // abrir — ruidoso, não permissivo —, mas ninguém descobre pela suíte.
+    const invalidas = MATRIZ.filter(([, papel]) => !(PAPEIS as readonly string[]).includes(papel))
+    expect(invalidas).toEqual([])
+  })
+
+  it('a matriz casa por PREFIXO: sub-recurso herda o papel da família', () => {
+    // O mutante: `startsWith` virar `endsWith` em `papelDaFamilia`. Para o
+    // caminho exato os dois concordam, e a bateria só escrevia em caminhos
+    // exatos — por isso ele sobrevivia. Num sub-recurso eles divergem, e o
+    // divergir é a decisão declarada no comentário da matriz:
+    // `/api/quotes/{id}/cancel` é a mesma política de `/api/quotes`.
+    expect(classificar('/api/quotes/{quoteId}/cancel').papelParaEscrever).toBe('operator-sales')
+    expect(classificar('/api/partners/{partnerId}/contacts').papelParaEscrever).toBe(
+      'operator-sales',
+    )
+    expect(classificar('/api/products/{productId}/variants').papelParaEscrever).toBe(
+      'operator-full',
+    )
+  })
+
+  it('caminho de domínio SEM linha na matriz cai em `owner` — a rede embaixo existe', () => {
+    // A rede de segurança de `papelDaFamilia` nunca era exercitada: todo caminho
+    // do contrato tem linha (o primeiro caso deste arquivo cobra isso), então o
+    // `?? 'owner'` ficava sem cobertura nenhuma. Dois mutantes viviam ali — o
+    // `'owner'` virando `''` e o `?.` virando `.` — e os dois mudam o que
+    // acontece com a rota que entrar amanhã sem passar pela matriz.
+    const inventado = '/api/familia-que-ainda-nao-existe'
+    expect(temLinhaNaMatriz(inventado)).toBe(false)
+    expect(classificar(inventado).papelParaEscrever).toBe('owner')
+    expect(classificar(inventado).dominio).toBe(true)
+  })
+
   it('família sem escrita no contrato nasce fechada em `owner`', () => {
     // `/api/projects` e `/api/dashboard` só têm GET hoje. A linha existe para que
     // a PRIMEIRA escrita ali seja uma decisão, e não um esquecimento.
@@ -469,6 +517,23 @@ describe('4. a mesma pessoa, papel diferente por empresa', () => {
     })
     expect(r.statusCode).toBe(200)
     expect(r.json()).not.toHaveProperty('role')
+  })
+})
+
+// --- 4b. sair não exige estar dentro -------------------------------------------
+
+describe('4b. `/auth/logout` é público, e isso é o contrato', () => {
+  it('logout SEM sessão responde 204, não 401', async () => {
+    // Do piloto de mutation testing (#85): a segunda metade do `||` em
+    // `classificar` — `caminho === '/auth/logout'` — podia virar `false` ou `''`
+    // e a suíte inteira ficava verde, porque todo teste de logout entrava com
+    // cookie na mão.
+    //
+    // O contrato declara `security: []` e uma resposta só, 204. Cliente com
+    // cookie expirado que pede para sair tem de conseguir sair: 401 aqui manda
+    // ele logar para poder deslogar.
+    const r = await app.inject({ method: 'POST', url: '/auth/logout' })
+    expect(r.statusCode, r.body).toBe(204)
   })
 })
 
