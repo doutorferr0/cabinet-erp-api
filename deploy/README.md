@@ -38,6 +38,10 @@ O serviço `migrate` roda de novo a cada `up` — migração já aplicada é no-
 - `argon2` carrega binário pré-compilado (glibc x64, ok no `node:24-slim`).
   Se o login der erro de binding, adicionar `pnpm.onlyBuiltDependencies`
   com `argon2` no package.json — decisão do dono do lockfile.
-- CORS não existe no servidor: conectar o front (`app.` → `api.`) exige
-  tratar origin/credentials — fica para issue própria, fora desta zona.
+- CORS existe desde `feat/cors`: origem em lista fechada e `credentials: true`,
+  em `src/core/http/servidor.ts` (`ORIGENS_PERMITIDAS`). O front de produção
+  (`https://app.cabinetonline.cc`) já está lá; **outro host entra por PR nessa
+  lista, não por variável de ambiente na VM**. O cookie segue `sameSite: 'lax'`
+  porque `app.` e `api.` são o mesmo site registrável — front em domínio de
+  verdade diferente exigiria `none` + `secure`, e aí é outra decisão.
 - Backup (pg_dump → R2) ainda não configurado — próximo passo desta zona.
