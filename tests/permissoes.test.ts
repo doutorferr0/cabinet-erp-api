@@ -306,17 +306,27 @@ function esperarRecusaPorPapel(resposta: { statusCode: number; json: () => never
 // --- 2. o banco tem o que o código afirma que ele tem --------------------------
 
 describe('2. a `0031` semeia exatamente os templates declarados no código', () => {
-  it('os papéis, com o mesmo `slug`, o mesmo tipo e o mesmo `grants_all`', async () => {
+  it('os papéis, com o mesmo `slug`, o mesmo NOME, o mesmo tipo e o mesmo `grants_all`', async () => {
+    // O `name` entra na comparação, e ele custou uma medição para entrar: o
+    // piloto de mutation testing (#85) mostrou CINCO sobreviventes aqui, um por
+    // template, todos trocando o nome por `''`. Nada reprovava — porque nada
+    // olhava.
+    //
+    // Não é detalhe cosmético: `name` é o texto que a tela de papéis desenha
+    // (`RoleDto.name` no contrato), e é o único campo do template que o admin
+    // reconhece. Divergir entre a `0031` e o código deixaria a lista com um nome
+    // e o código afirmando outro, sem nada acusar até alguém abrir a tela.
     const { rows } = await banco.dono.query<{
       slug: string
+      name: string
       kind: string
       grants_all: boolean
-    }>("SELECT slug, kind, grants_all FROM org_roles WHERE kind <> 'custom' ORDER BY slug")
+    }>("SELECT slug, name, kind, grants_all FROM org_roles WHERE kind <> 'custom' ORDER BY slug")
 
     expect(rows).toEqual(
       [...TEMPLATES]
         .sort((a, b) => a.slug.localeCompare(b.slug))
-        .map((t) => ({ slug: t.slug, kind: t.tipo, grants_all: t.tudo })),
+        .map((t) => ({ slug: t.slug, name: t.nome, kind: t.tipo, grants_all: t.tudo })),
     )
   })
 

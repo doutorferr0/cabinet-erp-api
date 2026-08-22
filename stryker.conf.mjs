@@ -47,7 +47,19 @@ export default {
   vitest: { configFile: 'vitest.stryker.config.ts' },
 
   // O módulo piloto, e só ele.
-  mutate: ['src/core/auth/papeis.ts', 'src/core/http/classificacao.ts'],
+  //
+  // `permissoes.ts` entrou na api#84, e não é ampliação de escopo: é o mesmo
+  // recorte seguindo a decisão para onde ela foi morar. Até 2026-08-22 quem
+  // decidia escrita era `alcanca()` em `papeis.ts`; a issue #84 trocou a escala
+  // por um CONJUNTO de ações, e `poderPermite()` passou a ser a linha que separa
+  // 201 de 403. Deixá-la de fora manteria o piloto com dois arquivos e faria o
+  // score subir sozinho — medindo `papeis.ts`, que hoje é só uma lista de
+  // valores, e não a lógica que se mudou de casa.
+  mutate: [
+    'src/core/auth/papeis.ts',
+    'src/core/auth/permissoes.ts',
+    'src/core/http/classificacao.ts',
+  ],
 
   /**
    * `perTest` deixa o Stryker rodar só os casos que tocam cada mutante. Mutante
