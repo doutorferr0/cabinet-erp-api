@@ -476,6 +476,21 @@ describe('3. a `0033` troca o texto solto pela identidade do papel', () => {
 // --- 4. o enforcement é por CONJUNTO, e dá para ver ---------------------------
 
 describe('4. um papel criado por checkbox escreve numa família e não na outra', () => {
+  it('`/auth/tenants` publica o slug do papel ligado por `role_id`', async () => {
+    // Quebra se `vinculosDe` voltar a ler `ec.role`: desde a 0033 a coluna não
+    // existe, e o contrato continua publicando a chave humana do papel.
+    const r = await app.inject({
+      method: 'GET',
+      url: '/auth/tenants',
+      headers: { cookie: financeiro },
+    })
+
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json()).toContainEqual(
+      expect.objectContaining({ tenantId: banco.cenario.abacaxi, role: 'financeiro' }),
+    )
+  })
+
   it('`Financeiro` escreve parceiro — a única ação que ele tem', async () => {
     const r = await escrever(financeiro, '/api/partners', parceiro())
     expect(r.statusCode, r.body).toBe(201)
@@ -495,6 +510,23 @@ describe('4. um papel criado por checkbox escreve numa família e não na outra'
       headers: { cookie: financeiro },
     })
     expect(r.statusCode, r.body).toBe(200)
+  })
+})
+
+describe('4.1. papel inativo mantém o vínculo, mas esvazia o poder', () => {
+  it('lê a empresa e é recusado ao escrever depois de desativado', async () => {
+    // `Financeiro` acabou de escrever parceiro acima. Desativá-lo não pode
+    // apagar o vínculo (leitura continua aberta), nem manter sua permissão.
+    await banco.dono.query("UPDATE org_roles SET active = false WHERE slug = 'financeiro'")
+
+    const leitura = await app.inject({
+      method: 'GET',
+      url: '/api/products',
+      headers: { cookie: financeiro },
+    })
+    expect(leitura.statusCode, leitura.body).toBe(200)
+
+    esperarRecusaPorPapel(await escrever(financeiro, '/api/partners', parceiro()))
   })
 })
 
