@@ -199,7 +199,7 @@ async function vincular(pool: Pool, empresaId: string, colaboradorId: string): P
     if (rowCount) return
     const vinculo = await cliente.query(
       `INSERT INTO employee_company (tenant_id, employee_id, role_id)
-       SELECT $1, $2, id FROM org_roles WHERE slug = 'operator-full'`,
+       SELECT $1, $2, id FROM org_roles WHERE slug = 'operator-full' AND active`,
       [empresaId, colaboradorId],
     )
     if (vinculo.rowCount !== 1) {

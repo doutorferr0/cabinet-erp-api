@@ -354,6 +354,19 @@ async function criarPapelInativo(): Promise<{ id: string; name: string }> {
   return papel
 }
 
+async function criarPapelCustomizadoAtivo(): Promise<{ id: string; name: string; slug: string }> {
+  const sufixo = randomUUID().slice(0, 8)
+  const { rows } = await banco.dono.query<{ id: string; name: string; slug: string }>(
+    `INSERT INTO org_roles (slug, name, description, kind, active)
+     VALUES ($1, $2, 'Papel customizado para provar a entrada do vínculo.', 'custom', true)
+     RETURNING id, name, slug`,
+    [`custom-${sufixo}`, `Custom ${sufixo}`],
+  )
+  const papel = rows[0]
+  if (!papel) throw new Error('papel customizado ativo não foi criado')
+  return papel
+}
+
 /**
  * Lookup do GRUPO — `catalog_lookups` é global, sem `tenant_id` e sem RLS, então
  * é semeado pelo dono fora de `comEmpresa`. Se um dia ganhar `tenant_id`, este
@@ -708,6 +721,32 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
 
     expect(r.statusCode, r.body).toBe(200)
     expect(r.json()).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
+  })
+
+  it('papel customizado ativo só é atribuível por `roleId`, nunca pelo slug legado', async () => {
+    const customizado = await criarPapelCustomizadoAtivo()
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Papel Customizado por Identidade' })
+
+    const legado = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: customizado.slug }),
+    )
+    expect(legado.statusCode, legado.body).toBe(400)
+    expect(legado.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
+
+    const porId = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: undefined, roleId: customizado.id }),
+    )
+    expect(porId.statusCode, porId.body).toBe(200)
+    expect(porId.json()).toMatchObject({
+      role: null,
+      roleId: customizado.id,
+      roleName: customizado.name,
+    })
   })
 
   it('`POST` cria o vínculo e resolve cargo e setor por NOME', async () => {

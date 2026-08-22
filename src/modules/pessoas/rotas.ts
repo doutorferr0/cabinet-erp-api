@@ -40,6 +40,7 @@
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
+import { TEMPLATES } from '../../core/auth/permissoes.ts'
 import {
   camposInvalidos,
   conflito,
@@ -113,6 +114,7 @@ const BUSCA_EM = ['e.name'] as const
  * permissão que já veio certa por padrão.
  */
 const SLUG_DO_PAPEL_INICIAL = 'viewer'
+const SLUGS_LEGADOS = new Set(TEMPLATES.map((template) => template.slug))
 
 /**
  * Hash que NENHUMA senha satisfaz.
@@ -457,6 +459,9 @@ async function resolverPapel(cliente: PoolClient, corpo: CorpoDoVinculo): Promis
   const role = texto(corpo.role)
   if (roleId === null && role === null) {
     throw camposInvalidos([{ path: 'roleId', message: 'Informe o papel.' }])
+  }
+  if (roleId === null && !SLUGS_LEGADOS.has(role as string)) {
+    throw pedidoInvalido('O papel informado não existe ou está inativo.', TIPO.papelInvalido)
   }
 
   const coluna = roleId === null ? 'slug' : 'id'
