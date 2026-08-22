@@ -6,3 +6,7 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+
+# Sandbox do Stryker (mutation testing, issue #85). Ele nasce na raiz do projeto
+# e so fica para tras quando a run falha; os relatorios vao para o tmp do sistema.
+.stryker-tmp/
