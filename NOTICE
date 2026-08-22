@@ -20,6 +20,7 @@ Origem: https://github.com/apache/ofbiz-framework
         applications/datamodel/entitydef/workeffort-entitymodel.xml
         applications/datamodel/entitydef/order-entitymodel.xml
         applications/datamodel/entitydef/shipment-entitymodel.xml
+        applications/datamodel/entitydef/accounting-entitymodel.xml
         framework/security/entitydef/entitymodel.xml
 Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N papéis)
           `projects`, `plan_phases`, `plan_items` (WorkEffort — progresso e datas
@@ -53,10 +54,30 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           InventoryItemVariance — a contagem é evento datado e a diferença mora
           em linha própria pendurada nela; aqui com máquina de estados, que o
           OFBiz não tem, e com a variância DERIVADA em vez de armazenada)
+<<<<<<< HEAD
           `sales_returns`, `sales_return_items` (ReturnHeader/ReturnItem —
           devolução é DOCUMENTO próprio, e o motivo mora no ITEM; aqui SEM a
           máquina de estados `statusId` e SEM `ReturnItemResponse`, porque quem
           diz que a peça voltou de fato é o carimbo de entrada no estoque)
+=======
+          `document_types` (InvoiceType — a espécie do documento é linha de
+          cadastro, não enum no título; aqui SEM a auto-hierarquia de
+          `parentTypeId`)
+          `payment_modes` (PaymentMethodType — o meio pelo qual o dinheiro anda é
+          cadastro à parte do lançamento; aqui SEM `PaymentMethod`, o cartão ou a
+          conta concreta de alguém, que só faz sentido com conta bancária)
+          `chart_of_accounts` (GlAccount — conta contábil em ÁRVORE por
+          `parentGlAccountId`, com a classe como atributo da conta; aqui SEM
+          `GlAccountOrganization` e SEM `GlAccountClass` como tabela)
+          `financial_titles` (Invoice — um documento a liquidar é UM cabeçalho, e
+          o MESMO desenho serve a pagar e a receber, separados por uma coluna de
+          direção como `invoiceTypeId`; aqui SEM `InvoiceItem`, porque as linhas
+          ficam no documento de origem que já as tem)
+          `financial_settlements` (PaymentApplication — a liquidação é LINHA
+          própria ligando dinheiro a documento, o que permite N baixas na mesma
+          parcela; aqui SEM `Payment` separado, então a baixa pertence a UMA
+          parcela e o lote agrupa sem ratear)
+>>>>>>> 8bef338 (feat(financeiro): a venda acabava sem ninguem cobrar)
 
 --------------------------------------------------------------------------------
 InvenTree
