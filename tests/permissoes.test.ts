@@ -26,7 +26,6 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
 import {
   PERMISSAO_RESERVADA,
   PERMISSOES,
@@ -87,6 +86,18 @@ describe('0. o catálogo e a matriz se cobrem', () => {
 
 // --- 1. COMPAT: os cinco papéis escrevem exatamente onde escreviam ------------
 
+/** A escala antiga, congelada junto. Era `alcanca()` em `src/core/auth/papeis.ts`. */
+const NIVEL_ANTIGO = {
+  viewer: 0,
+  'operator-sales': 1,
+  'operator-full': 2,
+  admin: 3,
+  owner: 4,
+} as const
+
+type Papel = keyof typeof NIVEL_ANTIGO
+const PAPEIS = Object.keys(NIVEL_ANTIGO) as Papel[]
+
 /**
  * A matriz ANTIGA, congelada. Estado da `main` em 2026-08-22, antes da #84 —
  * já com `/api/catalog-lookups` em `operator-full` (issue #66).
@@ -113,14 +124,6 @@ const MATRIZ_ANTIGA: ReadonlyArray<readonly [string, Papel]> = [
   ['/api/dashboard', 'owner'],
 ]
 
-/** A escala antiga, congelada junto. Era `alcanca()` em `src/core/auth/papeis.ts`. */
-const NIVEL_ANTIGO: Record<Papel, number> = {
-  viewer: 0,
-  'operator-sales': 1,
-  'operator-full': 2,
-  admin: 3,
-  owner: 4,
-}
 const alcancava = (papel: Papel, minimo: Papel): boolean =>
   NIVEL_ANTIGO[papel] >= NIVEL_ANTIGO[minimo]
 

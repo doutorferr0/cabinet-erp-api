@@ -25,7 +25,6 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
 import { PERMISSAO_RESERVADA, PERMISSOES, TEMPLATES } from '../src/core/auth/permissoes.ts'
 import { protegerSenha } from '../src/core/auth/senha.ts'
 import {
@@ -41,6 +40,8 @@ import { type Banco, subirBanco, vincular as vincularNoBanco } from './apoio/ban
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
+type Papel = (typeof TEMPLATES)[number]['slug']
+const PAPEIS = TEMPLATES.map((template) => template.slug)
 
 // --- 0. a matriz cobre o contrato (sem banco) ----------------------------------
 
@@ -77,19 +78,6 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
         expect(exigencia.permissaoParaEscrever, caminho).toBeNull()
       }
     }
-  })
-
-  it('os cinco papéis do contrato são exatamente os cinco templates da `0031`', () => {
-    // O elo da COMPAT, e ele é de presença: papel que a escrita de vínculo aceita
-    // e que não tem template não resolve permissão nenhuma — a pessoa vinculada
-    // com ele para de escrever em silêncio. A FK da `0031` recusaria o INSERT,
-    // mas só depois de a tela ter oferecido o papel.
-    //
-    // A escala numérica que morava aqui foi embora com a issue #84. A afirmação
-    // de que a conversão preservou o comportamento dos cinco está em
-    // `tests/permissoes.test.ts`, com a matriz antiga congelada lá dentro —
-    // aqui ela seria a mesma tabela escrita duas vezes.
-    expect([...PAPEIS].sort()).toEqual(TEMPLATES.map((t) => t.slug).sort())
   })
 
   /**
@@ -284,7 +272,7 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
 
 let banco: Banco
 let app: FastifyInstance
-let porPapel: Record<Papel, string>
+let porPapel: Map<Papel, string>
 let ambivalente: { email: string }
 
 beforeAll(async () => {
@@ -310,11 +298,11 @@ beforeAll(async () => {
     })
   }
 
-  const cookies = {} as Record<Papel, string>
+  const cookies = new Map<Papel, string>()
   for (const papel of PAPEIS) {
     const pessoa = await criar(papel)
     await vincular(banco.cenario.abacaxi, pessoa.id, papel)
-    cookies[papel] = await entrar(pessoa.email)
+    cookies.set(papel, await entrar(pessoa.email))
   }
   porPapel = cookies
 
@@ -341,6 +329,12 @@ async function entrar(email: string): Promise<string> {
   const c = r.cookies.find((x) => x.name === 'cabinet_sessao')
   if (!c) throw new Error('login não devolveu cookie')
   return `${c.name}=${c.value}`
+}
+
+function cookieDoPapel(papel: Papel): string {
+  const cookie = porPapel.get(papel)
+  if (!cookie) throw new Error(`cookie não semeado para o papel ${papel}`)
+  return cookie
 }
 
 async function trocarPara(cookie: string, empresa: string): Promise<void> {
@@ -420,18 +414,18 @@ describe('1. `viewer` lê tudo da empresa e não escreve nada', () => {
     const r = await app.inject({
       method: 'GET',
       url: '/api/partners',
-      headers: { cookie: porPapel.viewer },
+      headers: { cookie: cookieDoPapel('viewer') },
     })
     expect(r.statusCode, r.body).toBe(200)
   })
 
   it('é recusado na escrita mais barata do contrato', async () => {
-    esperarRecusaPorPapel(await escrever(porPapel.viewer, '/api/partners', parceiro()))
+    esperarRecusaPorPapel(await escrever(cookieDoPapel('viewer'), '/api/partners', parceiro()))
   })
 
   it('a recusa não é 401: a credencial vale, o poder é que não', async () => {
     // 401 mandaria o cliente logar de novo, num laço. Está logado; falta papel.
-    const r = await escrever(porPapel.viewer, '/api/partners', parceiro())
+    const r = await escrever(cookieDoPapel('viewer'), '/api/partners', parceiro())
     expect(r.statusCode).not.toBe(401)
   })
 })
@@ -440,12 +434,14 @@ describe('1. `viewer` lê tudo da empresa e não escreve nada', () => {
 
 describe('2. `operator-sales` vende e não mexe no cadastro-mestre', () => {
   it('escreve parceiro', async () => {
-    const r = await escrever(porPapel['operator-sales'], '/api/partners', parceiro())
+    const r = await escrever(cookieDoPapel('operator-sales'), '/api/partners', parceiro())
     expect(r.statusCode, r.body).toBe(201)
   })
 
   it('é recusado em produto — catálogo vale para o grupo inteiro', async () => {
-    esperarRecusaPorPapel(await escrever(porPapel['operator-sales'], '/api/products', produto()))
+    esperarRecusaPorPapel(
+      await escrever(cookieDoPapel('operator-sales'), '/api/products', produto()),
+    )
   })
 
   it('é recusado na LISTA DE APOIO pelo mesmo motivo que em produto', async () => {
@@ -455,7 +451,7 @@ describe('2. `operator-sales` vende e não mexe no cadastro-mestre', () => {
     // obra tem `tenant_id` e lookup não. Aqui o item errado vaza para todas as
     // empresas do grupo, nas 19 telas que usam o `+...`.
     esperarRecusaPorPapel(
-      await escrever(porPapel['operator-sales'], '/api/catalog-lookups', lookup()),
+      await escrever(cookieDoPapel('operator-sales'), '/api/catalog-lookups', lookup()),
     )
   })
 })
@@ -464,7 +460,7 @@ describe('2. `operator-sales` vende e não mexe no cadastro-mestre', () => {
 
 describe('3. `operator-full` alcança o catálogo e para no colaborador', () => {
   it('escreve produto', async () => {
-    const r = await escrever(porPapel['operator-full'], '/api/products', produto())
+    const r = await escrever(cookieDoPapel('operator-full'), '/api/products', produto())
     expect(r.statusCode, r.body).toBe(201)
   })
 
@@ -473,25 +469,25 @@ describe('3. `operator-full` alcança o catálogo e para no colaborador', () => 
     // por engano — que é exatamente como ela ficou em `admin` da primeira vez:
     // sem ninguém decidir. A matriz é dado; isto é a mesma afirmação medida no
     // HTTP, com papel saindo do vínculo.
-    const r = await escrever(porPapel['operator-full'], '/api/catalog-lookups', lookup())
+    const r = await escrever(cookieDoPapel('operator-full'), '/api/catalog-lookups', lookup())
     expect(r.statusCode, r.body).toBe(201)
   })
 
   it('é recusado em `/api/employees` — quem dá acesso é `admin`', async () => {
     esperarRecusaPorPapel(
-      await escrever(porPapel['operator-full'], '/api/employees', colaborador()),
+      await escrever(cookieDoPapel('operator-full'), '/api/employees', colaborador()),
     )
   })
 })
 
 describe('3b. `admin` e `owner`', () => {
   it('`admin` escreve colaborador', async () => {
-    const r = await escrever(porPapel.admin, '/api/employees', colaborador())
+    const r = await escrever(cookieDoPapel('admin'), '/api/employees', colaborador())
     expect(r.statusCode, r.body).toBe(201)
   })
 
   it('`owner` escreve colaborador também', async () => {
-    const r = await escrever(porPapel.owner, '/api/employees', colaborador())
+    const r = await escrever(cookieDoPapel('owner'), '/api/employees', colaborador())
     expect(r.statusCode, r.body).toBe(201)
   })
 
@@ -529,7 +525,7 @@ describe('4. a mesma pessoa, papel diferente por empresa', () => {
     const r = await app.inject({
       method: 'GET',
       url: '/auth/me',
-      headers: { cookie: porPapel.viewer },
+      headers: { cookie: cookieDoPapel('viewer') },
     })
     expect(r.statusCode).toBe(200)
     expect(r.json()).not.toHaveProperty('role')
@@ -557,7 +553,7 @@ describe('4b. `/auth/logout` é público, e isso é o contrato', () => {
 
 describe('5. os três 403 não se confundem', () => {
   it('papel insuficiente, sem vínculo e troca de senha têm `type` diferente', async () => {
-    const dePapel = await escrever(porPapel.viewer, '/api/partners', parceiro())
+    const dePapel = await escrever(cookieDoPapel('viewer'), '/api/partners', parceiro())
     expect(dePapel.json().type).toBe('urn:cabinet:erro:papel-insuficiente')
 
     // Sem vínculo: o `owner` da abacaxi mandado para a uva, onde ele não tem
@@ -566,7 +562,7 @@ describe('5. os três 403 não se confundem', () => {
     const semVinculo = await app.inject({
       method: 'PUT',
       url: '/auth/active-tenant',
-      headers: { cookie: porPapel.owner },
+      headers: { cookie: cookieDoPapel('owner') },
       payload: { tenantId: banco.cenario.uva },
     })
     expect(semVinculo.statusCode).toBe(403)
