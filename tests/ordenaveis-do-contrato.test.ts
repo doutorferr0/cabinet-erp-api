@@ -49,7 +49,9 @@ import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
 import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
 import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
 import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
+import { CAMPOS_DO_DEPOSITO as DEPOSITOS } from '../src/modules/estoque/depositos.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
+import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
 import { ORDENAVEIS as OBRAS } from '../src/modules/obras/rotas.ts'
 import { CAMPOS as ORCAMENTOS } from '../src/modules/orcamento/consulta.ts'
 import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
@@ -80,6 +82,8 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListProducts: PRODUTOS,
   ListQuotes: ORCAMENTOS,
   ListRoles: PAPEIS_CRUD,
+  ListStockBalances: SALDOS,
+  ListStockLocations: DEPOSITOS,
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
 }

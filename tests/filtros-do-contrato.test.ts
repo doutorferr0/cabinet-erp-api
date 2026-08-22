@@ -249,9 +249,22 @@ async function criarParceiro(): Promise<string> {
   return r.json().id as string
 }
 
-/** O caminho do contrato com os `{param}` preenchidos. */
+/**
+ * O caminho do contrato com os `{param}` preenchidos.
+ *
+ * Dois deles precisam existir DE VERDADE, e pelo mesmo motivo: a operação
+ * responde 404 antes de olhar o filtro, e a sonda mediria o 404 achando que
+ * mediu a whitelist. `{partnerId}` é assim desde `ListPartnerContacts`;
+ * `{variantId}` entrou com `ListStockBalances`, que confere a variante (do
+ * GRUPO desde a `0005`, então a da outra empresa serve) antes de listar. Todo
+ * o resto continua inexistente de propósito — é o que prova que a recusa de
+ * `sortBy` não depende de o recurso existir.
+ */
 function url(caminho: string, consulta: string): string {
-  const pronto = caminho.replace('{partnerId}', parceiroId).replace(/\{[^}]+\}/g, ID_INEXISTENTE)
+  const pronto = caminho
+    .replace('{partnerId}', parceiroId)
+    .replace('{variantId}', banco.cenario.varianteUva)
+    .replace(/\{[^}]+\}/g, ID_INEXISTENTE)
   return `${pronto}?${consulta}`
 }
 
@@ -480,7 +493,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(14)
+    ).toBe(16)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -492,6 +505,14 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     // desenhado para reprovar. As onze foram conferidas uma a uma contra o
     // `MapaDeCampos` do módulo correspondente — os casos abaixo são a
     // conferência, e não a promessa dela.
+    //
+    // A décima quarta veio da `web#292` (`ListRoles`, whitelist `name`/`active`
+    // conferida contra `CAMPOS_DE_PAPEL`), e a trava fez o mesmo trabalho.
+    //
+    // **DEZESSEIS desde 2026-08-22**, e pela terceira vez o caso reprovou no
+    // `sync:contract` em vez de deixar passar: `ListStockLocations` (`code`,
+    // `name`, `active`) e `ListStockBalances` (`qty`), conferidas campo a campo
+    // contra `CAMPOS_DO_DEPOSITO` e `CAMPOS_DO_SALDO` neste PR.
     expect(
       declaram.map((l) => l.operationId).sort(),
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
@@ -513,6 +534,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // (`name`, `active`) foi conferida contra `CAMPOS_DE_PAPEL` em
       // `src/modules/papeis/rotas.ts` antes deste número subir.
       'ListRoles',
+      'ListStockBalances',
+      'ListStockLocations',
       'ListStockMovements',
       'ListWorks',
     ])

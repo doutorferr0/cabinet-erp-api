@@ -63,6 +63,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Movimentar estoque',
     descricao: 'Lançar entrada e saída no kardex.',
   },
+  'depositos:gerenciar': {
+    label: 'Gerenciar depósitos',
+    descricao: 'Criar, renomear e desativar os locais de estoque da empresa.',
+  },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',

@@ -32,14 +32,17 @@
  * Ela entra no dia em que a decisão de produto "esconder leitura por papel" for
  * tomada — junto do código que a exige, como toda permissão daqui.
  *
- * ## Por que `depositos:gerenciar` e `orcamento:imprimir` não estão aqui
+ * ## Por que `orcamento:imprimir` não está aqui
  *
- * Mesma regra, outro motivo: não existe caminho no contrato que as exija.
- * `depositos:gerenciar` é o primeiro consumidor citado pela issue e nasce com a
- * issue #79 fase 2 (migração `0030` + rotas de depósito, que dependem do
- * contrato web#291); `orcamento:imprimir` depende de uma rota de impressão que o
- * contrato ainda não tem. Permissão sem caminho que a exija é fantasia de
- * catálogo — e `tests/permissoes.test.ts` reprova quem acrescentar uma.
+ * Mesma regra: não existe caminho no contrato que a exija — ela depende de uma
+ * rota de impressão que o contrato ainda não tem. Permissão sem caminho que a
+ * exija é fantasia de catálogo, e `tests/permissoes.test.ts` reprova quem
+ * acrescentar uma.
+ *
+ * **`depositos:gerenciar` estava nesta lista e saiu dela**: a api#79 fase 2
+ * trouxe `/api/stock-locations`, e com o caminho a permissão deixou de ser
+ * fantasia. É o ciclo que este arquivo descreve funcionando — a permissão entra
+ * junto do código que a exige, nunca antes.
  *
  * ## O vocabulário é PT-BR, e o dono final dele é o contrato
  *
@@ -69,6 +72,12 @@ export const PERMISSOES = [
   // --- cadastro-mestre: vale para o grupo inteiro, o erro de um vaza para todos ---
   'produtos:editar',
   'estoque:movimentar',
+  // Nasceu na api#79 fase 2, com o caminho que a exige (`/api/stock-locations`)
+  // — exatamente como o cabeçalho deste arquivo previu. Separada de
+  // `estoque:movimentar` porque são poderes diferentes: movimentar é o dia a dia
+  // de quem opera, e criar ou desativar depósito muda a leitura de saldo de todo
+  // mundo. Nenhum template de fábrica a concede.
+  'depositos:gerenciar',
   'lookups:gerenciar',
   // --- quem dá acesso a quem ---
   'colaboradores:gerenciar',

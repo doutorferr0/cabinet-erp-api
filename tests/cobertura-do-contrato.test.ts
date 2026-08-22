@@ -63,7 +63,9 @@ import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
 import { rotasDeDashboard } from '../src/modules/dashboard/rotas.ts'
+import { rotasDeDepositos } from '../src/modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
+import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
 import { rotasDeObras } from '../src/modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../src/modules/orcamento/rotas.ts'
 import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
@@ -167,6 +169,8 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeLookups(),
       ...rotasDeEstoque(),
       ...rotasDePapeis(),
+      ...rotasDeDepositos(),
+      ...rotasDeSaldos(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),
