@@ -37,6 +37,7 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import {
   camposInvalidos,
   conflito,
@@ -397,6 +398,14 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
       )
       await renumerar(cliente, destino.id)
       if (mudouDeEstagio) await renumerar(cliente, atual.stage_id)
+      // `move`, e o destino junto: pelo padrão do `PATCH` isto seria um `update`
+      // qualquer, e o log não distinguiria "mudou o título" de "declarou o
+      // negócio perdido". O motivo da perda entra porque é o dado que a análise
+      // usa — e some do registro atual assim que o cartão volta para o funil.
+      auditar(req, {
+        acao: 'move',
+        detalhe: { stageId: destino.id, lostReasonId: motivo },
+      })
       return reply.send(paraDto(await porId(cliente, id)))
     },
 
@@ -452,6 +461,16 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
         'UPDATE crm_opportunities SET quote_id = $2, updated_at = now() WHERE id = $1',
         [id, orcamento],
       )
+      // Duas escritas, dois rastros. O padrão do caminho já aponta para
+      // `quotes`, mas a oportunidade também mudou — e é por ela que alguém vai
+      // procurar quando perguntar de onde saiu este orçamento.
+      auditar(req, { acao: 'convert', linhaId: orcamento, detalhe: { opportunityId: id } })
+      auditar(req, {
+        tabela: 'crm_opportunities',
+        linhaId: id,
+        acao: 'update',
+        detalhe: { quoteId: orcamento },
+      })
 
       // O documento nasce SEM item: o contrato do orçamento não tem como
       // adivinhar a grade, e a oportunidade não guarda linha nenhuma — ela tem

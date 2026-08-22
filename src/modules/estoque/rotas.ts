@@ -69,6 +69,7 @@
 import { eq, sql } from 'drizzle-orm'
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import { type BancoTipado, bancoTipado, esquema } from '../../core/db/tipado.ts'
 import {
   camposInvalidos,
@@ -231,6 +232,14 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
           employee_id: esquema.stock_movements.employee_id,
         })
 
+      // O `delta` entra no rastro, e ele é a exceção que confirma a regra do
+      // `payload`: não é conteúdo de cadastro, é a MEDIDA da operação. Estoque é
+      // onde a pergunta "quem tirou 40 peças" precisa de resposta sem depender
+      // do kardex — que é a própria tabela sob suspeita quando alguém pergunta.
+      auditar(req, {
+        linhaId: movimento[0]?.id ?? null,
+        detalhe: { variantId, locationId: local, delta },
+      })
       return reply.code(201).send(paraDto(gravado(movimento[0])))
     },
 

@@ -167,6 +167,22 @@ migração cria `cabinet_app`, que é NOLOGIN). O servidor sobe, responde `/heal
 operação do contrato; a que não tem handler responde **501**. Não existe passo de "declarar a
 rota" — existe passo de implementá-la.
 
+**Mutação NÃO escreve `audit_log` à mão.** O `INSERT` mora em
+`src/core/auditoria/registro.ts` e é emitido pela borda, no `onSend`, DENTRO da transação do
+request — mutação e rastro são uma escrita só. Conexão à parte deixaria rastro fantasma no
+ROLLBACK; depois do COMMIT perderia o rastro na queda. **Rastro que não entra derruba o pedido
+(500) e desfaz a mutação:** auditoria que pode ser pulada quando dá erro é registro de dias
+bons. Toda mutação de domínio que commita grava, sem o handler pedir — o `row_id` de uma
+criação sai do `id` da RESPOSTA (`preSerialization`), a tabela sai de `ENTIDADES`
+(`src/core/auditoria/entidades.ts`) e o verbo, do método. O handler só chama `auditar(req, …)`
+quando o padrão MENTE: `POST /quotes/{id}/cancel` derivaria `create`. **Caminho de mutação novo
+tem de ter linha em `ENTIDADES`, e caminho com trecho fixo depois do parâmetro
+(`/{id}/cancel`) precisa da linha PRÓPRIA** — herdar do pai em silêncio é indistinguível de
+esquecer, e foi assim que a conversão passou verde gravando na tabela errada.
+`tests/auditoria.test.ts` varre o contrato e reprova as duas coisas. O `payload` carrega
+operação/método/caminho/status e IDENTIFICADORES, nunca conteúdo de campo: a tabela é
+append-only por `GRANT`, então o que entra ali não sai — nem por pedido de exclusão.
+
 **Listagem nova COMPÕE `src/core/listagem/`, não reimplementa.** Página, teto, `sortBy`, `q` e
 `filters` são regra de FRONTEIRA, e fronteira em duas cópias vira duas fronteiras: o dia em que
 `filters` recusar num recurso e for ignorado no outro, o defeito aparece como lista larga demais

@@ -36,6 +36,7 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import {
   camposInvalidos,
   conflito,
@@ -210,6 +211,11 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         `UPDATE quotes SET status = 'cancelled', updated_at = now() WHERE id = $1`,
         [id],
       )
+      // O verbo tem de ser declarado: pelo MÉTODO isto é um `POST`, e o padrão
+      // de `POST` é `create`. O rastro diria que alguém criou um orçamento no
+      // instante em que ele foi cancelado — a única leitura do log que é pior
+      // que log nenhum.
+      auditar(req, { acao: 'cancel' })
       return reply.send(await documentoInteiro(cliente, id))
     },
   }

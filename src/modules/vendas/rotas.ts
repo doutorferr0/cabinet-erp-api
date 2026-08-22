@@ -49,6 +49,7 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import {
   camposInvalidos,
   conflito,
@@ -216,6 +217,8 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
         `UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = $1`,
         [id],
       )
+      // Mesmo motivo do cancelamento de orçamento: `POST` derivaria `create`.
+      auditar(req, { acao: 'cancel' })
       return reply.send(await documentoInteiro(cliente, id))
     },
 
@@ -317,6 +320,11 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
           ],
         )
       }
+      // `convert` e não `create`, e o orçamento de origem no rastro: a pergunta
+      // que este log responde é "de onde veio este pedido", e ela não tem
+      // resposta se o registro disser só que um pedido nasceu. `quoteId` é
+      // identificador, não conteúdo — é o que pode entrar num log append-only.
+      auditar(req, { acao: 'convert', linhaId: id, detalhe: { quoteId } })
       return reply.code(201).send(await documentoInteiro(cliente, id))
     },
   }

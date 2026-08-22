@@ -39,6 +39,7 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import {
   camposInvalidos,
   conflito,
@@ -324,6 +325,12 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [empresa, id, ...valoresDoVinculo(corpo, true)],
       )
+      // O papel entra no rastro porque este é o evento mais sensível do sistema:
+      // é aqui que alguém passa a poder escrever nesta empresa. "Quem deu acesso
+      // a quem, e com que poder" é a pergunta que uma auditoria existe para
+      // responder, e o `row_id` sozinho não a responde — o papel do vínculo pode
+      // ter mudado três vezes desde então.
+      auditar(req, { acao: 'link', detalhe: { role: corpo.role ?? null } })
       return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
     },
 
@@ -351,6 +358,8 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
           WHERE employee_id = $1`,
         [id, ...valoresDoVinculo(corpo, false)],
       )
+      // O mesmo do `LinkEmployee`: aqui é onde alguém é promovido ou rebaixado.
+      auditar(req, { detalhe: { role: corpo.role ?? null } })
       return reply.send(paraDto(await exigirFicha(cliente, id)))
     },
   }

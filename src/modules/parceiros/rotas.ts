@@ -28,6 +28,7 @@
 
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
+import { auditar } from '../../core/auditoria/registro.ts'
 import {
   camposInvalidos,
   conflito,
@@ -316,6 +317,10 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
                 active = EXCLUDED.active, updated_at = now()`,
         [empresa, id, vazioVira(corpo.code), vazioVira(corpo.paymentTerms), corpo.active ?? true],
       )
+      // `link` e não `create`: o `ON CONFLICT DO UPDATE` acima faz esta rota ser
+      // criação NUMA vez e edição nas seguintes, e nenhum dos dois verbos
+      // descreve as duas. O que ela sempre é, é vincular.
+      auditar(req, { acao: 'link' })
       return reply.code(201).send(paraDto(await exigirLinha(cliente, id)))
     },
   }
