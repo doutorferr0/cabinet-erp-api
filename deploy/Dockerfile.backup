@@ -1,0 +1,24 @@
+# Imagem das tarefas de backup e restauração.
+#
+# Base é `postgres:17-alpine`, não uma alpine crua com o cliente instalado: o
+# pg_dump TEM de ser da mesma major do servidor. pg_dump 16 contra servidor 17
+# recusa ("server version mismatch"); pg_dump 17 contra servidor 17 é o par que
+# o compose garante, porque as duas imagens saem da mesma linha e sobem juntas.
+FROM postgres:17-alpine
+
+# rclone fala S3 (logo, R2) sem AWS CLI e sem Python atrás. Está no repositório
+# do Alpine — nada baixado de URL solta, nada de checksum para manter à mão.
+RUN apk add --no-cache rclone
+
+# A imagem base tem ENTRYPOINT próprio, que quer INICIALIZAR UM BANCO. Sem esta
+# linha, `run --rm backup` tenta subir um Postgres dentro do container de tarefa
+# e o erro que aparece é sobre PGDATA, que não tem nada a ver com backup.
+ENTRYPOINT []
+
+COPY backup.sh restaurar.sh agendador.sh /usr/local/bin/
+COPY contar-linhas.sql /usr/local/lib/cabinet/contar-linhas.sql
+RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restaurar.sh /usr/local/bin/agendador.sh
+
+# Padrão do serviço `backup`: roda uma vez e sai, como o `migrate`. O serviço
+# `backup-cron` sobrescreve com `agendador.sh`.
+CMD ["backup.sh"]
