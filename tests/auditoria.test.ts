@@ -18,6 +18,7 @@
  * outra, e isso é o RLS da própria tabela, não um `WHERE` deste arquivo.
  */
 
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
@@ -30,7 +31,7 @@ import {
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
@@ -340,7 +341,62 @@ describe('a ação registrada é a do domínio, não a do método', () => {
   })
 })
 
-// --- 4. os módulos nomeados no DoD --------------------------------------------
+// --- 4. o papel auditado é a identidade estável --------------------------------
+
+describe('vínculo de colaborador audita a identidade estável do papel', () => {
+  it('POST /link por roleId registra o papel resolvido em employee_company', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const pessoa = await criarPessoaSemVinculo()
+    const papel = await papelPorSlug('operator-sales')
+    const antes = await quantosRastros(banco.cenario.abacaxi)
+
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/employees/${pessoa}/link`,
+      headers: { cookie },
+      payload: corpoDoVinculo(papel.id),
+    })
+    expect(r.statusCode, r.body).toBe(201)
+
+    const novos = await rastrosDesde(banco.cenario.abacaxi, antes)
+    expect(novos).toHaveLength(1)
+    expect(novos[0]).toMatchObject({
+      table_name: 'employee_company',
+      row_id: pessoa,
+      action: 'link',
+      payload: { op: 'LinkEmployee', roleId: papel.id },
+    })
+  })
+
+  it('PUT /link por roleId registra o papel resolvido em employee_company', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const pessoa = await criarPessoaSemVinculo()
+    await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
+      await vincular(cliente, banco.cenario.abacaxi, pessoa, 'viewer')
+    })
+    const papel = await papelPorSlug('owner')
+    const antes = await quantosRastros(banco.cenario.abacaxi)
+
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/employees/${pessoa}/link`,
+      headers: { cookie },
+      payload: corpoDoVinculo(papel.id),
+    })
+    expect(r.statusCode, r.body).toBe(200)
+
+    const novos = await rastrosDesde(banco.cenario.abacaxi, antes)
+    expect(novos).toHaveLength(1)
+    expect(novos[0]).toMatchObject({
+      table_name: 'employee_company',
+      row_id: pessoa,
+      action: 'update',
+      payload: { op: 'UpdateEmployeeLink', roleId: papel.id },
+    })
+  })
+})
+
+// --- 5. os módulos nomeados no DoD --------------------------------------------
 
 describe('os módulos que já existem escrevem rastro', () => {
   it('produto e variante — o cadastro-mestre da organização', async () => {
@@ -430,7 +486,7 @@ describe('os módulos que já existem escrevem rastro', () => {
   })
 })
 
-// --- 5. o rastro é dado por empresa -------------------------------------------
+// --- 6. o rastro é dado por empresa -------------------------------------------
 
 describe('o rastro não atravessa empresa', () => {
   it('o que a abacaxi registrou a uva não vê', async () => {
@@ -449,7 +505,7 @@ describe('o rastro não atravessa empresa', () => {
   })
 })
 
-// --- 6. a prova negativa: o mecanismo sabe DERRUBAR o pedido ------------------
+// --- 7. a prova negativa: o mecanismo sabe DERRUBAR o pedido ------------------
 
 describe('rastro que não entra desfaz a mutação', () => {
   it('sem `INSERT` em audit_log, a escrita sai 500 e NÃO persiste', async () => {
@@ -487,7 +543,7 @@ describe('rastro que não entra desfaz a mutação', () => {
   })
 })
 
-// --- 7. as guardas do mapa de entidades ---------------------------------------
+// --- 8. as guardas do mapa de entidades ---------------------------------------
 
 describe('o mapa de entidades cobre o contrato', () => {
   const contrato = lerContrato()
@@ -573,6 +629,32 @@ async function criarParceiro(): Promise<{ id: string }> {
   })
   expect(r.statusCode, r.body).toBe(201)
   return r.json() as { id: string }
+}
+
+async function criarPessoaSemVinculo(): Promise<string> {
+  const sufixo = randomUUID().slice(0, 8)
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO employees (email, name, password_hash)
+     VALUES ($1, $2, 'nao-e-hash-de-verdade') RETURNING id`,
+    [`audit-link-${sufixo}@cabinet.test`, `Pessoa auditada ${sufixo}`],
+  )
+  const id = rows[0]?.id
+  if (!id) throw new Error('pessoa sem vínculo não foi criada')
+  return id
+}
+
+async function papelPorSlug(slug: string): Promise<{ id: string }> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    'SELECT id FROM org_roles WHERE slug = $1 AND active',
+    [slug],
+  )
+  const papel = rows[0]
+  if (!papel) throw new Error(`papel ativo não encontrado: ${slug}`)
+  return papel
+}
+
+function corpoDoVinculo(roleId: string): Record<string, unknown> {
+  return { roleId, active: true }
 }
 
 async function documentoDe(id: string): Promise<string | null> {

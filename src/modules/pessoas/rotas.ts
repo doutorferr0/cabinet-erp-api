@@ -337,7 +337,7 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
       // a quem, e com que poder" é a pergunta que uma auditoria existe para
       // responder, e o `row_id` sozinho não a responde — o papel do vínculo pode
       // ter mudado três vezes desde então.
-      auditar(req, { acao: 'link', detalhe: { role: corpo.role ?? null } })
+      auditar(req, { acao: 'link', detalhe: { roleId: papelId } })
       return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
     },
 
@@ -366,7 +366,7 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
         [id, ...valoresDoVinculo(corpo, papelId, false)],
       )
       // O mesmo do `LinkEmployee`: aqui é onde alguém é promovido ou rebaixado.
-      auditar(req, { detalhe: { role: corpo.role ?? null } })
+      auditar(req, { detalhe: { roleId: papelId } })
       return reply.send(paraDto(await exigirFicha(cliente, id)))
     },
   }
