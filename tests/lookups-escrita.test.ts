@@ -175,6 +175,24 @@ describe('1. o que a inclusão aceita', () => {
     }
   })
 
+  // `MOTIVO_DEVOLUCAO` é a ÚNICA parte do ciclo pós-entrega (G5) que existe hoje:
+  // o contrato não tem rota, schema nem URN de devolução, e o status que ela
+  // mexeria é o que o G4 ainda não publicou (issue #116). Um caso PRÓPRIO, e não
+  // mais um item no laço acima, porque o que se mede aqui é diferente — lá é
+  // "a fase 1 dos Cadastros entrou inteira"; aqui é "a porta dos fundos da
+  // ADR-011 continua aberta". No dia em que este kind sumir do vocabulário, a
+  // devolução volta a não ter NENHUM ponto de apoio no servidor, e o sintoma
+  // seria um combo de motivos respondendo 200 vazio para sempre.
+  it('`MOTIVO_DEVOLUCAO` entrou sem contrato — a devolução tem por onde começar', async () => {
+    expect(KINDS).toContain('MOTIVO_DEVOLUCAO')
+    const criada = await criar({
+      kind: 'MOTIVO_DEVOLUCAO',
+      name: nomeNovo('MOTIVO_DEVOLUCAO'),
+      active: true,
+    })
+    expect(criada.kind).toBe('MOTIVO_DEVOLUCAO')
+  })
+
   it('nome em branco e `active` ausente são 400, cada um com o SEU campo', async () => {
     const erro = await recusa(criar({ kind: 'MARCA', name: '   ' }))
     expect(erro.status).toBe(400)

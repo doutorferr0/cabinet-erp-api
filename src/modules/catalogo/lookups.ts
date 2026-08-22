@@ -142,9 +142,9 @@ export function rotasDeLookups(): Record<string, RouteHandlerMethod> {
  * Então o vocabulário mora no MÓDULO, como a matriz de papéis mora na borda: é
  * decisão de servidor sobre o que ele aceita gravar, não assunto do contrato do
  * front. Os sete primeiros são os que o contrato já cita nas descrições dos DTOs
- * (`kind \`MARCA\``, `kind \`SETOR\``, ...); os três últimos entram com a fase 1
- * do comparativo do legado, pela ADR-011 — kind novo é linha nesta lista, nunca
- * tabela nova.
+ * (`kind \`MARCA\``, `kind \`SETOR\``, ...); os três seguintes entram com a fase 1
+ * do comparativo do legado e o último com o ciclo pós-entrega, pela ADR-011 —
+ * kind novo é linha nesta lista, nunca tabela nova.
  */
 export const KINDS = [
   'AMBIENTE',
@@ -172,6 +172,14 @@ export const KINDS = [
   'TIPO_LINHA',
   'CLASSIFICACAO',
   'DESIGNER',
+  // G5, ciclo pós-entrega: por que a peça voltou. Entra ANTES do resto da
+  // devolução de propósito, e é a única parte dela que cabe hoje — `kind` é
+  // `string` livre no contrato e lista de apoio é dado da INSTALAÇÃO, então o
+  // motivo não precisa de PR no front (ADR-011). O documento de devolução, o
+  // deságio e o crédito do cliente NÃO entram: o contrato não tem rota nem URN
+  // para nenhum dos três, e o status que a devolução mexeria é o que o G4 ainda
+  // não publicou. Medido na issue #116.
+  'MOTIVO_DEVOLUCAO',
 ] as const
 
 export type Kind = (typeof KINDS)[number]

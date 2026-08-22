@@ -292,6 +292,17 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
   DESIGNER: [
     ['MILAN', 'Linha Milano'],
     ['NORD', 'Linha Nórdica'],
+  // O motivo da devolução (G5). **Estes quatro são PLAUSÍVEIS, não medidos:** o
+  // legado tem `DEVOLUÇÃO` com ~13 mil linhas em `estoque_log.Elg_tipo`, mas a
+  // lista de motivos dele mora em `comparativo-softlux/02-vendas.md` §8, que não
+  // chegou a este assento. Semente de dev é dado de par local e serve para o
+  // combo não abrir vazio — quando a fonte chegar, a lista REAL substitui esta,
+  // e é por isso que o `code` aqui não é chave de negócio de lugar nenhum.
+  MOTIVO_DEVOLUCAO: [
+    ['AVARIA', 'Avaria no transporte'],
+    ['DEFEITO', 'Defeito de fabricação'],
+    ['ERRO_PEDIDO', 'Item divergente do pedido'],
+    ['DESISTENCIA', 'Desistência do cliente'],
   ],
 }
 
