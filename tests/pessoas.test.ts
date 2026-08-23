@@ -435,6 +435,30 @@ describe('4. `POST /api/employees` — a pessoa e o vínculo, no mesmo passo', (
     expect(ficha.customerFacing).toBe(false)
   })
 
+  /**
+   * O papel inicial é um template de FÁBRICA, e o contrato diz que `template` é
+   * marca de origem, não proteção — o admin pode desativar o Visualizador pela
+   * tela de papéis, sem nada avisar que isso desliga o cadastro de colaborador.
+   *
+   * Antes da revisão do #135 isso saía como 500 `Erro interno`, e quem cadastra
+   * ia caçar defeito de servidor. 409 é o código que este contrato reserva para
+   * "o pedido está bem formado, falta uma escolha" — e a escolha é reativar o
+   * papel. Está entre os status declarados de `CreateEmployee`.
+   */
+  it('recusa com 409, e não 500, quando o papel inicial está desativado', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    await banco.dono.query(`UPDATE org_roles SET active = false WHERE slug = 'viewer'`)
+    try {
+      const r = await chamar('POST', '/api/employees', cadastro({ name: 'Nasce Sem Papel' }))
+      expect(r.statusCode, r.body).toBe(409)
+      expect(r.json()).toMatchObject({ status: 409, type: 'about:blank' })
+    } finally {
+      // Os casos deste arquivo compartilham banco: deixar o papel desligado
+      // reprovaria os de baixo por um motivo que não é o deles.
+      await banco.dono.query(`UPDATE org_roles SET active = true WHERE slug = 'viewer'`)
+    }
+  })
+
   it('o vínculo é da empresa ATIVA e de mais nenhuma', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const ficha = await criarPelaRota({ name: 'Só na Abacaxi por Rota' })

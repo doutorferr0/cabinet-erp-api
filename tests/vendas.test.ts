@@ -638,6 +638,29 @@ describe('4. listagem e fronteira', () => {
     expect(invalido.json()).toMatchObject({ type: 'urn:cabinet:erro:filtro-invalido' })
   })
 
+  /**
+   * A whitelist de valores vale para o que a lista CARREGA, não para os buracos
+   * dela. `inArray` descarta `null`/`''` de propósito — é o que impede um
+   * `IN ()` —, e `isBetween` usa o nulo como ponta aberta. Validar o buraco
+   * fazia `["active", null]` responder 400 num pedido que o próprio operador
+   * aceita, e a tela que monta o filtro com um campo vazio parava de listar.
+   */
+  it('entrada vazia na lista de valores não vira filtro inválido', async () => {
+    const comBuraco = encodeURIComponent(
+      JSON.stringify([{ field: 'status', operator: 'inArray', value: ['active', null] }]),
+    )
+    const r = await chamar('GET', `/api/orders?filters=${comBuraco}`)
+    expect(r.statusCode, r.body).toBe(200)
+
+    // E o valor inventado continua 400: o buraco sai da conta, o texto errado não.
+    const comTextoErrado = encodeURIComponent(
+      JSON.stringify([{ field: 'status', operator: 'inArray', value: ['active', 'inventado'] }]),
+    )
+    const recusado = await chamar('GET', `/api/orders?filters=${comTextoErrado}`)
+    expect(recusado.statusCode, recusado.body).toBe(400)
+    expect(recusado.json()).toMatchObject({ type: 'urn:cabinet:erro:filtro-invalido' })
+  })
+
   it('o pedido da outra empresa não aparece na lista daqui', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const daAbacaxi = await criarPedido()

@@ -210,6 +210,7 @@ export function rotasDeParceiros(): Record<string, RouteHandlerMethod> {
 
       if ((await porId(cliente, id)) === null) throw naoEncontrado('Parceiro não encontrado.')
       conferirCampos(corpo)
+      await conferirSubstituicaoDeCompras(cliente, id)
       const documento = vazioVira(corpo.document)
       if (documento !== null) {
         const dono = await porDocumento(cliente, documento)
@@ -352,14 +353,58 @@ function papelDoPedido(role: string | undefined): Papel | undefined {
   return role as Papel
 }
 
+/**
+ * O corpo TRAZ configuração de compras? Por VALOR, nunca por presença.
+ *
+ * `Object.hasOwn` disparava em `deliveryDays: null` e `buyingCompanies: []` — e
+ * o contrato manda o `PUT` mandar o registro INTEIRO, então editar o nome
+ * fantasia de um parceiro que nem é fornecedor mandava os quatro campos vazios e
+ * levava 501, sem nada de compras ter mudado. É também o critério que
+ * orçamento e pedido já usam para `serviceItems`, e duas leituras de "veio no
+ * corpo" no mesmo servidor é como um `[]` passa num recurso e reprova no outro.
+ */
+function trazConfiguracaoDeCompras(corpo: CorpoDeEscrita): boolean {
+  return (
+    corpo.deliveryDays != null ||
+    corpo.minimumBillingCents != null ||
+    (corpo.buyingCompanies?.length ?? 0) > 0 ||
+    (corpo.groupMinimums?.length ?? 0) > 0
+  )
+}
+
+/**
+ * O `PUT` substitui o registro INTEIRO — e o que ele não sabe substituir, não
+ * pode fingir que substituiu.
+ *
+ * Corpo SEM configuração de compras num fornecedor que TEM configuração gravada
+ * significa, pelo contrato, apagá-la ("mandar `[]` apaga o histórico"). Este
+ * servidor ainda não escreve essas linhas, então responder 200 deixaria a
+ * configuração intacta enquanto a tela mostraria os campos vazios que acabou de
+ * mandar — a divergência só apareceria quando alguém somasse o faturamento
+ * mínimo e achasse um número que a tela nega.
+ *
+ * Recusa em voz alta, e só para quem realmente tem o dado: parceiro sem
+ * configuração nenhuma — que é todo parceiro hoje, porque nenhuma rota a grava —
+ * passa direto.
+ */
+async function conferirSubstituicaoDeCompras(cliente: PoolClient, id: string): Promise<void> {
+  const { rows } = await cliente.query<{ tem: boolean }>(
+    `SELECT EXISTS (
+              SELECT 1 FROM partners
+               WHERE id = $1
+                 AND (delivery_days IS NOT NULL OR minimum_billing_cents IS NOT NULL)
+            )
+            OR EXISTS (SELECT 1 FROM partner_buying_company WHERE partner_id = $1)
+            OR EXISTS (SELECT 1 FROM partner_group_minimum   WHERE partner_id = $1) AS tem`,
+    [id],
+  )
+  if (rows[0]?.tem === true) {
+    throw naoImplementado('substituição da configuração de compras do fornecedor')
+  }
+}
+
 function conferirCampos(corpo: CorpoDeEscrita): void {
-  const camposDeCompras = [
-    'deliveryDays',
-    'minimumBillingCents',
-    'buyingCompanies',
-    'groupMinimums',
-  ] as const
-  if (camposDeCompras.some((campo) => Object.hasOwn(corpo, campo))) {
+  if (trazConfiguracaoDeCompras(corpo)) {
     throw naoImplementado('configuração de compras do fornecedor')
   }
 

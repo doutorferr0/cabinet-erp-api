@@ -116,9 +116,49 @@ describe('0. campos de compras não somem enquanto a api#129 não tem handlers',
     expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
   })
 
+  /**
+   * O 501 é por VALOR, não por presença — e este caso é o que a revisão do #135
+   * achou. O contrato manda o `PUT` mandar o registro INTEIRO, então editar
+   * qualquer campo de um parceiro que nem é fornecedor manda os quatro campos de
+   * compras vazios. Recusar isso fazia a tela de cadastro parar de gravar com um
+   * "não implementado" que não tinha nada a ver com o que o operador mudou.
+   */
+  it('aceita PUT com os campos de compras vazios em parceiro sem configuração', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(
+      base({ legalName: 'Cliente Comum LTDA', isSupplier: false, isCustomer: true }),
+    )
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: {
+        ...corpoDe(criado),
+        tradeName: 'Cliente Comum',
+        deliveryDays: null,
+        minimumBillingCents: null,
+        buyingCompanies: [],
+        groupMinimums: [],
+      },
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json()).toMatchObject({ tradeName: 'Cliente Comum' })
+  })
+
+  /**
+   * A outra metade: quem TEM configuração gravada continua recusado, porque o
+   * `PUT` prometeria substituí-la e este servidor não sabe. Aceitar em silêncio
+   * deixaria a linha gravada valendo enquanto a tela mostra os campos vazios que
+   * acabou de mandar.
+   *
+   * A configuração entra por SQL de propósito: não há rota que a grave — é
+   * exatamente o que o 501 diz.
+   */
   it('recusa PUT que tentaria limpar configuração já gravada', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const criado = await criar(base({ legalName: 'Fornecedor com Regra LTDA' }))
+    await banco.dono.query('UPDATE partners SET delivery_days = 15 WHERE id = $1', [criado.id])
+
     const r = await app.inject({
       method: 'PUT',
       url: `/api/partners/${criado.id}`,
