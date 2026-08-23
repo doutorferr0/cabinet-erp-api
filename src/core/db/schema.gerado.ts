@@ -261,110 +261,6 @@ export const services = pgTable(
   ],
 )
 
-export const installment_policy = pgTable(
-  'installment_policy',
-  {
-    tenant_id: uuid().primaryKey().notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    min_total_to_install_cents: bigint({ mode: 'number' }).notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    min_installment_cents: bigint({ mode: 'number' }).notNull(),
-    max_installments: integer().notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'installment_policy_tenant_id_fkey',
-    }),
-    pgPolicy('installment_policy_del', {
-      as: 'permissive',
-      for: 'delete',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('installment_policy_sel', { as: 'permissive', for: 'select', to: ['public'] }),
-    pgPolicy('installment_policy_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('installment_policy_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    check('ck_installment_policy_min_parcela', sql`min_installment_cents >= 0`),
-    check('ck_installment_policy_teto', sql`max_installments >= 1`),
-    check('ck_installment_policy_min_total', sql`min_total_to_install_cents >= 0`),
-  ],
-)
-
-export const product_suppliers = pgTable(
-  'product_suppliers',
-  {
-    id: uuid().defaultRandom().primaryKey().notNull(),
-    product_id: uuid().notNull(),
-    supplier_id: uuid().notNull(),
-    supplier_code: varchar({ length: 60 }),
-    supplier_description: varchar({ length: 200 }),
-    is_default: boolean().default(false).notNull(),
-    active: boolean().default(true).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_product_suppliers_fornecedor').using(
-      'btree',
-      table.supplier_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    uniqueIndex('uq_product_suppliers_padrao')
-      .using('btree', table.product_id.asc().nullsLast().op('uuid_ops'))
-      .where(sql`is_default`),
-    foreignKey({
-      columns: [table.product_id],
-      foreignColumns: [products.id],
-      name: 'product_suppliers_product_id_fkey',
-    }).onDelete('cascade'),
-    foreignKey({
-      columns: [table.supplier_id],
-      foreignColumns: [partners.id],
-      name: 'product_suppliers_supplier_id_fkey',
-    }),
-    unique('uq_product_suppliers_produto_fornecedor').on(table.product_id, table.supplier_id),
-  ],
-)
-
-export const product_related = pgTable(
-  'product_related',
-  {
-    id: uuid().defaultRandom().primaryKey().notNull(),
-    product_id: uuid().notNull(),
-    related_product_id: uuid().notNull(),
-    quantity: numeric({ precision: 18, scale: 3 }),
-    sort_order: integer().default(0).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_product_related_produto').using(
-      'btree',
-      table.product_id.asc().nullsLast().op('int4_ops'),
-      table.sort_order.asc().nullsLast().op('uuid_ops'),
-    ),
-    foreignKey({
-      columns: [table.product_id],
-      foreignColumns: [products.id],
-      name: 'product_related_product_id_fkey',
-    }).onDelete('cascade'),
-    foreignKey({
-      columns: [table.related_product_id],
-      foreignColumns: [products.id],
-      name: 'product_related_related_product_id_fkey',
-    }).onDelete('cascade'),
-    unique('uq_product_related_par').on(table.product_id, table.related_product_id),
-    check('ck_product_related_nao_e_ele_mesmo', sql`product_id <> related_product_id`),
-    check(
-      'ck_product_related_quantidade_positiva',
-      sql`(quantity IS NULL) OR (quantity > (0)::numeric)`,
-    ),
-  ],
-)
-
 export const products = pgTable(
   'products',
   {
@@ -542,6 +438,110 @@ export const partners = pgTable(
     check(
       'ck_partners_faturamento_minimo_nao_negativo',
       sql`(minimum_billing_cents IS NULL) OR (minimum_billing_cents >= 0)`,
+    ),
+  ],
+)
+
+export const installment_policy = pgTable(
+  'installment_policy',
+  {
+    tenant_id: uuid().primaryKey().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    min_total_to_install_cents: bigint({ mode: 'number' }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    min_installment_cents: bigint({ mode: 'number' }).notNull(),
+    max_installments: integer().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'installment_policy_tenant_id_fkey',
+    }),
+    pgPolicy('installment_policy_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('installment_policy_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('installment_policy_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('installment_policy_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_installment_policy_min_total', sql`min_total_to_install_cents >= 0`),
+    check('ck_installment_policy_min_parcela', sql`min_installment_cents >= 0`),
+    check('ck_installment_policy_teto', sql`max_installments >= 1`),
+  ],
+)
+
+export const product_suppliers = pgTable(
+  'product_suppliers',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    product_id: uuid().notNull(),
+    supplier_id: uuid().notNull(),
+    supplier_code: varchar({ length: 60 }),
+    supplier_description: varchar({ length: 200 }),
+    is_default: boolean().default(false).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_product_suppliers_fornecedor').using(
+      'btree',
+      table.supplier_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('uq_product_suppliers_padrao')
+      .using('btree', table.product_id.asc().nullsLast().op('uuid_ops'))
+      .where(sql`is_default`),
+    foreignKey({
+      columns: [table.product_id],
+      foreignColumns: [products.id],
+      name: 'product_suppliers_product_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'product_suppliers_supplier_id_fkey',
+    }),
+    unique('uq_product_suppliers_produto_fornecedor').on(table.product_id, table.supplier_id),
+  ],
+)
+
+export const product_related = pgTable(
+  'product_related',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    product_id: uuid().notNull(),
+    related_product_id: uuid().notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }),
+    sort_order: integer().default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_product_related_produto').using(
+      'btree',
+      table.product_id.asc().nullsLast().op('int4_ops'),
+      table.sort_order.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.product_id],
+      foreignColumns: [products.id],
+      name: 'product_related_product_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.related_product_id],
+      foreignColumns: [products.id],
+      name: 'product_related_related_product_id_fkey',
+    }).onDelete('cascade'),
+    unique('uq_product_related_par').on(table.product_id, table.related_product_id),
+    check('ck_product_related_nao_e_ele_mesmo', sql`product_id <> related_product_id`),
+    check(
+      'ck_product_related_quantidade_positiva',
+      sql`(quantity IS NULL) OR (quantity > (0)::numeric)`,
     ),
   ],
 )
@@ -896,6 +896,39 @@ export const stock_balances = pgTable(
   ],
 )
 
+export const payment_terms = pgTable(
+  'payment_terms',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_payment_terms_nome')
+      .using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`)
+      .where(sql`active`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'payment_terms_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_payment_terms' }),
+    pgPolicy('payment_terms_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('payment_terms_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('payment_terms_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('payment_terms_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check('ck_payment_terms_nome_nao_vazio', sql`btrim((name)::text) <> ''::text`),
+  ],
+)
+
 export const payment_term_installments = pgTable(
   'payment_term_installments',
   {
@@ -931,7 +964,6 @@ export const payment_term_installments = pgTable(
     pgPolicy('payment_term_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('payment_term_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('payment_term_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_payment_term_installments_um_modo', sql`(percent IS NULL) <> (amount_cents IS NULL)`),
     check('ck_payment_term_installments_numero', sql`number >= 1`),
     check('ck_payment_term_installments_dias', sql`days_after_issue >= 0`),
     check(
@@ -939,39 +971,7 @@ export const payment_term_installments = pgTable(
       sql`(percent IS NULL) OR ((percent >= 0) AND (percent <= 1000000))`,
     ),
     check('ck_payment_term_installments_valor', sql`(amount_cents IS NULL) OR (amount_cents >= 0)`),
-  ],
-)
-
-export const payment_terms = pgTable(
-  'payment_terms',
-  {
-    tenant_id: uuid().notNull(),
-    id: uuid().defaultRandom().notNull(),
-    name: varchar({ length: 100 }).notNull(),
-    active: boolean().default(true).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex('uq_payment_terms_nome')
-      .using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`)
-      .where(sql`active`),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'payment_terms_tenant_id_fkey',
-    }),
-    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_payment_terms' }),
-    pgPolicy('payment_terms_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('payment_terms_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('payment_terms_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('payment_terms_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_payment_terms_nome_nao_vazio', sql`btrim((name)::text) <> ''::text`),
+    check('ck_payment_term_installments_um_modo', sql`(percent IS NULL) <> (amount_cents IS NULL)`),
   ],
 )
 
@@ -1521,6 +1521,62 @@ export const commission_closings = pgTable(
       'ck_commission_closings_carimbo',
       sql`((status)::text = 'closed'::text) = (closed_at IS NOT NULL)`,
     ),
+  ],
+)
+
+export const goods_receipt_items = pgTable(
+  'goods_receipt_items',
+  {
+    tenant_id: uuid().notNull(),
+    receipt_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid().notNull(),
+    description: varchar({ length: 200 }).notNull(),
+    quantity_ordered: numeric({ precision: 18, scale: 3 }),
+    quantity_received: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    divergence_reason: varchar({ length: 160 }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_goods_receipt_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'goods_receipt_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'goods_receipt_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.receipt_id],
+      foreignColumns: [goods_receipts.id, goods_receipts.tenant_id],
+      name: 'fk_goods_receipt_items_receipt',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.receipt_id, table.line_number],
+      name: 'pk_goods_receipt_items',
+    }),
+    pgPolicy('goods_receipt_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('goods_receipt_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('goods_receipt_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('goods_receipt_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_goods_receipt_items_pedido',
+      sql`(quantity_ordered IS NULL) OR (quantity_ordered > (0)::numeric)`,
+    ),
+    check('ck_goods_receipt_items_recebido', sql`quantity_received >= (0)::numeric`),
   ],
 )
 
@@ -2279,6 +2335,83 @@ export const technical_reserves = pgTable(
       sql`(product_cents >= 0) AND (service_cents >= 0) AND (total_cents >= 0)`,
     ),
     check('ck_technical_reserves_total', sql`total_cents = (product_cents + service_cents)`),
+  ],
+)
+
+export const goods_receipts = pgTable(
+  'goods_receipts',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    supplier_id: uuid().notNull(),
+    carrier_id: uuid(),
+    location_id: uuid().notNull(),
+    invoice_number: varchar({ length: 60 }),
+    issued_at: timestamp({ withTimezone: true, mode: 'string' }),
+    received_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    status: varchar({ length: 20 }).default('draft').notNull(),
+    posted_at: timestamp({ withTimezone: true, mode: 'string' }),
+    notes: text(),
+    employee_id: uuid(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_goods_receipts_fornecedor').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.supplier_id.asc().nullsLast().op('timestamptz_ops'),
+      table.received_at.desc().nullsFirst().op('timestamptz_ops'),
+    ),
+    index('ix_goods_receipts_status').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.status.asc().nullsLast().op('text_ops'),
+      table.received_at.desc().nullsFirst().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'goods_receipts_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'goods_receipts_supplier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.carrier_id],
+      foreignColumns: [partners.id],
+      name: 'goods_receipts_carrier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'goods_receipts_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.location_id],
+      foreignColumns: [stock_locations.id, stock_locations.tenant_id],
+      name: 'fk_goods_receipts_location',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_goods_receipts' }),
+    pgPolicy('goods_receipts_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('goods_receipts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('goods_receipts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('goods_receipts_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_goods_receipts_status',
+      sql`(status)::text = ANY ((ARRAY['draft'::character varying, 'checked'::character varying, 'posted'::character varying])::text[])`,
+    ),
+    check(
+      'ck_goods_receipts_lancado',
+      sql`((status)::text = 'posted'::text) = (posted_at IS NOT NULL)`,
+    ),
   ],
 )
 

@@ -319,48 +319,6 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.pedidos).not.toContain(daAbacaxi.pedido)
   })
 
-  it('o RECEBIMENTO não atravessa — nem o cabeçalho, nem a grade conferida', async () => {
-    // A `0047` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
-    // caso próprio pela mesma razão da `0034`: entrar na prova negativa sem
-    // nunca ter ficado vermelha por si é a diferença entre estar coberto e estar
-    // na lista.
-    //
-    // O que vaza aqui, se vazar, é o preço da concorrência: quem entrega para a
-    // vizinha, com que nota e o que veio a menos. A grade é a SEGUNDA porta —
-    // uma consulta que nem cita `goods_receipts` lê quantidade e divergência da
-    // compra alheia.
-    const { abacaxi, uva } = banco.cenario
-    const daAbacaxi = await recebimentoDeTeste(abacaxi)
-    const daUva = await recebimentoDeTeste(uva)
-
-    const vistos = async (empresa: string) =>
-      comEmpresa(banco.runtime, empresa, async (cliente) => {
-        const cabecalhos = await cliente.query<{ id: string }>('SELECT id FROM goods_receipts')
-        const grade = await cliente.query<{ receipt_id: string }>(
-          'SELECT receipt_id FROM goods_receipt_items',
-        )
-        return {
-          notas: cabecalhos.rows.map((r) => r.id),
-          linhas: grade.rows.map((r) => r.receipt_id),
-        }
-      })
-
-    const naAbacaxi = await vistos(abacaxi)
-    const naUva = await vistos(uva)
-
-    // Positivo primeiro: cada uma vê a compra dela.
-    expect(naAbacaxi.notas).toContain(daAbacaxi)
-    expect(naAbacaxi.linhas).toContain(daAbacaxi)
-    expect(naUva.notas).toContain(daUva)
-    expect(naUva.linhas).toContain(daUva)
-
-    // Negativo: e só isso.
-    expect(naAbacaxi.notas).not.toContain(daUva)
-    expect(naAbacaxi.linhas).not.toContain(daUva)
-    expect(naUva.notas).not.toContain(daAbacaxi)
-    expect(naUva.linhas).not.toContain(daAbacaxi)
-  })
-
   it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
     // Parceiro tem a mesma forma de produto — cadastro no grupo, vínculo na
     // empresa — e as duas metades têm de valer ao mesmo tempo.
@@ -878,6 +836,48 @@ describe('1. recorte entre empresas', () => {
       return rows[0]?.percent
     })
     expect(naUva).toBe(30_000)
+  })
+
+  it('o RECEBIMENTO não atravessa — nem o cabeçalho, nem a grade conferida', async () => {
+    // A `0047` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
+    // caso próprio pela mesma razão da `0034`: entrar na prova negativa sem
+    // nunca ter ficado vermelha por si é a diferença entre estar coberto e estar
+    // na lista.
+    //
+    // O que vaza aqui, se vazar, é o preço da concorrência: quem entrega para a
+    // vizinha, com que nota e o que veio a menos. A grade é a SEGUNDA porta —
+    // uma consulta que nem cita `goods_receipts` lê quantidade e divergência da
+    // compra alheia.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await recebimentoDeTeste(abacaxi)
+    const daUva = await recebimentoDeTeste(uva)
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const cabecalhos = await cliente.query<{ id: string }>('SELECT id FROM goods_receipts')
+        const grade = await cliente.query<{ receipt_id: string }>(
+          'SELECT receipt_id FROM goods_receipt_items',
+        )
+        return {
+          notas: cabecalhos.rows.map((r) => r.id),
+          linhas: grade.rows.map((r) => r.receipt_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê a compra dela.
+    expect(naAbacaxi.notas).toContain(daAbacaxi)
+    expect(naAbacaxi.linhas).toContain(daAbacaxi)
+    expect(naUva.notas).toContain(daUva)
+    expect(naUva.linhas).toContain(daUva)
+
+    // Negativo: e só isso.
+    expect(naAbacaxi.notas).not.toContain(daUva)
+    expect(naAbacaxi.linhas).not.toContain(daUva)
+    expect(naUva.notas).not.toContain(daAbacaxi)
+    expect(naUva.linhas).not.toContain(daAbacaxi)
   })
 })
 
@@ -1491,21 +1491,6 @@ describe('3. escrita não atravessa a fronteira', () => {
           `INSERT INTO quote_installments (tenant_id, quote_id, number, due_date, amount_cents)
            VALUES ($1, $2, 9, DATE '2026-12-01', 1000)`,
           [abacaxi, daUva],
-  it('o recebimento NÃO descarrega no depósito de outra empresa', async () => {
-    // O cabeçalho da `0047` aponta para `stock_locations` com a chave composta.
-    // Sem ela, a uva registraria a chegada da mercadoria dela num galpão que ela
-    // não enxerga — e o lançamento que viesse depois escreveria saldo invisível,
-    // que é pior do que saldo errado.
-    const { uva, abacaxi, depositoAbacaxi, parceiroUva } = banco.cenario
-    expect(depositoAbacaxi).not.toBe(banco.cenario.depositoUva)
-    expect(abacaxi).not.toBe(uva)
-
-    const erro = await capturar(() =>
-      comEmpresa(banco.runtime, uva, async (cliente) => {
-        await cliente.query(
-          `INSERT INTO goods_receipts (tenant_id, supplier_id, location_id)
-           VALUES ($1, $2, $3)`,
-          [uva, parceiroUva, depositoAbacaxi],
         )
       }),
     )
@@ -1573,6 +1558,27 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_commission_closing_entries_closing')
+  })
+
+  it('o recebimento NÃO descarrega no depósito de outra empresa', async () => {
+    // O cabeçalho da `0047` aponta para `stock_locations` com a chave composta.
+    // Sem ela, a uva registraria a chegada da mercadoria dela num galpão que ela
+    // não enxerga — e o lançamento que viesse depois escreveria saldo invisível,
+    // que é pior do que saldo errado.
+    const { uva, abacaxi, depositoAbacaxi, parceiroUva } = banco.cenario
+    expect(depositoAbacaxi).not.toBe(banco.cenario.depositoUva)
+    expect(abacaxi).not.toBe(uva)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO goods_receipts (tenant_id, supplier_id, location_id)
+           VALUES ($1, $2, $3)`,
+          [uva, parceiroUva, depositoAbacaxi],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_goods_receipts_location')
   })
 
