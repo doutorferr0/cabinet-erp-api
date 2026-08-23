@@ -86,7 +86,7 @@ export type Cenario = {
    * compartilhado de propósito, preço que não atravessa.
    */
   servico: string
-  /** O financeiro de cada empresa (`0037`/`0038`) — apoio, título, parcelas. */
+  /** O financeiro de cada empresa (`0063`/`0064`) — apoio, título, parcelas. */
   financeiroAbacaxi: FinanceiroSemeado
   financeiroUva: FinanceiroSemeado
 }
@@ -385,12 +385,48 @@ async function semearServico(
  * igual sob sabotagem, onde não há política nenhuma, e amarrá-lo ao módulo faria
  * um defeito do módulo virar bateria SKIPPED em vez de bateria vermelha.
  */
+/**
+ * O cenário do financeiro — e a razão de ele saber NÃO existir.
+ *
+ * `subirBancoAte` aplica um PREFIXO das migrações: `migracao-papel-do-vinculo`
+ * sobe até a `0035` para provar que a `0054` converte o vínculo antigo. Nesse
+ * banco `financial_titles` não existe, e semear aqui derrubaria o `beforeAll`
+ * daquele teste com `42P01` — o `semear` é um só para toda a bateria.
+ *
+ * A guarda é por CATÁLOGO (`to_regclass`) e não por comparação de número de
+ * versão de propósito: o número muda a cada rebase que renumera a migração (esta
+ * já foi `0037`, `0048` e agora `0063`), e um gate escrito como `>= '0063'` fica
+ * calado e errado no dia seguinte. A pergunta que interessa é "a tabela está
+ * aí?", e é essa que o Postgres responde.
+ *
+ * Sem financeiro, os campos voltam VAZIOS em vez de o tipo virar opcional: os
+ * 56 usos em `financeiro.test.ts` e `isolamento.test.ts` sobem o banco COMPLETO,
+ * e torná-los anuláveis pagaria em toda a bateria por um caso que nenhum deles
+ * alcança.
+ */
+const SEM_FINANCEIRO: FinanceiroSemeado = {
+  tipoDocumento: '',
+  modo: '',
+  modoInterno: '',
+  contaPai: '',
+  conta: '',
+  centroDeCusto: '',
+  condicao: '',
+  titulo: '',
+  parcelas: [],
+}
+
 async function semearFinanceiro(
   dono: Pool,
   empresa: string,
   parceiro: string,
   sufixo: string,
 ): Promise<FinanceiroSemeado> {
+  const { rows } = await dono.query<{ existe: string | null }>(
+    `SELECT to_regclass('public.financial_titles')::text AS existe`,
+  )
+  if (rows[0]?.existe == null) return SEM_FINANCEIRO
+
   return comEmpresa(dono, empresa, async (cliente) => {
     const um = async (sql: string, valores: unknown[], nome: string): Promise<string> => {
       const { rows } = await cliente.query<{ id: string }>(sql, valores)
