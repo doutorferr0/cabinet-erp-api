@@ -41,35 +41,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /**
- * O piso mora aqui, versionado. Números MEDIDOS na branch do FINANCEIRO
- * (`0037`/`0038`, 2026-08-22): com as 36 tabelas por empresa de
- * `src/core/tenancy/tabelas.ts` e as migrações até a `0038`,
- * `tests/isolamento.test.ts` tem 59 casos, `rls-off` derruba 32 e `sem-force`
- * derruba 42.
+ * O piso mora aqui, versionado. Números MEDIDOS na branch da `0034`
+ * (2026-08-22), depois do rebase na `main` que trouxe a `0033` e a `0035`: com
+ * as 28 tabelas por empresa de `src/core/tenancy/tabelas.ts` e as migrações até
+ * a `0035`, `tests/isolamento.test.ts` tem 52 casos, `rls-off` derruba 28 e
+ * `sem-force` derruba 38.
  *
- * A subida de 28→32 e 38→42 é o FINANCEIRO, e são QUATRO casos de recorte para
- * NOVE tabelas novas — a razão não é uma por tabela, é uma por PORTA que a
- * sabotagem abre:
- *
- *   1. o título e os seus dois degraus (`financial_titles`,
- *      `financial_installments`, `financial_settlements`) numa asserção só, que
- *      é como o vazamento apareceria: quem enxerga o cabeçalho enxerga a
- *      parcela e a baixa junto;
- *   2. os cinco cadastros de apoio da `0037`, incluindo a ÁRVORE do plano de
- *      contas — raiz e folha, porque o recorte de uma linha não prova o de um
- *      ramo;
- *   3. o UPDATE que não quita a parcela da vizinha (`financial_installments` tem
- *      UPDATE no GRANT, e quem pode escrever é quem pode escrever DEMAIS);
- *   4. a leitura de `financial_settlements` dentro do caso de append-only — o
- *      positivo que vem antes dos dois `42501`.
- *
- * **Os três casos de FK composta e os dois de GRANT da mesma migração NÃO entram
- * nesta conta, pela razão de sempre:** `fk_financial_installments_title`,
- * `fk_financial_settlements_installment`, `fk_financial_titles_chart_account` e
- * `fk_chart_of_accounts_parent` recusam o cruzamento mesmo com a política
- * desligada, e o `42501` do GRANT append-only também não depende dela.
- *
- * Antes, a subida de 25→28 e 35→38 foi o SERVIÇO (`service_tenant`,
+ * A subida de 25→28 e 35→38 é o SERVIÇO (`service_tenant`,
  * `quote_service_items` e `order_service_items`, `0034`): três tabelas por
  * empresa novas, com os três casos de RECORTE que a sabotagem derruba — o preço
  * que não atravessa (com o catálogo compartilhado na mesma asserção), o UPDATE

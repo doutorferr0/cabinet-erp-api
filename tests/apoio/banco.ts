@@ -453,8 +453,12 @@ async function semearFinanceiro(
       [empresa, `30/60/90 ${sufixo}`],
       'payment_term',
     )
+    // As colunas são as da `0048` (`payment_term_id`, `number`,
+    // `days_after_issue`) — a tabela é dela, não deste trilho. Ver a nota na
+    // `0063`.
     await cliente.query(
-      `INSERT INTO payment_term_installments (tenant_id, term_id, sequence, days_from_issue, percent)
+      `INSERT INTO payment_term_installments
+         (tenant_id, payment_term_id, number, days_after_issue, percent)
        VALUES ($1, $2, 1, 30, 333333), ($1, $2, 2, 60, 333333), ($1, $2, 3, 90, 333334)`,
       [empresa, condicao],
     )

@@ -1,6 +1,6 @@
 -- FINANCEIRO nasce: TÍTULO ──< PARCELA ──< BAIXA.
 --
--- Trilho G6, FASE B (issue #110). Depende da `0037`, que criou os cadastros de
+-- Trilho G6, FASE B (issue #110). Depende da `0063`, que criou os cadastros de
 -- apoio que o título referencia.
 --
 -- **Uma tabela para os dois lados, não duas em espelho.** O legado tem
@@ -329,9 +329,19 @@ CREATE POLICY financial_settlements_del ON financial_settlements FOR DELETE
 -- FK COMPOSTA porque as duas são tabelas por empresa — sem `tenant_id` na chave,
 -- o pedido da empresa A parcelaria pela condição da B.
 --
+-- **A coluna JÁ EXISTE, e não é reescrita aqui.** A `0048` (pagamento do
+-- documento) a criou com o MESMO nome, o MESMO tipo e a MESMA constraint
+-- (`fk_orders_payment_term`, composta por `(tenant_id, payment_term_id)`) — os
+-- dois trilhos chegaram à mesma coluna a partir do mesmo `PaymentTermDto`, e o
+-- `ADD COLUMN` repetido falha em `column already exists`.
+--
+-- O parágrafo acima continua valendo palavra por palavra: o pedido carrega a
+-- condição, `NULL` é o à vista, e a FK é composta porque as duas tabelas são por
+-- empresa. O que mudou é só quem escreveu a linha primeiro.
+--
+-- Este trilho a LÊ (`lerPedidoDoTitulo`, em `titulos.ts`) para gerar as parcelas
+-- do contas a receber — que é a metade que a `0048` não fez.
+--
 -- **Ainda não sai nem entra pela API.** `OrderDto` não declara `paymentTermId`, e
 -- o serializador do Fastify apaga em silêncio o que não está no schema da
 -- resposta. Expor exige PR no `cabinet-erp-web` — registrado na issue #110.
-ALTER TABLE orders ADD COLUMN payment_term_id uuid;
-ALTER TABLE orders ADD CONSTRAINT fk_orders_payment_term
-  FOREIGN KEY (tenant_id, payment_term_id) REFERENCES payment_terms (tenant_id, id);
