@@ -293,6 +293,26 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
     ['MILAN', 'Linha Milano'],
     ['NORD', 'Linha Nórdica'],
   ],
+  // O motivo da devolução (G5). A tabela do legado é `Motivo_devolucao` e tem
+  // **16 linhas** (`docs/legado/schema/bdprincipal-linhas.csv` do web) — mas o
+  // que foi extraído do legado é CATÁLOGO, não dado: colunas, FKs, gatilhos,
+  // índices e CONTAGEM. Sabe-se que são 16 e não quais são, então **estes quatro
+  // seguem PLAUSÍVEIS — agora por motivo medido, não por fonte ausente.**
+  //
+  // Semente de dev é dado de par local e serve para o combo não abrir vazio;
+  // quando a lista real chegar, ela substitui esta, e é por isso que o `code`
+  // aqui não é chave de negócio de lugar nenhum.
+  //
+  // **O catálogo é mais largo que o nome:** `Motivo_devolucao` recebe FK de
+  // `Nota_entrada` (duas), `NotaFiscal`, `TransferenciaEstoque` e
+  // `controle_entrega_data`. Se o Cabinet reusar a lista fora da devolução, o
+  // kind fica apertado — decisão na issue #116.
+  MOTIVO_DEVOLUCAO: [
+    ['AVARIA', 'Avaria no transporte'],
+    ['DEFEITO', 'Defeito de fabricação'],
+    ['ERRO_PEDIDO', 'Item divergente do pedido'],
+    ['DESISTENCIA', 'Desistência do cliente'],
+  ],
 }
 
 /** Achatado para a inserção — a forma de tabela que o `INSERT` pede. */
