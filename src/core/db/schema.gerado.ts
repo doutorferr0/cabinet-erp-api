@@ -2282,85 +2282,6 @@ export const technical_reserves = pgTable(
   ],
 )
 
-export const purchase_request_items = pgTable(
-  'purchase_request_items',
-  {
-    tenant_id: uuid().notNull(),
-    purchase_request_id: uuid().notNull(),
-    line_number: integer().notNull(),
-    variant_id: uuid(),
-    description: varchar({ length: 200 }).notNull(),
-    finish: varchar({ length: 60 }),
-    size: varchar({ length: 60 }),
-    unit: varchar({ length: 10 }),
-    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
-    destination: varchar({ length: 10 }).notNull(),
-    supplier_id: uuid().notNull(),
-    source_order_item_line: integer(),
-    status: varchar({ length: 20 }).default('open').notNull(),
-    notes: text(),
-  },
-  (table) => [
-    index('ix_purchase_request_items_fornecedor').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('text_ops'),
-      table.supplier_id.asc().nullsLast().op('uuid_ops'),
-      table.status.asc().nullsLast().op('text_ops'),
-    ),
-    index('ix_purchase_request_items_variante').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
-      table.variant_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'purchase_request_items_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.variant_id],
-      foreignColumns: [product_variants.id],
-      name: 'purchase_request_items_variant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.supplier_id],
-      foreignColumns: [partners.id],
-      name: 'purchase_request_items_supplier_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.tenant_id, table.purchase_request_id],
-      foreignColumns: [purchase_requests.id, purchase_requests.tenant_id],
-      name: 'fk_purchase_request_items_pedido',
-    }).onDelete('cascade'),
-    primaryKey({
-      columns: [table.tenant_id, table.purchase_request_id, table.line_number],
-      name: 'pk_purchase_request_items',
-    }),
-    pgPolicy('purchase_request_items_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('purchase_request_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('purchase_request_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('purchase_request_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check(
-      'ck_purchase_request_items_destino',
-      sql`(destination)::text = ANY ((ARRAY['stock'::character varying, 'sale'::character varying])::text[])`,
-    ),
-    check(
-      'ck_purchase_request_items_status',
-      sql`(status)::text = ANY ((ARRAY['open'::character varying, 'ordered'::character varying, 'cancelled'::character varying])::text[])`,
-    ),
-    check('ck_purchase_request_items_qtd_positiva', sql`quantity > (0)::numeric`),
-    check(
-      'ck_purchase_request_items_destino_e_origem',
-      sql`((destination)::text = 'sale'::text) = (source_order_item_line IS NOT NULL)`,
-    ),
-  ],
-)
-
 export const works = pgTable(
   'works',
   {
@@ -2410,6 +2331,97 @@ export const works = pgTable(
   ],
 )
 
+export const purchase_request_items = pgTable(
+  'purchase_request_items',
+  {
+    tenant_id: uuid().notNull(),
+    purchase_request_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    finish: varchar({ length: 60 }),
+    size: varchar({ length: 60 }),
+    unit: varchar({ length: 10 }),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    destination: varchar({ length: 10 }).notNull(),
+    supplier_id: uuid().notNull(),
+    source_order_item_line: integer(),
+    status: varchar({ length: 20 }).default('open').notNull(),
+    notes: text(),
+    source_order_id: uuid(),
+  },
+  (table) => [
+    index('ix_purchase_request_items_fornecedor').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.supplier_id.asc().nullsLast().op('uuid_ops'),
+      table.status.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_purchase_request_items_origem_venda').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('int4_ops'),
+      table.source_order_id.asc().nullsLast().op('int4_ops'),
+      table.source_order_item_line.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_purchase_request_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'purchase_request_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'purchase_request_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'purchase_request_items_supplier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.purchase_request_id],
+      foreignColumns: [purchase_requests.id, purchase_requests.tenant_id],
+      name: 'fk_purchase_request_items_pedido',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.tenant_id, table.source_order_item_line, table.source_order_id],
+      foreignColumns: [order_items.line_number, order_items.order_id, order_items.tenant_id],
+      name: 'fk_purchase_request_items_origem_venda',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.purchase_request_id, table.line_number],
+      name: 'pk_purchase_request_items',
+    }),
+    pgPolicy('purchase_request_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('purchase_request_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('purchase_request_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('purchase_request_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_purchase_request_items_destino',
+      sql`(destination)::text = ANY ((ARRAY['stock'::character varying, 'sale'::character varying])::text[])`,
+    ),
+    check(
+      'ck_purchase_request_items_status',
+      sql`(status)::text = ANY ((ARRAY['open'::character varying, 'ordered'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check('ck_purchase_request_items_qtd_positiva', sql`quantity > (0)::numeric`),
+    check(
+      'ck_purchase_request_items_destino_e_origem',
+      sql`(((destination)::text = 'sale'::text) = (source_order_item_line IS NOT NULL)) AND (((destination)::text = 'sale'::text) = (source_order_id IS NOT NULL))`,
+    ),
+  ],
+)
+
 export const purchase_order_items = pgTable(
   'purchase_order_items',
   {
@@ -2430,20 +2442,23 @@ export const purchase_order_items = pgTable(
     total_cents: bigint({ mode: 'number' }).notNull(),
     destination: varchar({ length: 10 }).notNull(),
     product_group_id: uuid(),
+    released_at: timestamp({ withTimezone: true, mode: 'string' }),
   },
   (table) => [
     index('ix_purchase_order_items_variante').using(
       'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.tenant_id.asc().nullsLast().op('text_ops'),
       table.variant_id.asc().nullsLast().op('uuid_ops'),
       table.destination.asc().nullsLast().op('uuid_ops'),
     ),
-    uniqueIndex('uq_purchase_order_items_origem').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('int4_ops'),
-      table.source_request_id.asc().nullsLast().op('int4_ops'),
-      table.source_line_number.asc().nullsLast().op('uuid_ops'),
-    ),
+    uniqueIndex('uq_purchase_order_items_origem')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.source_request_id.asc().nullsLast().op('int4_ops'),
+        table.source_line_number.asc().nullsLast().op('int4_ops'),
+      )
+      .where(sql`(released_at IS NULL)`),
     foreignKey({
       columns: [table.tenant_id],
       foreignColumns: [tenants.id],
@@ -2870,10 +2885,6 @@ export const purchase_orders = pgTable(
       'ck_purchase_orders_status',
       sql`(status)::text = ANY ((ARRAY['draft'::character varying, 'sent'::character varying, 'cancelled'::character varying])::text[])`,
     ),
-    check(
-      'ck_purchase_orders_desconto',
-      sql`(discount_percent >= 0) AND (discount_percent <= 100)`,
-    ),
     check('ck_purchase_orders_acrescimo_nao_negativo', sql`surcharge_cents >= 0`),
     check(
       'ck_purchase_orders_envio_e_estado',
@@ -2890,6 +2901,10 @@ export const purchase_orders = pgTable(
     check(
       'ck_purchase_orders_reagenda_o_prometido',
       sql`(rescheduled_at IS NULL) OR (expected_at IS NOT NULL)`,
+    ),
+    check(
+      'ck_purchase_orders_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
     ),
   ],
 )

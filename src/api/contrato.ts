@@ -6075,6 +6075,23 @@ export interface components {
                 "application/problem+json": components["schemas"]["ProblemDetails"];
             };
         };
+        /**
+         * @description O caminho está NESTE contrato e o servidor ainda não serve ESTA parte dele — `urn:cabinet:erro:nao-implementado`.
+         *
+         *     É a marca de fase que o `Proposto` já anuncia, agora visível em tempo de execução: 501 e nunca 404, para que "não existe" continue significando "não existe". O cliente não deve reenviar o mesmo corpo — o pedido está bem formado, falta implementação do outro lado.
+         *
+         *     **Declarada só onde o servidor pode mesmo respondê-la.** Estas operações aceitam campos que o backend ainda não grava — `discountMode: "group"` e `groupDiscounts`, `serviceItems` nos documentos, e a configuração de compras do fornecedor (`deliveryDays`, `minimumBillingCents`, `buyingCompanies`, `groupMinimums`) em `/api/partners`. Corpo que os CARREGA recebe 501 em vez de gravar metade; corpo que não os carrega segue o caminho normal. **O critério é o VALOR e não a presença da chave:** `PUT` manda o registro inteiro, então `null` e `[]` viajam sempre e não podem, sozinhos, recusar a gravação do resto.
+         *
+         *     Operação sem handler NENHUM também responde 501, e é por isso que esta resposta não está em todas: quem inventaria o que ainda não existe é o `Proposto`, não uma resposta declarada em cada operação do documento.
+         */
+        NaoImplementado: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
     };
     parameters: never;
     requestBodies: never;
@@ -6839,6 +6856,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            501: components["responses"]["NaoImplementado"];
         };
     };
     GetPartner: {
@@ -6936,6 +6954,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            501: components["responses"]["NaoImplementado"];
         };
     };
     LinkPartner: {
@@ -7976,6 +7995,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            501: components["responses"]["NaoImplementado"];
         };
     };
     GetQuote: {
@@ -8064,6 +8084,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            501: components["responses"]["NaoImplementado"];
         };
     };
     CancelQuote: {
@@ -9655,6 +9676,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            501: components["responses"]["NaoImplementado"];
         };
     };
     GetOrder: {
@@ -9743,6 +9765,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+            501: components["responses"]["NaoImplementado"];
         };
     };
     CancelOrder: {

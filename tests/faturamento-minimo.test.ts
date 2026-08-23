@@ -75,19 +75,24 @@ describe('faturamento mínimo do fornecedor', () => {
       // R$ 3.050 com 5% viram R$ 2.897,50 — abaixo dos R$ 3.000. É contra o que
       // o fornecedor RECEBE que o mínimo dele é medido, e conferir antes do
       // desconto aprovaria uma ordem que ele recusaria.
-      const faltas = faltasDeFaturamentoMinimo([linha(305_000)], 5, minimos(300_000))
+      //
+      // 50_000 é 5% na escala do projeto (10000 = 1%), a mesma de orçamento e
+      // pedido. A `0038` nasceu com escala própria e a `0057` a corrigiu.
+
+      const faltas = faltasDeFaturamentoMinimo([linha(305_000)], 50_000, minimos(300_000))
       expect(faltas).toHaveLength(1)
       expect(faltas[0]?.somaCents).toBe(289_750)
       expect(faltas[0]?.faltamCents).toBe(10_250)
     })
 
     it('o desconto é aplicado por LINHA e arredondado uma vez cada', () => {
-      // Duas linhas de 333 com 3%: 323 + 323 = 646. Descontar na SOMA daria
+      // Duas linhas de 333 com 3% (30_000 na escala do projeto): 323 + 323 =
+      // 646. Descontar na SOMA daria
       // `round(666 * 0.97)` = 646 também aqui — o caso existe para congelar QUAL
       // das duas contas é a nossa, porque elas divergem em outras entradas e a
       // tela vai ter de reproduzir esta.
-      expect(comDesconto(333, 3)).toBe(323)
-      const faltas = faltasDeFaturamentoMinimo([linha(333), linha(333)], 3, minimos(647))
+      expect(comDesconto(333, 30_000)).toBe(323)
+      const faltas = faltasDeFaturamentoMinimo([linha(333), linha(333)], 30_000, minimos(647))
       expect(faltas[0]?.somaCents).toBe(646)
     })
 

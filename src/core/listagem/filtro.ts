@@ -109,9 +109,15 @@ function umaCondicao(pedido: Condicao, campos: MapaDeCampos, p: Parametros): str
   const coluna = campo.coluna
 
   if (campo.valores !== undefined && operador !== 'isEmpty' && operador !== 'isNotEmpty') {
-    const recebidos = (Array.isArray(pedido.value) ? pedido.value : [pedido.value]).map((valor) =>
-      String(valor ?? ''),
-    )
+    // **Entrada vazia sai da conta ANTES de validar.** `String(valor ?? '')`
+    // mapeava `null` para `''`, que nunca está na whitelist — e os ramos logo
+    // abaixo descartam `undefined | null | ''` de propósito: em `inArray` para
+    // não montar `IN ()`, em `isBetween` porque a ponta aberta é legítima. Sem
+    // este filtro, `["active", null]` virava 400 num pedido que o próprio
+    // operador aceita.
+    const recebidos = (Array.isArray(pedido.value) ? pedido.value : [pedido.value])
+      .filter((valor) => valor !== undefined && valor !== null && valor !== '')
+      .map(String)
     const invalidos = recebidos.filter((valor) => !campo.valores?.includes(valor))
     if (invalidos.length > 0) {
       throw pedidoInvalido(

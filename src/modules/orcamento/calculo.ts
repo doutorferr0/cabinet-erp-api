@@ -116,8 +116,13 @@ export function calcularTotais(
 /**
  * Divisão inteira arredondando meio-para-cima. Só entra valor não-negativo — os
  * `CHECK` da migração e a validação do handler garantem isso antes.
+ *
+ * **Exportada porque o desconto da COMPRA usa a mesma conta.** Duas fórmulas
+ * para o mesmo desconto é como o total gravado e o total validado divergem em um
+ * centavo, e ninguém descobre até alguém reclamar — vale entre documentos, não
+ * só dentro de um.
  */
-function dividirArredondando(numerador: bigint, denominador: bigint): bigint {
+export function dividirArredondando(numerador: bigint, denominador: bigint): bigint {
   return (numerador + denominador / 2n) / denominador
 }
 

@@ -149,6 +149,36 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
 }
 
+/**
+ * O OUTRO 501 — o que tem handler e ainda assim recusa.
+ *
+ * `PENDENTES` cobre operação sem handler nenhum. Estas seis TÊM handler: elas
+ * gravam o documento inteiro, menos os campos que este servidor ainda não sabe
+ * escrever (`discountMode: 'group'` e `groupDiscounts`, `serviceItems`, e a
+ * configuração de compras do fornecedor). Corpo que os CARREGA recebe 501 em vez
+ * de gravar metade.
+ *
+ * A sonda deste arquivo não as enxerga, e não é defeito dela: ela monta o corpo
+ * com as propriedades `required` do contrato, e nenhum desses campos é
+ * requerido. Eram, até a web#319, 501 que NENHUMA guarda acompanhava — o achado
+ * nº5 da revisão do #135. Esta lista é a guarda: mexer no contrato ou no
+ * servidor sem passar por aqui reprova.
+ */
+const CONDICIONAIS: Readonly<Record<string, string>> = {
+  CreatePartner:
+    'corpo com deliveryDays, minimumBillingCents, buyingCompanies ou groupMinimums preenchidos — o cadastro de compras do fornecedor ainda nao e gravado. Dono: api#129.',
+  UpdatePartner:
+    'idem CreatePartner, mais o parceiro que JA tem configuracao gravada: o PUT prometeria substitui-la e este servidor nao sabe. Dono: api#129.',
+  CreateQuote:
+    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+  UpdateQuote:
+    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+  CreateOrder:
+    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+  UpdateOrder:
+    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+}
+
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']
 
@@ -784,5 +814,58 @@ describe('3. a guarda sabe reprovar (falsificada com dados de mentira)', () => {
       },
     }
     expect(exemploDe(falso, { $ref: '#/components/schemas/No' })).toEqual({ nome: 'x', filho: 'x' })
+  })
+})
+
+// --- 4. o 501 CONDICIONAL --------------------------------------------------
+
+/**
+ * A metade que a sonda não alcança, e por isso precisa de outra guarda.
+ *
+ * Não há sonda aqui de propósito: montar o corpo que dispara cada recusa seria
+ * reimplementar a validação de três módulos dentro deste arquivo, e o
+ * comportamento já é medido onde ele mora (`tests/parceiros.test.ts` bloco 0,
+ * `tests/vendas.test.ts` bloco 1b, `tests/orcamento.test.ts`). O que falta — e
+ * que estas duas asserções dão — é o CONTRATO e o servidor não divergirem em
+ * silêncio sobre quem pode responder 501.
+ */
+describe('4. o 501 que tem handler é declarado no contrato', () => {
+  it('as seis condicionais declaram 501', () => {
+    const semDeclarar = Object.keys(CONDICIONAIS).filter((id) => {
+      const op = operacoes.find((o) => o.operationId === id)
+      const item = op ? contrato.paths[op.caminho]?.[op.metodo] : undefined
+      return (
+        (item as { responses?: Record<string, unknown> } | undefined)?.responses?.['501'] ===
+        undefined
+      )
+    })
+    expect(semDeclarar).toEqual([])
+  })
+
+  /**
+   * Nos DOIS sentidos, como toda allowlist deste repo: 501 declarado no
+   * contrato sem linha aqui é 501 que voltou a não ter dono. O inventário de
+   * `PENDENTES` não entra na conta — aquelas não declaram 501 no documento, e
+   * declarar seria escrever no contrato do front o que é fase deste servidor.
+   */
+  it('nenhum 501 declarado no contrato ficou sem dono', () => {
+    const declaram501 = operacoes
+      .filter((o) => {
+        const item = contrato.paths[o.caminho]?.[o.metodo] as
+          | { responses?: Record<string, unknown> }
+          | undefined
+        return item?.responses?.['501'] !== undefined
+      })
+      .map((o) => o.operationId)
+    expect(declaram501.sort()).toEqual(Object.keys(CONDICIONAIS).sort())
+  })
+
+  it('condicional tem handler — não pode estar também no inventário', () => {
+    const nosDois = Object.keys(CONDICIONAIS).filter((id) => id in PENDENTES)
+    expect(nosDois).toEqual([])
+  })
+
+  it('o motivo diz o campo e o dono, como o do inventário', () => {
+    expect(inventarioSemMotivo(CONDICIONAIS)).toEqual([])
   })
 })

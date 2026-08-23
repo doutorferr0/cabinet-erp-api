@@ -264,7 +264,19 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
         [empresa, id, SLUG_DO_PAPEL_INICIAL],
       )
       if (vinculo.rowCount !== 1) {
-        throw new Error(`papel inicial ativo não encontrado: ${SLUG_DO_PAPEL_INICIAL}`)
+        // **409 e não 500.** O papel inicial é um template de FÁBRICA, e o
+        // contrato define `template` como marca de origem, não como proteção: o
+        // admin pode desativar o Visualizador, e nada nas telas de papéis avisa
+        // que isso desliga o cadastro de colaborador. Um `Error` cru aqui saía
+        // como `Erro interno` e mandava quem cadastra caçar defeito de servidor.
+        //
+        // 409 é o código que este contrato reserva para "o pedido está bem
+        // formado, falta uma escolha" — e a escolha é reativar o papel. Fica em
+        // `about:blank` porque o vocabulário de URNs é fechado e é do front;
+        // URN própria para isto nasce por PR lá, se a tela quiser tratar o caso.
+        throw conflito(
+          `O papel inicial "${SLUG_DO_PAPEL_INICIAL}" está desativado. Reative-o para cadastrar colaboradores.`,
+        )
       }
       return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
     },
