@@ -138,8 +138,27 @@ const MODOS = [
   // da grade conferida da vizinha. Os outros dois (recebimento apontando
   // depósito alheio · linha conferida pendurada em recebimento alheio) medem FK
   // COMPOSTA, e a chave estrangeira recusa com o RLS desligado do mesmo jeito.
-  { modo: 'rls-off', piso: 38 },
-  { modo: 'sem-force', piso: 48 },
+  //
+  // Re-medido em 23/08/2026, com a `0062` (separação e entrega): 38 → 40 e
+  // 48 → 52. **Seis casos novos, e a subida é 2 e 4** — a assimetria diz de que
+  // tipo é cada tranca, e é por isso que somar os dois modos e conferir o total
+  // acertaria por sorte:
+  //
+  //   · os DOIS de recorte (romaneio e fato físico da vizinha na leitura; o
+  //     UPDATE que fecharia o romaneio alheio) caem nos dois modos — é política;
+  //   · os DOIS de FK composta (romaneio pendurado em pedido alheio · fato
+  //     físico pendurado em item alheio) caem só em `sem-force`, porque quem os
+  //     recusa é a chave estrangeira, e ela não depende de RLS;
+  //   · as DUAS linhas append-only de `order_fulfillments` não somam em modo
+  //     nenhum: quem as recusa é o `GRANT`, que nenhuma das duas sabotagens
+  //     desliga. Contá-las como cobertura de isolamento seria contar errado.
+  //
+  // O `39`/`51` medido antes, em `p1/g4-entrega-rebase-0062`, era contra a `main`
+  // `cc7ccd0` — sem a `b8b6306` (G3), que mexeu em `prova-negativa.mjs` e trouxe
+  // tabela por empresa. A diferença de UM por modo entre as duas medições é
+  // exatamente o G3, e ela foi MEDIDA aqui, não recomposta por soma.
+  { modo: 'rls-off', piso: 40 },
+  { modo: 'sem-force', piso: 52 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
