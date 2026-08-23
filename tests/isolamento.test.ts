@@ -2338,6 +2338,41 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.message).toContain('fk_quote_installments_quote')
   })
 
+  it('o PLANO do PEDIDO alheio não vaza — o documento congelado tem a mesma porta', async () => {
+    // Mesma porta do orçamento, do outro lado do congelamento: uma consulta que
+    // nem cita `orders` diz quanto e quando o vizinho recebe pela venda fechada.
+    const { abacaxi, uva } = banco.cenario
+    const { pedido: daUva } = await pedidoDeTeste(uva, 'Venda com plano da Uva')
+
+    const vistas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ order_id: string }>(
+        'SELECT order_id FROM order_installments',
+      )
+      return rows.map((r) => r.order_id)
+    })
+    expect(vistas).not.toContain(daUva)
+  })
+
+  it('a FK do plano do pedido é COMPOSTA: parcela não pende de venda da outra empresa', async () => {
+    // Não sobe o piso da prova negativa, e é o esperado: quem recusa aqui é a
+    // chave estrangeira, que ignora política SEMPRE. Entra pela mesma razão dos
+    // casos de FK do orçamento — mede a outra trava, a que o RLS não faz.
+    const { abacaxi, uva } = banco.cenario
+    const { pedido: daUva } = await pedidoDeTeste(uva, 'Venda alvo da FK composta')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO order_installments (tenant_id, order_id, number, due_date, amount_cents)
+           VALUES ($1, $2, 9, DATE '2026-12-01', 1000)`,
+          [abacaxi, daUva],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_order_installments_order')
+  })
+
   it('participante NÃO pende do pedido de outra empresa — a FK composta', async () => {
     // O RLS filtra LINHA e não valida REFERÊNCIA: sem `tenant_id` na chave
     // estrangeira, a abacaxi poderia pendurar um participante no pedido da uva e
@@ -3113,6 +3148,16 @@ async function pedidoDeTeste(
                                         description, quantity, unit, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Instalação de teste', 3, 'HORA', 30000, 90000)`,
       [empresa, pedido, servicoDa(empresa)],
+    )
+    // O PLANO DE PAGAMENTO do pedido (`0048`). Congelar é copiar as duas grades
+    // E o plano: o orçamento já nascia com `quote_installments` semeada aqui do
+    // lado, e o pedido não — a assimetria deixava `order_installments` como a
+    // ÚNICA tabela por empresa sem caso próprio, coberta só pela varredura de
+    // catálogo. Varredura confere política; ela não confere recorte.
+    await cliente.query(
+      `INSERT INTO order_installments (tenant_id, order_id, number, due_date, amount_cents)
+       VALUES ($1, $2, 1, DATE '2026-09-21', 10000)`,
+      [empresa, pedido],
     )
     return { pedido, orcamento }
   })
