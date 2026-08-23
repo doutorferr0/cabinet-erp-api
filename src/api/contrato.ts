@@ -569,8 +569,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Proposto. Cancela o orçamento (`status: cancelled`). Documento não se apaga nem se desativa: a listagem continua mostrando, com a situação. Cancelar duas vezes é 409. */
+        /** @description Proposto. Cancela o orçamento (`status: cancelled`). Documento não se apaga nem se desativa: a listagem continua mostrando, com a situação. Cancelar duas vezes é 409. **Aceita motivo** (`CancelDocumentRequest`), e o corpo é OPCIONAL: quem já cancela hoje sem corpo continua valendo — exigir corpo agora quebraria o cliente que existe. O motivo fica no orçamento e volta em `cancelReasonId` / `cancelReasonName` / `cancelNote` do detalhe. Motivo é 400 quando o id não existe nesta empresa; cancelar duas vezes continua 409, com ou sem motivo. */
         post: operations["CancelQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/quotes/{id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. **Cria a REVISÃO do orçamento** — documento novo, cópia de cabeçalho, ambientes e itens, com `revisionOfId` apontando o anterior e `revision` incrementado. O original fica intacto: foi ele que o cliente viu.
+         *
+         *     Resolve um caso REAL do legado, e não uma hipótese: dois orçamentos do mesmo cliente no mesmo dia, sem nada no dado dizendo que o segundo substitui o primeiro. Quem lia a lista contava dois negócios; quem media conversão dividia por dois.
+         *
+         *     **Recusas:** orçamento cancelado é 409 (revisar o que foi retirado da mesa é ressuscitar por outro nome); orçamento que JÁ tem revisão é 409 `urn:cabinet:erro:orcamento-ja-revisado` — a segunda revisão sai da PRIMEIRA, senão a cadeia vira árvore e "qual é a versão vigente" deixa de ter resposta.
+         */
+        post: operations["ReviseQuote"];
         delete?: never;
         options?: never;
         head?: never;
@@ -978,7 +1001,11 @@ export interface paths {
         };
         /** @description Proposto. O documento inteiro, com ambientes e itens. */
         get: operations["GetOrder"];
-        /** @description Proposto. Substitui o documento INTEIRO. Pedido cancelado não aceita alteração — é 409, não 400. */
+        /**
+         * @description Proposto. Substitui o documento INTEIRO. Pedido cancelado não aceita alteração — é 409, não 400.
+         *
+         *     **Pedido `concluded` é 409, pela mesma razão que `cancelled` é:** o documento encerrado é o que foi combinado, e reescrevê-lo muda o passado de quem já leu. Corrigir pedido concluído é reabrir — e reabertura não existe de propósito: o legado não tem o estado, então não há caso real para copiar.
+         */
         put: operations["UpdateOrder"];
         post?: never;
         delete?: never;
@@ -996,8 +1023,98 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Proposto. Cancela o pedido (`status: cancelled`). Documento não se apaga: a listagem continua mostrando, com a situação. Cancelar duas vezes é 409. */
+        /** @description Proposto. Cancela o pedido (`status: cancelled`). Documento não se apaga: a listagem continua mostrando, com a situação. Cancelar duas vezes é 409. **Aceita motivo** (`CancelDocumentRequest`), e o corpo é OPCIONAL: quem já cancela hoje sem corpo continua valendo — exigir corpo agora quebraria o cliente que existe. O motivo fica no pedido e volta em `cancelReasonId` / `cancelReasonName` / `cancelNote` do detalhe. Motivo é 400 quando o id não existe nesta empresa; cancelar duas vezes continua 409, com ou sem motivo. */
         post: operations["CancelOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/conclude": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. **Conclui o pedido** — `active → concluded`. É a "Conclusão do Pedido de Venda" do menu do legado (`FrmFecha_projeto`): o ponto em que o documento para de ser trabalho em curso. Carimba `closedAt` com a data de hoje quando ela está nula; a que o operador digitou fica como está.
+         *
+         *     **Recusas:** pedido cancelado, ou já concluído, é 409 `urn:cabinet:erro:transicao-invalida` — os dois estados são terminais. Demonstração com peça fora (`demoReturnedAt` nulo) é 409 `urn:cabinet:erro:demonstracao-em-aberto`: concluir empréstimo sem o retorno perderia o rastro do que está na rua.
+         *
+         *     **O que esta operação NÃO faz, e é blocker escrito, não esquecimento:** no legado a conclusão exige as ENTREGAS fechadas, ou força com permissão especial. Entrega não existe neste contrato — não há `/api/deliveries`, não há estado físico, não há quadro de cargas. Declarar aqui um `force` que nada libera seria publicar botão sem efeito, e a tela que o mostrasse ensinaria o operador a confiar num controle que não controla. A pré-condição entra junto com o módulo de entrega, e aí o `force` nasce com o que forçar.
+         */
+        post: operations["ConcludeOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/demo-return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. **Registra o RETORNO da demonstração** — carimba `demoReturnedAt` e devolve a peça ao saldo. O empréstimo tem duas pontas e esta é a segunda: sem ela, "emprestado" e "vendido" tiram do estoque do mesmo jeito, e o que está na rua vira diferença de balanço.
+         *
+         *     **Não mexe no estado do documento.** Demonstração que voltou pode virar venda, e concluir é decisão de quem vendeu, não consequência de a peça ter voltado.
+         *
+         *     **Recusas:** pedido `sale` é 409 `urn:cabinet:erro:transicao-invalida` — não há o que devolver. Devolver duas vezes, idem. Pedido cancelado também: o cancelamento já devolveu.
+         */
+        post: operations["ReturnDemoOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/professional": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. **Transfere a venda entre profissionais** — a opção "Transferência de Venda entre Profissionais" do menu do legado. Fecha a vigência corrente em `VendaIndicacao` e abre outra; o documento passa a apontar o novo profissional.
+         *
+         *     É operação própria, e não campo do `PUT`, porque a troca **tem data** e a comissão pergunta por ela. O `PUT` do pedido não move `professionalId` — quem o mandasse ali estaria reescrevendo a vigência inteira sem dizer.
+         *
+         *     **Recusas:** parceiro sem papel `professional` é 400 apontando o campo; transferir para o MESMO profissional é 409 (vigência de duração zero não é trilha, é ruído); pedido cancelado ou concluído é 409 — documento encerrado não troca de dono.
+         */
+        post: operations["TransferOrderProfessional"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/professional-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. **A trilha de indicação do pedido**, da mais recente para a mais antiga. A linha com `endedAt` nulo é a corrente, e é ela que casa com `OrderDetailDto.professionalId` — se as duas divergirem, a trilha mente, e é por isso que ela vem do mesmo lugar e não de um espelho.
+         *
+         *     Publica paginação como toda listagem, mas o conjunto é pequeno por natureza: a trilha de um documento tem tantas linhas quantas transferências houve.
+         */
+        get: operations["ListOrderProfessionalHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1888,6 +2005,9 @@ export interface components {
          *     | `urn:cabinet:erro:valor-nao-parcelavel` | 400 | `Valor não parcelável` | o total do documento não alcança `minTotalToInstallCents` e a condição escolhida tem mais de uma parcela. URN própria porque a tela tem UMA saída clara: oferecer só as condições de parcela única — sem o discriminador ela mostraria a mesma lista e o operador tentaria a segunda condição, que falha igual |
          *     | `urn:cabinet:erro:parcelas-acima-do-teto` | 400 | `Parcelas acima do teto` | mais parcelas que `maxInstallments` da empresa. Vale nos DOIS lados: cadastrar a condição e escolhê-la no documento. A saída da tela é diferente da de cima — aqui o recorte é por número de parcelas, não por valor |
          *     | `urn:cabinet:erro:parcela-abaixo-do-minimo` | 400 | `Parcela abaixo do mínimo` | alguma parcela do plano ficaria abaixo de `minInstallmentCents`. É o limite que corta na prática, e o único dos três que depende do TOTAL e do número de parcelas ao mesmo tempo: a mesma condição passa num documento e falha no outro, então a tela não consegue prevê-lo filtrando o combo — ela precisa da recusa nomeada para explicar por que aquela condição não serve PARA ESTE documento |
+         *     | `urn:cabinet:erro:transicao-invalida` | 409 | `Transição inválida` | o documento não pode ir para o estado pedido: concluir cancelado, cancelar concluído, repetir qualquer uma das duas, devolver demonstração que já voltou ou devolver pedido que não é demonstração. **Uma URN para toda a máquina de estados, e não uma por transição:** a saída da tela é a mesma nos cinco casos — reler o documento, porque o estado que ela mostra é passado —, e `detail` diz qual foi. URN por transição multiplicaria o vocabulário sem dar à tela uma decisão nova |
+         *     | `urn:cabinet:erro:demonstracao-em-aberto` | 409 | `Demonstração em aberto` | concluir pedido de demonstração cuja peça ainda não voltou (`demoReturnedAt` nulo). **Não cabe na URN de cima** porque a saída é OUTRA e é acionável: registrar o retorno (`POST .../demo-return`) e concluir de novo. Sem o discriminador, a tela ofereceria "recarregue" para um caso que se resolve com dois cliques |
+         *     | `urn:cabinet:erro:orcamento-ja-revisado` | 409 | `Orçamento já revisado` | pedir revisão de um orçamento que já tem uma. A saída é abrir a revisão existente e revisar A PARTIR dela — mesmo papel de `pedido-ja-convertido`, que é o precedente: sem a URN, o operador repete o gesto e a cadeia de versões vira árvore |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
          *
@@ -1896,7 +2016,7 @@ export interface components {
          *     **Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -2632,6 +2752,13 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "cancelled";
+            /** @description Número da revisão, 1-based. `1` é o orçamento original; `2` é a primeira revisão. Resolve um caso REAL do legado: dois orçamentos do mesmo cliente no mesmo dia, sem nada no dado dizendo que o segundo substitui o primeiro — quem lia a lista contava dois negócios onde havia um. */
+            revision?: number;
+            /**
+             * Format: uuid
+             * @description O orçamento que esta revisão substitui, ou `null` no original. A revisão é documento NOVO (`POST .../revise` copia cabeçalho, ambientes e itens) porque o anterior é o que foi mostrado ao cliente: sobrescrevê-lo apagaria a proposta que já saiu pela porta.
+             */
+            revisionOfId?: null | string;
             /**
              * Format: int64
              * @description Total do orçamento, em centavos. Calculado pelo servidor.
@@ -2681,6 +2808,15 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "cancelled";
+            /** @description Número da revisão, 1-based. `1` é o orçamento original; `2` é a primeira revisão. Resolve um caso REAL do legado: dois orçamentos do mesmo cliente no mesmo dia, sem nada no dado dizendo que o segundo substitui o primeiro — quem lia a lista contava dois negócios onde havia um. */
+            revision?: number;
+            /**
+             * Format: uuid
+             * @description O orçamento que esta revisão substitui, ou `null` no original. A revisão é documento NOVO (`POST .../revise` copia cabeçalho, ambientes e itens) porque o anterior é o que foi mostrado ao cliente: sobrescrevê-lo apagaria a proposta que já saiu pela porta.
+             */
+            revisionOfId?: null | string;
+            /** @description Número do orçamento revisado, resolvido na leitura — o que a tela mostra sem uma segunda requisição. */
+            revisionOfNumber?: null | string;
             /**
              * Format: int64
              * @description Total do orçamento, em centavos. Calculado pelo servidor.
@@ -2693,6 +2829,20 @@ export interface components {
              * @description Data de fechamento.
              */
             closedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Quando o documento foi cancelado. `null` enquanto não for.
+             */
+            cancelledAt?: null | string;
+            /**
+             * Format: uuid
+             * @description Motivo do cancelamento — id da lista de apoio. É o `Mod_codigo` que o legado gravava junto de `ven_situacao='C'`. O `kind` da lista NÃO passa pelo contrato (ADR-011): entra por linha no catálogo do servidor.
+             */
+            cancelReasonId?: null | string;
+            /** @description Nome do motivo, resolvido na leitura. `null` quando cancelaram sem motivo. */
+            cancelReasonName?: null | string;
+            /** @description Observação livre de quem cancelou. O motivo diz a CLASSE; a nota diz o caso. */
+            cancelNote?: null | string;
             /**
              * Format: uuid
              * @description Consultor(a) que atende — `EmployeeDto.id`.
@@ -3594,10 +3744,27 @@ export interface components {
             /** @description Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`. */
             workName?: string | null;
             /**
-             * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
+             * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. **Três estados, e o do meio é NOVO em relação ao legado.** Lá `Ven_Situacao` só tem A/C e o fechamento é DATA (`Ven_DataFechaVenda`, gravada pelo `FrmFecha_projeto`) — quem lê o registro não distingue "pedido em andamento" de "pedido encerrado" sem interpretar uma data. Aqui `concluded` é ESTADO porque é ele que fecha o documento para escrita: `PUT` em pedido concluído é 409, como já é em cancelado. `closedAt` continua sendo a data e não muda de papel. Transições: `active → concluded` (`POST .../conclude`) · `active → cancelled` (`POST .../cancel`). **`concluded` e `cancelled` são terminais** — concluir cancelado, cancelar concluído e repetir qualquer uma das duas é 409.
              * @enum {string}
              */
-            status: "active" | "cancelled";
+            status: "active" | "concluded" | "cancelled";
+            /**
+             * @description O QUE o documento é. Espelha `Ven_Tipo` do legado, onde orçamento, pedido, pré-venda e demonstração são o MESMO registro físico discriminado por uma letra — aqui orçamento e pedido já são agregados separados, e o que sobra de `Ven_Tipo` é a distinção que muda o COMPORTAMENTO do pedido: demonstração sai do estoque como empréstimo e tem de voltar. `sale` é o padrão e o que todo pedido de hoje é.
+             *
+             *     **`presale` NÃO existe aqui, e é decisão medida, não esquecimento.** O menu do legado tem "Pré-venda", mas o domínio de `Ven_Tipo` no dado real é `O`=23.033 e `P`=11.103 — soma 34.136, o total de `Ven_Situacao`. Zero pré-vendas em 34 mil documentos: a tela existia, o uso não. Publicar o tipo obrigaria os dois lados a carregar um ramo que nenhum operador percorreu.
+             * @enum {string}
+             */
+            type?: "sale" | "demo";
+            /**
+             * Format: date
+             * @description Prazo de retorno da demonstração — a data até quando a peça pode ficar fora. Só faz sentido com `type: demo`; em `sale` é `null` e a escrita que mandar valor é 400. É o que torna a demonstração cobrável: sem prazo, "emprestado" e "perdido" são o mesmo registro.
+             */
+            demoDueDate?: null | string;
+            /**
+             * Format: date-time
+             * @description Quando a peça voltou (`POST .../demo-return`). `null` = ainda fora. Demonstração com `demoDueDate` vencida e `demoReturnedAt` nulo é o que a consulta de pendências procura.
+             */
+            demoReturnedAt?: null | string;
             /**
              * Format: int64
              * @description Total do orçamento, em centavos. Calculado pelo servidor.
@@ -3643,10 +3810,27 @@ export interface components {
             /** @description Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`. */
             workName?: string | null;
             /**
-             * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
+             * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. **Três estados, e o do meio é NOVO em relação ao legado.** Lá `Ven_Situacao` só tem A/C e o fechamento é DATA (`Ven_DataFechaVenda`, gravada pelo `FrmFecha_projeto`) — quem lê o registro não distingue "pedido em andamento" de "pedido encerrado" sem interpretar uma data. Aqui `concluded` é ESTADO porque é ele que fecha o documento para escrita: `PUT` em pedido concluído é 409, como já é em cancelado. `closedAt` continua sendo a data e não muda de papel. Transições: `active → concluded` (`POST .../conclude`) · `active → cancelled` (`POST .../cancel`). **`concluded` e `cancelled` são terminais** — concluir cancelado, cancelar concluído e repetir qualquer uma das duas é 409.
              * @enum {string}
              */
-            status: "active" | "cancelled";
+            status: "active" | "concluded" | "cancelled";
+            /**
+             * @description O QUE o documento é. Espelha `Ven_Tipo` do legado, onde orçamento, pedido, pré-venda e demonstração são o MESMO registro físico discriminado por uma letra — aqui orçamento e pedido já são agregados separados, e o que sobra de `Ven_Tipo` é a distinção que muda o COMPORTAMENTO do pedido: demonstração sai do estoque como empréstimo e tem de voltar. `sale` é o padrão e o que todo pedido de hoje é.
+             *
+             *     **`presale` NÃO existe aqui, e é decisão medida, não esquecimento.** O menu do legado tem "Pré-venda", mas o domínio de `Ven_Tipo` no dado real é `O`=23.033 e `P`=11.103 — soma 34.136, o total de `Ven_Situacao`. Zero pré-vendas em 34 mil documentos: a tela existia, o uso não. Publicar o tipo obrigaria os dois lados a carregar um ramo que nenhum operador percorreu.
+             * @enum {string}
+             */
+            type?: "sale" | "demo";
+            /**
+             * Format: date
+             * @description Prazo de retorno da demonstração — a data até quando a peça pode ficar fora. Só faz sentido com `type: demo`; em `sale` é `null` e a escrita que mandar valor é 400. É o que torna a demonstração cobrável: sem prazo, "emprestado" e "perdido" são o mesmo registro.
+             */
+            demoDueDate?: null | string;
+            /**
+             * Format: date-time
+             * @description Quando a peça voltou (`POST .../demo-return`). `null` = ainda fora. Demonstração com `demoDueDate` vencida e `demoReturnedAt` nulo é o que a consulta de pendências procura.
+             */
+            demoReturnedAt?: null | string;
             /**
              * Format: int64
              * @description Total do orçamento, em centavos. Calculado pelo servidor.
@@ -3659,6 +3843,20 @@ export interface components {
              * @description Data de fechamento.
              */
             closedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Quando o documento foi cancelado. `null` enquanto não for.
+             */
+            cancelledAt?: null | string;
+            /**
+             * Format: uuid
+             * @description Motivo do cancelamento — id da lista de apoio. É o `Mod_codigo` que o legado gravava junto de `ven_situacao='C'`. O `kind` da lista NÃO passa pelo contrato (ADR-011): entra por linha no catálogo do servidor.
+             */
+            cancelReasonId?: null | string;
+            /** @description Nome do motivo, resolvido na leitura. `null` quando cancelaram sem motivo. */
+            cancelReasonName?: null | string;
+            /** @description Observação livre de quem cancelou. O motivo diz a CLASSE; a nota diz o caso. */
+            cancelNote?: null | string;
             /**
              * Format: uuid
              * @description Consultor(a) que atende — `EmployeeDto.id`.
@@ -3762,9 +3960,19 @@ export interface components {
             folderNumber?: string | null;
             /**
              * Format: date
-             * @description Data de fechamento.
+             * @description Data de fechamento digitada pelo operador, como no `FrmFecha_projeto`. Continua escrevível enquanto o pedido está `active`; `POST .../conclude` carimba a data de hoje quando ela está nula. O ESTADO não vem por aqui — `status` só se move pelas operações de ciclo de vida.
              */
             closedAt?: string | null;
+            /**
+             * @description Só na CRIAÇÃO. `PUT` que troca o tipo é 409: demonstração e venda movimentam estoque de formas diferentes, e trocar a letra depois do movimento deixaria saldo sem documento que o explique. Ausente = `sale`.
+             * @enum {null|string}
+             */
+            type?: "sale" | "demo" | null;
+            /**
+             * Format: date
+             * @description Prazo de retorno, obrigatório quando `type: demo` e proibido quando `sale` — as duas recusas são 400 apontando o campo.
+             */
+            demoDueDate?: null | string;
             /**
              * Format: uuid
              * @description Consultor(a) que atende — `EmployeeDto.id`.
@@ -3818,6 +4026,60 @@ export interface components {
         };
         PagedResultOfOrderDto: {
             rows: components["schemas"]["OrderDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Motivo do cancelamento. O corpo é OPCIONAL — cancelar sem dizer por quê continua valendo, e é o que os 3.354 cancelamentos do legado são: `Mod_codigo` existe lá, e a variante que o grava é uma de duas. Exigi-lo agora reprovaria o gesto que o operador já faz, para ganhar um campo que ele preencheria com o primeiro item da lista. */
+        CancelDocumentRequest: {
+            /**
+             * Format: uuid
+             * @description Motivo, da lista de apoio. O `kind` NÃO passa pelo contrato (ADR-011) — é linha no catálogo do servidor. Id que não existe, ou de outra empresa, é 400 apontando o campo.
+             */
+            reasonId?: null | string;
+            /** @description Observação livre. O motivo diz a CLASSE do cancelamento; a nota diz o caso — e é ela que sobrevive à pergunta "por que este aqui?". */
+            note?: null | string;
+        };
+        /** @description Troca o Profissional Externo do pedido. **Transferir não é editar o campo**: no legado a indicação vive em `VendaIndicacao`, com vigência, porque é ela que decide comissão — e comissão paga com base em quem estava no documento HOJE, sem saber quem estava ontem, não se audita. Por isso a troca é operação própria, com trilha, e o `PUT` do documento NÃO move `professionalId`. */
+        TransferProfessionalRequest: {
+            /**
+             * Format: uuid
+             * @description O novo profissional — `PartnerDto.id` com papel `professional`. Parceiro sem esse papel é 400 apontando o campo. `null` REMOVE a indicação, e isso é caso legítimo: venda de balcão que entrou com especificador por engano.
+             */
+            professionalId: null | string;
+            /** @description Por que transferiu. Fica na linha da trilha, não no documento. */
+            note?: null | string;
+        };
+        /** @description Uma linha da trilha de indicação — quem foi o profissional do pedido, e DE QUANDO ATÉ QUANDO. Modelada em `VendaIndicacao` (vigência), sem o percentual por grupo de produto: participação é assunto do Financeiro e não entra por esta porta. */
+        OrderProfessionalAssignmentDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O profissional desta vigência. `null` = período sem indicação.
+             */
+            professionalId?: null | string;
+            /** @description Nome resolvido na leitura. */
+            professionalName?: null | string;
+            /**
+             * Format: date-time
+             * @description Início da vigência.
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description Fim da vigência. `null` na linha CORRENTE — é ela que casa com `OrderDetailDto.professionalId`.
+             */
+            endedAt?: null | string;
+            /**
+             * Format: uuid
+             * @description Quem fez a troca que ABRIU esta vigência. `null` na linha que nasceu com o documento.
+             */
+            changedByEmployeeId?: null | string;
+            /** @description A justificativa dada na troca. */
+            note?: null | string;
+        };
+        PagedResultOfOrderProfessionalAssignmentDto: {
+            rows: components["schemas"]["OrderProfessionalAssignmentDto"][];
             /** Format: int32 */
             total: number;
         };
@@ -6951,10 +7213,65 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CancelDocumentRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReviseQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8399,6 +8716,8 @@ export interface operations {
                  *     **Whitelist deste recurso: `number`, `issuedAt`, `customerName`, `projectName`, `workName`, `workId`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta "os documentos desta obra", do mesmo jeito que `customerId` responde "as obras deste cliente" em `/api/works`. Campo fora da whitelist é 400.
                  *
                  *     Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` em percentual escalado por 10.000 não têm variante que converta na borda — quem digitasse `10` pediria 0,001%.
+                 *
+                 *     **`status` e `type` entram na whitelist com o ciclo de vida (G13), e é o que torna os dois estados úteis:** sem eles a tela não tem como perguntar "o que ainda está em aberto" nem "quais demonstrações estão na rua" — teria de puxar a lista inteira e contar no cliente, que é a conta que mente na página 2. Os dois são de VOCABULÁRIO FECHADO, então `eq`/`ne`/`inArray` bastam; valor fora do enum é 400, e não lista vazia: filtro que não casa nada e filtro que não existe são indistinguíveis para quem lê a tela.
                  */
                 filters?: string;
                 /** @description Proposto. Como as condições de `filters` se somam. Padrão `and`. */
@@ -8573,6 +8892,61 @@ export interface operations {
             };
             cookie?: never;
         };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CancelDocumentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ConcludeOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
         requestBody?: never;
         responses: {
             /** @description OK */
@@ -8597,6 +8971,142 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReturnDemoOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    TransferOrderProfessional: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferProfessionalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListOrderProfessionalHistory: {
+        parameters: {
+            query?: {
+                /** @description Whitelist: `startedAt`. Uma só, e de propósito: a trilha é cronológica, e ordenar por nome de profissional esconderia a sequência que é o ponto dela. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfOrderProfessionalAssignmentDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

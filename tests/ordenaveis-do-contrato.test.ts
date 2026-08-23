@@ -106,6 +106,9 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
 const AINDA_SEM_WHITELIST: readonly string[] = [
   // `ListServices` (web#308, issue #101) — mesma dívida, outro trilho.
   'ListServices',
+  // O histórico de profissional do pedido, do ciclo do documento — terceira leva
+  // herdada nesta PR, sem trilho no api ainda.
+  'ListOrderProfessionalHistory',
   'GetAbcCurveReport',
   'GetBirthdaysReport',
   'GetProductsSoldReport',

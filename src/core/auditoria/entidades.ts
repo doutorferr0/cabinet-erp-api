@@ -57,6 +57,18 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/orders/:id/cancel', 'orders'],
   ['/api/activities/:id/done', 'activities'],
   ['/api/crm/opportunities/:id/stage', 'crm_opportunities'],
+  // O ciclo do documento, herdado do `sync:contract` desta PR (sem trilho no api
+  // ainda). Caminho com trecho FIXO depois do parâmetro declara a sua tabela
+  // mesmo quando a resposta é óbvia — herdar do pai em silêncio é o que a guarda
+  // não distingue de esquecer.
+  //
+  // `TransferOrderProfessional` grava em `orders` porque é lá que o profissional
+  // do documento mora hoje (`orders.professional_id`); se o trilho criar tabela
+  // de histórico, a linha muda com ele.
+  ['/api/orders/:id/conclude', 'orders'],
+  ['/api/orders/:id/demo-return', 'orders'],
+  ['/api/orders/:id/professional', 'orders'],
+  ['/api/quotes/:id/revise', 'quotes'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],

@@ -314,6 +314,8 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'GetSupplierMovementReport',
   'ListServices',
   'UpdateService',
+  // Terceira leva herdada nesta PR: o ciclo do documento.
+  'ListOrderProfessionalHistory',
 ]
 
 /**
@@ -555,7 +557,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(28)
+    ).toBe(29)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -603,6 +605,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListCrmOpportunities',
       'ListCrmPipelines',
       'ListEmployees',
+      'ListOrderProfessionalHistory',
       'ListOrders',
       'ListPartnerContacts',
       'ListPartners',

@@ -126,6 +126,16 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
   GetSupplierMovementReport:
     'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  ConcludeOrder:
+    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
+  ReturnDemoOrder:
+    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
+  TransferOrderProfessional:
+    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
+  ListOrderProfessionalHistory:
+    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
+  ReviseQuote:
+    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
 }
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */

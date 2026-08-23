@@ -127,6 +127,15 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'GetStockAgingReport',
   'GetStockValuationReport',
   'GetSupplierMovementReport',
+  // O CICLO DO DOCUMENTO, terceira leva herdada nesta MESMA PR — a `main` do web
+  // andou três vezes enquanto ela estava aberta. Concluir pedido, devolver
+  // demonstração, transferir o profissional e revisar orçamento. Sem trilho no
+  // api ainda; quem abrir remove estas cinco.
+  'ConcludeOrder',
+  'ReturnDemoOrder',
+  'TransferOrderProfessional',
+  'ListOrderProfessionalHistory',
+  'ReviseQuote',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
