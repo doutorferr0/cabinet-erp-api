@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  type LinhaParaMinimo,
-  type MinimosDoFornecedor,
   comDesconto,
   faltasDeFaturamentoMinimo,
   frasePorFaltar,
+  type LinhaParaMinimo,
+  type MinimosDoFornecedor,
 } from '../src/modules/compras/faturamento-minimo.ts'
 
 /**
