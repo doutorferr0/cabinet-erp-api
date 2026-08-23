@@ -17,6 +17,7 @@
     "test:isolamento": "vitest run tests/isolamento.test.ts",
     "test:prova-negativa": "node scripts/prova-negativa.mjs",
     "test:mutation": "stryker run",
+    "test:mutation:p1": "stryker run stryker.p1.conf.mjs",
     "sync:contract": "node scripts/sync-contract.mjs",
     "check:contract": "node scripts/sync-contract.mjs --check",
     "codegen": "openapi-typescript contracts/openapi-v1.json -o src/api/contrato.ts",

@@ -100,6 +100,15 @@ describe('faturamento mínimo do fornecedor', () => {
       expect(comDesconto(12_345, 0)).toBe(12_345)
     })
 
+    it('desconto NEGATIVO devolve o total — a guarda é ela quem responde, não a conta', () => {
+      // Percentual negativo não existe no banco (`CHECK`), e é por isso que o
+      // caso importa: a guarda do topo é a única coisa entre um número negativo
+      // que vaze de qualquer lugar e um ACRÉSCIMO silencioso de 5% no valor que
+      // conta para o mínimo do fornecedor. Sem a guarda, `1_000_000 - (-50_000)`
+      // é 105% e a ordem passa a atender um mínimo que não atende.
+      expect(comDesconto(100_000, -50_000)).toBe(100_000)
+    })
+
     // O ACRÉSCIMO não aparece na assinatura desta função, e é isso que este caso
     // afirma: ele não pode entrar por engano. `surchargeCents` é frete cobrado à
     // parte — deixá-lo completar o mínimo faria uma ordem de R$ 2.900 passar por
@@ -169,6 +178,20 @@ describe('faturamento mínimo do fornecedor', () => {
       const linhas = [linha(300_000, LED)]
       const faltas = faltasDeFaturamentoMinimo(linhas, 0, minimos(300_000, { [LED]: 300_000 }))
       expect(faltas).toEqual([])
+    })
+
+    it('ordem SÓ de grupos SEM mínimo próprio CAI no geral, e a soma são elas', () => {
+      // O espelho do caso acima, e a metade que faltava: aqui há grupo em toda
+      // linha, mas nenhum deles é singularizado pelo fornecedor. Elas não têm
+      // conta própria — logo a conta geral existe, e a soma dela é o valor
+      // dessas linhas, não zero. Trocar o `ou` por `e` na busca por "sobrou
+      // linha para o geral" faz o servidor concluir que não há conta geral e
+      // APROVAR uma ordem de R$ 2.999,99 contra um mínimo de R$ 3.000.
+      const linhas = [linha(150_000, 'grupo-sem-minimo'), linha(149_999, 'outro-sem-minimo')]
+      const faltas = faltasDeFaturamentoMinimo(linhas, 0, minimos(300_000, { [LED]: 100_000 }))
+      expect(faltas).toEqual([
+        { productGroupId: null, somaCents: 299_999, minimoCents: 300_000, faltamCents: 1 },
+      ])
     })
 
     it('linha SEM grupo nunca vira conta própria — soma no geral', () => {

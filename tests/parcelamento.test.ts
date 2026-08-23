@@ -46,6 +46,29 @@ function tipoDo(executar: () => unknown): string {
   throw new Error('esperava recusa, e nada foi lançado')
 }
 
+function erroDo(executar: () => unknown): ErroHttp {
+  try {
+    executar()
+  } catch (erro) {
+    if (erro instanceof ErroHttp) return erro
+    throw erro
+  }
+  throw new Error('esperava recusa, e nada foi lançado')
+}
+
+/**
+ * Os `path` do `fields[]`, na ordem em que a regra os empilhou.
+ *
+ * `fields[]` é uma das DUAS extensões que o contrato deixa passar no
+ * problem+json (a outra é `existingPartnerId`), e é o que a tela usa para acender
+ * o controle certo. Conferir só o TIPO do erro mede metade: um 400 que não diz
+ * qual campo é um 400 que manda o operador procurar.
+ */
+function camposDo(executar: () => unknown): string[] {
+  const fields = erroDo(executar).extensoes.fields as { path: string }[] | undefined
+  return (fields ?? []).map((f) => f.path)
+}
+
 function statusDo(executar: () => unknown): number {
   try {
     executar()
@@ -365,5 +388,301 @@ describe('5. o CADASTRO da condição recusa, e nomeia o campo', () => {
     const { parcelas } = conferirCorpoDaCondicao({ ...ok, installments: fixas }, 6)
     expect(parcelas).toHaveLength(2)
     expect(parcelas[0]?.amountCents).toBe(50_000n)
+    // `percent` NULO, e não `0n`. A parcela fixa que sai daqui com percentual
+    // zero é indistinguível, no banco, de uma percentual mal cadastrada — e o
+    // `CHECK` que exige exatamente um dos dois passaria, porque zero é um valor.
+    expect(parcelas[0]?.percent).toBeNull()
+  })
+})
+
+/**
+ * 6. O QUE O 400 NOMEIA — `fields[]`, campo a campo.
+ *
+ * O grupo 5 prova que a recusa acontece e que a URN é a certa. Isto aqui é a
+ * outra metade, e a mutação foi quem a apontou: 18 mutantes sobreviviam trocando
+ * `path` por string vazia, esvaziando o objeto do erro ou apagando a mensagem —
+ * todos com a bateria inteira VERDE, porque nenhum caso olhava dentro do
+ * `fields[]`. Um 400 que não diz qual campo é um 400 que manda o operador
+ * procurar; e o `fields[]` é justamente uma das duas extensões que o contrato
+ * deixa passar no problem+json.
+ *
+ * As mensagens são conferidas por TRECHO, nunca inteiras: exigir o texto
+ * completo transformaria correção de vírgula em bateria vermelha, e o que
+ * importa é que a frase diga a COISA — o campo, o limite, o "exatamente um".
+ */
+describe('6. o 400 nomeia o campo, e a frase diz a coisa', () => {
+  const ok = {
+    name: 'À vista',
+    active: true,
+    installments: [{ number: 1, daysAfterIssue: 0, percent: 1_000_000 }],
+  }
+
+  it('sem nome → o campo é `name`, e é o ÚNICO', () => {
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, name: '  ' }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['name'])
+    expect(fields[0]?.message).toContain('nome')
+  })
+
+  it('`name` ausente é o mesmo que vazio — não vira nome de verdade', () => {
+    const { name: _, ...semNome } = ok
+    expect(camposDo(() => conferirCorpoDaCondicao(semNome, 6))).toEqual(['name'])
+  })
+
+  it('`active` ausente → o campo é `active`', () => {
+    const { active: _, ...semAtivo } = ok
+    const erro = erroDo(() => conferirCorpoDaCondicao(semAtivo, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['active'])
+    expect(fields[0]?.message).toContain('ativa')
+  })
+
+  it('`active: null` EXPLÍCITO é o mesmo 400 — nulo não é "false"', () => {
+    // O contrato declara o campo como `["null", "boolean"]`: a chave vem, o valor
+    // pode vir nulo. Tratar nulo como `false` gravaria condição DESATIVADA sem
+    // ninguém ter pedido isso, e a tela não teria como saber — ela mandou o campo.
+    expect(camposDo(() => conferirCorpoDaCondicao({ ...ok, active: null }, 6))).toEqual(['active'])
+  })
+
+  it('lista vazia → UM campo, `installments` — e não também "não fecha 100%"', () => {
+    // Dois erros para a mesma ausência acendem dois controles na tela e fazem o
+    // operador procurar um segundo problema que não existe. Sem parcela nenhuma
+    // não há soma de percentual a conferir.
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: [] }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['installments'])
+    expect(fields[0]?.message).toContain('ao menos uma parcela')
+  })
+
+  it('`installments` AUSENTE cai no mesmo campo que a lista vazia', () => {
+    const { installments: _, ...semParcelas } = ok
+    expect(camposDo(() => conferirCorpoDaCondicao(semParcelas, 6))).toEqual(['installments'])
+  })
+
+  it('numeração com buraco → `installments`, e a frase diz "1 a N"', () => {
+    const comBuraco = [
+      { number: 1, daysAfterIssue: 0, percent: 500_000 },
+      { number: 4, daysAfterIssue: 30, percent: 500_000 },
+    ]
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: comBuraco }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['installments'])
+    expect(fields[0]?.message).toContain('1 a N')
+  })
+
+  it('numeração fora de ORDEM é válida — e o retorno sai ordenado', () => {
+    // `2,1` é a mesma condição que `1,2`: a tela deixa arrastar as linhas. Quem
+    // ordena é a conferência, e o resultado tem de sair em ordem porque a ÚLTIMA
+    // parcela é a que recebe a sobra do arredondamento — e "última" só existe
+    // depois de ordenar.
+    const foraDeOrdem = [
+      { number: 2, daysAfterIssue: 30, percent: 500_000 },
+      { number: 1, daysAfterIssue: 0, percent: 500_000 },
+    ]
+    const { parcelas } = conferirCorpoDaCondicao({ ...ok, installments: foraDeOrdem }, 6)
+    expect(parcelas.map((p) => p.number)).toEqual([1, 2])
+    expect(parcelas.map((p) => p.daysAfterIssue)).toEqual([0, 30])
+  })
+
+  it('os DOIS modos → o campo aponta a PARCELA, com índice', () => {
+    const ambos = [
+      { number: 1, daysAfterIssue: 0, percent: 1_000_000 },
+      { number: 2, daysAfterIssue: 30, percent: 1_000_000, amountCents: 5_000 },
+    ]
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: ambos }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.some((f) => f.path === 'installments[1]')).toBe(true)
+    expect(fields.find((f) => f.path === 'installments[1]')?.message).toContain('exatamente um')
+  })
+
+  it('dias negativos → o campo aponta o CAMPO da parcela', () => {
+    const negativo = [{ number: 1, daysAfterIssue: -1, percent: 1_000_000 }]
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: negativo }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['installments[0].daysAfterIssue'])
+    expect(fields[0]?.message).toContain('negativo')
+  })
+
+  it('dias AUSENTE é recusa, não "zero por omissão"', () => {
+    // Parcela sem prazo não diz quando se paga, e assumir 0 gravaria "à vista"
+    // num documento que o operador achava parcelado. A ausência cai no mesmo
+    // campo que o número negativo de propósito.
+    const semDias = [{ number: 1, percent: 1_000_000 }]
+    expect(camposDo(() => conferirCorpoDaCondicao({ ...ok, installments: semDias }, 6))).toEqual([
+      'installments[0].daysAfterIssue',
+    ])
+  })
+
+  it('condição MISTA → `installments`, e a frase declara a dívida', () => {
+    const mista = [
+      { number: 1, daysAfterIssue: 0, amountCents: 50_000 },
+      { number: 2, daysAfterIssue: 30, percent: 1_000_000 },
+    ]
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: mista }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['installments'])
+    expect(fields[0]?.message).toContain('não é suportada')
+  })
+
+  it('percentuais que não fecham → a frase diz 100%', () => {
+    const noventaENove = [
+      { number: 1, daysAfterIssue: 0, percent: 500_000 },
+      { number: 2, daysAfterIssue: 30, percent: 499_000 },
+    ]
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: noventaENove }, 6))
+    const fields = erro.extensoes.fields as { path: string; message: string }[]
+    expect(fields.map((f) => f.path)).toEqual(['installments'])
+    expect(fields[0]?.message).toContain('100%')
+  })
+
+  it('o teto diz QUANTAS parcelas e QUAL o limite, e não usa `fields[]`', () => {
+    const sete = Array.from({ length: 7 }, (_, i) => ({
+      number: i + 1,
+      daysAfterIssue: 30 * i,
+      amountCents: 10_000,
+    }))
+    const erro = erroDo(() => conferirCorpoDaCondicao({ ...ok, installments: sete }, 6))
+    expect(erro.message).toContain('7 parcelas')
+    expect(erro.message).toContain('6')
+    expect(erro.extensoes.fields).toBeUndefined()
+  })
+
+  it('e diz "1 parcela" no singular quando é uma só', () => {
+    // Empresa que não parcela tem `maxInstallments` 1; teto 0 não existe, mas a
+    // função monta a frase a partir do número que recebe, e "1 parcelas" é o tipo
+    // de detalhe que chega ao cliente num PDF.
+    const erro = erroDo(() => conferirCorpoDaCondicao(ok, 0))
+    expect(erro.message).toContain('1 parcela ')
+    expect(erro.tipo).toBe(TIPO.parcelasAcimaDoTeto)
+  })
+
+  it('as recusas do PLANO também dizem por quê, em texto', () => {
+    expect(
+      erroDo(() => resolverPlano(tresVezes(), 9_000n, EMISSAO, POLITICA_PADRAO)).message,
+    ).toContain('mínimo para parcelar')
+    expect(
+      erroDo(() => resolverPlano(tresVezes(), 12_000n, EMISSAO, POLITICA_PADRAO)).message,
+    ).toContain('abaixo do valor mínimo')
+  })
+
+  it('plano de condição VAZIA é defeito nosso — e ainda assim recusa, com frase', () => {
+    // Não é caminho de usuário: o cadastro já recusa lista vazia. Mas um plano
+    // vazio gravaria um documento cujo total ninguém deve, e "não é caminho de
+    // usuário" é exatamente o tipo de guarda que some numa refatoração sem
+    // ninguém notar.
+    const erro = erroDo(() => resolverPlano([], 10_000n, EMISSAO, POLITICA_PADRAO))
+    expect(erro.status).toBe(400)
+    expect(erro.message).toContain('sem parcelas')
+  })
+})
+
+/**
+ * 7. AS BORDAS — onde o "exatamente igual" cai.
+ *
+ * Todo limite desta regra é INCLUSIVO, e nenhum caso do grupo 2 media isso: eles
+ * provam que abaixo recusa, o que um `<=` no lugar do `<` satisfaz igualmente.
+ * A diferença aparece só no valor exato — e é justamente onde o comprador mira
+ * quando monta o pedido olhando o número que a empresa pediu.
+ */
+describe('7. os limites são inclusivos, e o menor do plano é o menor mesmo', () => {
+  it('total EXATAMENTE no piso de parcelamento passa', () => {
+    const metades: ParcelaDaCondicao[] = [
+      { number: 1, daysAfterIssue: 0, percent: 500_000n, amountCents: null },
+      { number: 2, daysAfterIssue: 30, percent: 500_000n, amountCents: null },
+    ]
+    const plano = resolverPlano(metades, 10_000n, EMISSAO, POLITICA_PADRAO)
+    expect(plano.map((p) => p.amountCents)).toEqual([5_000n, 5_000n])
+  })
+
+  it('parcela EXATAMENTE no mínimo passa', () => {
+    // Piso de parcelamento fora do caminho (R$ 0,01) para medir só o mínimo por
+    // parcela: duas de R$ 50, que é o `minInstallmentCents` na bala.
+    const metades: ParcelaDaCondicao[] = [
+      { number: 1, daysAfterIssue: 0, percent: 500_000n, amountCents: null },
+      { number: 2, daysAfterIssue: 30, percent: 500_000n, amountCents: null },
+    ]
+    const plano = resolverPlano(metades, 10_000n, EMISSAO, {
+      ...POLITICA_PADRAO,
+      minTotalToInstallCents: 1n,
+    })
+    expect(plano).toHaveLength(2)
+  })
+
+  it('cadastro com EXATAMENTE o teto de parcelas passa', () => {
+    const seis = Array.from({ length: 6 }, (_, i) => ({
+      number: i + 1,
+      daysAfterIssue: 30 * i,
+      amountCents: 10_000,
+    }))
+    const { parcelas } = conferirCorpoDaCondicao(
+      { name: '6×', active: true, installments: seis },
+      6,
+    )
+    expect(parcelas).toHaveLength(6)
+  })
+
+  it('a menor parcela do plano é procurada em TODAS — não na primeira nem na última', () => {
+    // R$ 100 · R$ 1 · o resto. A do meio é a que fura o mínimo, e é a única que
+    // fura: uma busca que olhasse só a ponta devolveria "tudo certo" e gravaria
+    // uma parcela de um real num documento assinado.
+    const meioPequeno: ParcelaDaCondicao[] = [
+      { number: 1, daysAfterIssue: 0, percent: null, amountCents: 10_000n },
+      { number: 2, daysAfterIssue: 30, percent: null, amountCents: 100n },
+      { number: 3, daysAfterIssue: 60, percent: null, amountCents: 19_900n },
+    ]
+    expect(tipoDo(() => resolverPlano(meioPequeno, 30_000n, EMISSAO, POLITICA_PADRAO))).toBe(
+      TIPO.parcelaAbaixoDoMinimo,
+    )
+  })
+
+  it('`active: false` é FALSE de verdade, não "qualquer coisa vira ativo"', () => {
+    const { ativo } = conferirCorpoDaCondicao(
+      {
+        name: 'Desativada',
+        active: false,
+        installments: [{ number: 1, daysAfterIssue: 0, percent: 1_000_000 }],
+      },
+      6,
+    )
+    expect(ativo).toBe(false)
+  })
+
+  it('`percent: null` EXPLÍCITO na parcela FIXA passa, e sai null', () => {
+    // O outro lado do mesmo `null`, e o mais perigoso dos dois: uma conferência
+    // que lesse `percent: null` como "tem percentual" acusaria condição MISTA
+    // numa condição de valor fixo perfeitamente comum — a tela manda os dois
+    // campos, e um deles é sempre nulo. E `BigInt(null)` é `0n`, que passaria no
+    // `CHECK` de "exatamente um" pelo lado errado.
+    const { parcelas } = conferirCorpoDaCondicao(
+      {
+        name: 'Entrada + 30',
+        active: true,
+        installments: [
+          { number: 1, daysAfterIssue: 0, percent: null, amountCents: 50_000 },
+          { number: 2, daysAfterIssue: 30, percent: null, amountCents: 50_000 },
+        ],
+      },
+      6,
+    )
+    expect(parcelas).toHaveLength(2)
+    expect(parcelas[0]?.percent).toBeNull()
+    expect(parcelas[0]?.amountCents).toBe(50_000n)
+  })
+
+  it('`amountCents: null` EXPLÍCITO sai null, e não vira zero', () => {
+    // O contrato declara os dois modos como anuláveis, então a tela manda `null`
+    // no que não usou. `BigInt(null)` é `0n` — e uma parcela percentual que sai
+    // daqui com valor fixo zero satisfaz o `CHECK` de "exatamente um" pelo lado
+    // errado.
+    const { parcelas } = conferirCorpoDaCondicao(
+      {
+        name: 'À vista',
+        active: true,
+        installments: [{ number: 1, daysAfterIssue: 0, percent: 1_000_000, amountCents: null }],
+      },
+      6,
+    )
+    expect(parcelas[0]?.amountCents).toBeNull()
+    expect(parcelas[0]?.percent).toBe(1_000_000n)
   })
 })

@@ -152,19 +152,38 @@ const MODOS = [
   // depósito alheio · linha conferida pendurada em recebimento alheio) medem FK
   // COMPOSTA, e a chave estrangeira recusa com o RLS desligado do mesmo jeito.
   //
-  // Re-medido DE NOVO no mesmo dia, com a `0060` (ciclo do documento de venda):
-  // 38 → 40 e 48 → 50. **Dois casos novos, DOIS pontos em cada modo**, e desta
-  // vez os dois contam: a trilha de indicação entra com a LEITURA da vizinha e
-  // com o `UPDATE` que fecharia a vigência dela — os dois dependem do recorte, e
-  // é o recorte que a sabotagem desliga. Tabela com `UPDATE` no GRANT é o que
-  // exercita o `USING` da política de UPDATE, o eixo que as tabelas append-only
-  // (`audit_log`, fechamento de comissão) não alcançam.
+  // Re-medido em 23/08/2026, com a `0062` (separação e entrega): 38 → 40 e
+  // 48 → 52. **Seis casos novos, e a subida é 2 e 4** — a assimetria diz de que
+  // tipo é cada tranca, e é por isso que somar os dois modos e conferir o total
+  // acertaria por sorte:
   //
-  // **O número é MEDIDO a cada rebase, nunca somado.** Este par saiu da execução
-  // depois do merge da `main` com o recebimento — as duas contribuições cabem na
-  // mesma bateria, e conferir isso é o trabalho de quem rebaseia.
-  { modo: 'rls-off', piso: 40 },
-  { modo: 'sem-force', piso: 50 },
+  //   · os DOIS de recorte (romaneio e fato físico da vizinha na leitura; o
+  //     UPDATE que fecharia o romaneio alheio) caem nos dois modos — é política;
+  //   · os DOIS de FK composta (romaneio pendurado em pedido alheio · fato
+  //     físico pendurado em item alheio) caem só em `sem-force`, porque quem os
+  //     recusa é a chave estrangeira, e ela não depende de RLS;
+  //   · as DUAS linhas append-only de `order_fulfillments` não somam em modo
+  //     nenhum: quem as recusa é o `GRANT`, que nenhuma das duas sabotagens
+  //     desliga. Contá-las como cobertura de isolamento seria contar errado.
+  //
+  // O `39`/`51` medido antes, em `p1/g4-entrega-rebase-0062`, era contra a `main`
+  // `cc7ccd0` — sem a `b8b6306` (G3), que mexeu em `prova-negativa.mjs` e trouxe
+  // tabela por empresa. A diferença de UM por modo entre as duas medições é
+  // exatamente o G3, e ela foi MEDIDA aqui, não recomposta por soma.
+  //
+  // Re-medido MAIS UMA VEZ no mesmo dia, com a `0060` (ciclo do documento de
+  // venda), depois do merge da `main` com a entrega: 40 → 42 e 52 → 54. **Dois
+  // casos novos, DOIS pontos em cada modo**, e desta vez os dois contam — a
+  // trilha de indicação entra com a LEITURA da vizinha e com o `UPDATE` que
+  // fecharia a vigência dela, e os dois dependem do RECORTE, que é o que a
+  // sabotagem desliga. Tabela com `UPDATE` no GRANT é o que exercita o `USING`
+  // da política de UPDATE, eixo que as append-only (`audit_log`, fechamento de
+  // comissão, `order_fulfillments`) não alcançam.
+  //
+  // Este par saiu de execução DEPOIS do merge, e não da soma do que cada trilho
+  // media sozinho — pelo mesmo motivo que o bloco acima explica.
+  { modo: 'rls-off', piso: 42 },
+  { modo: 'sem-force', piso: 54 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

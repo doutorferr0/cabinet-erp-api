@@ -83,6 +83,22 @@ export type PedidoDeLancamento = {
   readonly motivo: string
   readonly origem: OrigemDoMovimento
   readonly funcionarioId: string | null
+  /**
+   * Deixa o saldo do depósito ficar NEGATIVO. Ausente ou `false` é a regra
+   * normal — ver a recusa em `lancarMovimento`.
+   *
+   * A separação de venda é a única origem que a liga hoje, e o motivo é de
+   * loja, não de código: peça vendida sai do galpão antes de a nota de entrada
+   * do fornecedor ser lançada, e isso é a rotina, não um defeito. Recusar ali
+   * pararia a expedição por causa da papelada de terceiro. É a mesma decisão
+   * que o ADR-009 já tinha tomado no banco, ao deixar `stock_balances.qty` sem
+   * CHECK de sinal — aqui ela só ganha quem pode invocá-la.
+   *
+   * **Quem liga isto assume o saldo negativo como ESTADO, não como erro:** a
+   * conferência que o descobre é o balanço (`inventory_counts`), não esta
+   * gravação.
+   */
+  readonly permitirNegativo?: boolean
 }
 
 /**
@@ -99,6 +115,13 @@ export type PedidoDeLancamento = {
  * de propósito — a linha já está travada e o `RETURNING` já disse o número que
  * ficaria, então não existe janela entre conferir e gravar. Quem desfaz é o
  * `ROLLBACK` da transação, que é o que a borda faz com toda resposta 4xx.
+ *
+ * **A exceção é DECLARADA e não herdada:** `permitirNegativo` existe porque a
+ * separação de venda tem de sair com o saldo no vermelho, e a rotina da loja não
+ * é defeito (ver o campo). Ela é opt-in de propósito — origem nova que se cale
+ * sobre isso cai na regra normal, que é a que protege. Deixar o padrão aberto
+ * faria o próximo caminho até o kardex herdar em SILÊNCIO a permissão que só a
+ * expedição precisa.
  */
 export async function lancarMovimento(
   banco: BancoTipado,
@@ -132,7 +155,7 @@ export async function lancarMovimento(
     })
     .returning({ qty: esquema.stock_balances.qty })
 
-  if (Number(saldoDoLocal[0]?.qty ?? 0) < 0) {
+  if (!pedido.permitirNegativo && Number(saldoDoLocal[0]?.qty ?? 0) < 0) {
     throw conflito('O movimento deixaria o saldo do depósito negativo.')
   }
 
