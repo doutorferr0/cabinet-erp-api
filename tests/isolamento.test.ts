@@ -489,6 +489,63 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.pedidos).not.toContain(daAbacaxi.pedido)
   })
 
+  it('a DEVOLUÇÃO não atravessa — cabeçalho, as duas grades e o deságio', async () => {
+    // A `0063` trouxe QUATRO tabelas por empresa de uma vez, e cada uma é uma
+    // porta para o mesmo documento: quem lesse só o cabeçalho descobriria pelo
+    // deságio quanto a vizinha abateu por grupo de produto, e pelos itens o que
+    // voltou da venda dela.
+    //
+    // Repare no que a devolução deixa vazar se o recorte falhar: ela é o único
+    // documento daqui que aponta para uma VENDA, então a lista de `order_id`
+    // dela é a lista de vendas que deram errado na empresa ao lado.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await devolucaoDeTeste(abacaxi, 'Devolução da Abacaxi')
+    const daUva = await devolucaoDeTeste(uva, 'Devolução da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const documentos = await cliente.query<{ id: string; order_id: string | null }>(
+          'SELECT id, order_id FROM sales_returns',
+        )
+        const itens = await cliente.query<{ return_id: string }>(
+          'SELECT return_id FROM sales_return_items',
+        )
+        const servicos = await cliente.query<{ return_id: string }>(
+          'SELECT return_id FROM sales_return_service_items',
+        )
+        const desagios = await cliente.query<{ return_id: string }>(
+          'SELECT return_id FROM sales_return_group_rebates',
+        )
+        return {
+          documentos: documentos.rows.map((r) => r.id),
+          origens: documentos.rows.map((r) => r.order_id),
+          itens: itens.rows.map((r) => r.return_id),
+          servicos: servicos.rows.map((r) => r.return_id),
+          desagios: desagios.rows.map((r) => r.return_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê a devolução dela, nas quatro tabelas.
+    expect(naAbacaxi.documentos).toContain(daAbacaxi.devolucao)
+    expect(naAbacaxi.itens).toContain(daAbacaxi.devolucao)
+    expect(naAbacaxi.servicos).toContain(daAbacaxi.devolucao)
+    expect(naAbacaxi.desagios).toContain(daAbacaxi.devolucao)
+    expect(naAbacaxi.origens).toContain(daAbacaxi.pedido)
+    expect(naUva.documentos).toContain(daUva.devolucao)
+
+    // Negativo: e só isso — inclusive a venda de origem.
+    expect(naAbacaxi.documentos).not.toContain(daUva.devolucao)
+    expect(naAbacaxi.itens).not.toContain(daUva.devolucao)
+    expect(naAbacaxi.servicos).not.toContain(daUva.devolucao)
+    expect(naAbacaxi.desagios).not.toContain(daUva.devolucao)
+    expect(naAbacaxi.origens).not.toContain(daUva.pedido)
+    expect(naUva.documentos).not.toContain(daAbacaxi.devolucao)
+    expect(naUva.origens).not.toContain(daAbacaxi.pedido)
+  })
+
   it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
     // Parceiro tem a mesma forma de produto — cadastro no grupo, vínculo na
     // empresa — e as duas metades têm de valer ao mesmo tempo.
@@ -1591,6 +1648,45 @@ describe('3. escrita não atravessa a fronteira', () => {
     }
   })
 
+  it('devolução não nasce sobre a VENDA da vizinha, e item não pende do documento dela', async () => {
+    // Os dois degraus da `0063` no mesmo caso, porque o erro que passa em
+    // revisão é UMA das duas chaves ter esquecido o `tenant_id`:
+    //
+    //   1. o CABEÇALHO apontando para `orders` da outra empresa — seria a uva
+    //      registrando a devolução de uma venda que não é dela, e o crédito
+    //      saindo do bolso da vizinha;
+    //   2. o ITEM apontando para a devolução da outra empresa — a linha entra
+    //      com o `tenant_id` da uva, então o `WITH CHECK` da política APROVA.
+    //      Quem recusa é a chave composta.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await devolucaoDeTeste(abacaxi, 'Alvo da vizinha')
+
+    const noCabecalho = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO sales_returns (tenant_id, order_id, customer_id, customer_name)
+           VALUES ($1, $2, $3, 'Cliente intruso')`,
+          [uva, daAbacaxi.pedido, banco.cenario.parceiroUva],
+        )
+      }),
+    )
+    expect(noCabecalho.code).toBe('23503')
+    expect(noCabecalho.message).toContain('fk_sales_returns_order')
+
+    const noItem = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO sales_return_items (tenant_id, return_id, line_number,
+                                           description, quantity, unit_price_cents)
+           VALUES ($1, $2, 9, 'Peça intrusa', 1, 100)`,
+          [uva, daAbacaxi.devolucao],
+        )
+      }),
+    )
+    expect(noItem.code).toBe('23503')
+    expect(noItem.message).toContain('fk_sales_return_items_return')
+  })
+
   it('preço de serviço só existe para serviço que existe — a FK simples segue valendo', async () => {
     // `services` é da ORGANIZAÇÃO, então esta FK é SIMPLES e não composta: não há
     // empresa do outro lado para cruzar. O que ela ainda impede é preço órfão, e
@@ -2475,6 +2571,46 @@ async function participacaoDeTeste(empresa: string): Promise<{
       fechamento: fechamentoId,
       valorPago,
     }
+  })
+}
+
+/**
+ * Uma devolução completa (`0063`): cabeçalho apontando para a venda, item,
+ * linha de serviço e deságio por grupo. As QUATRO tabelas de uma vez, porque o
+ * caso mede o recorte de todas — semear só o cabeçalho deixaria as três grades
+ * na lista da prova negativa sem nunca terem ficado vermelhas por si.
+ */
+async function devolucaoDeTeste(
+  empresa: string,
+  obra: string,
+): Promise<{ devolucao: string; pedido: string }> {
+  const { pedido } = await pedidoDeTeste(empresa, obra)
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO sales_returns (tenant_id, order_id, customer_id, customer_name, total_cents)
+       VALUES ($1, $2, $3, 'Cliente de Teste', 10000) RETURNING id`,
+      [empresa, pedido, banco.cenario.parceiroAbacaxi],
+    )
+    const devolucao = rows[0]?.id as string
+    await cliente.query(
+      `INSERT INTO sales_return_items (tenant_id, return_id, line_number, order_line_number,
+                                       description, quantity, unit_price_cents, total_cents)
+       VALUES ($1, $2, 1, 1, 'Peça devolvida', 1, 5000, 5000)`,
+      [empresa, devolucao],
+    )
+    await cliente.query(
+      `INSERT INTO sales_return_service_items (tenant_id, return_id, line_number, service_id,
+                                               description, quantity, unit_price_cents, total_cents)
+       VALUES ($1, $2, 1, $3, 'Instalação devolvida', 1, 5000, 5000)`,
+      [empresa, devolucao, banco.cenario.servico],
+    )
+    await cliente.query(
+      `INSERT INTO sales_return_group_rebates (tenant_id, return_id, product_group,
+                                               rebate_percent, base_cents, rebate_cents)
+       VALUES ($1, $2, 'LUMINARIA', 100000, 5000, 500)`,
+      [empresa, devolucao],
+    )
+    return { devolucao, pedido }
   })
 }
 

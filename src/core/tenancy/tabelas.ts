@@ -186,6 +186,20 @@ export const TABELAS_POR_EMPRESA = [
   // `0027`: no legado ela tem `Emp_codigo` e é o rateio contábil de QUEM PAGA.
   // Centro de custo da empresa A não significa nada na B.
   'cost_centers',
+  // A devolução de venda (0063) — o quarto agregado de documento daqui, depois
+  // do orçamento, do pedido e das duas grades de serviço. As três grades
+  // apontam para `sales_returns` com a chave COMPOSTA, e o CABEÇALHO aponta
+  // para `orders` com ela também: devolução da empresa A pendurada na venda da
+  // B é exatamente o que o RLS não pega, porque ele filtra LINHA e não valida
+  // REFERÊNCIA.
+  //
+  // O que NÃO está aqui: crédito do cliente. Ele é RAZÃO e é do Financeiro
+  // (G6) — ver o cabeçalho da `0063` para por que o evento fica aqui e o saldo
+  // não nasce em duas tabelas.
+  'sales_returns',
+  'sales_return_items',
+  'sales_return_service_items',
+  'sales_return_group_rebates',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
