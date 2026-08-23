@@ -52,6 +52,7 @@ import {
   TIPO,
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
+import { conferirObra } from '../obras/conferencia.ts'
 import {
   apagarPlano,
   blocoNoDto,
@@ -463,7 +464,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   }
 
   const cliente_ = await conferirCliente(cliente, corpo.customerId, erros)
-  await conferirObra(cliente, corpo.workId ?? null, corpo.customerId, erros)
+  await conferirObra(cliente, corpo.workId ?? null, corpo.customerId, erros, 'orçamento')
   await conferirConsultor(cliente, corpo.salespersonId ?? null, erros)
   await conferirProfissional(cliente, corpo.professionalId ?? null, erros)
 
@@ -628,22 +629,6 @@ async function conferirCliente(
     return null
   }
   return nome
-}
-
-async function conferirObra(
-  cliente: PoolClient,
-  workId: string | null,
-  customerId: string | undefined,
-  erros: ErroDeCampo[],
-): Promise<void> {
-  if (workId === null) return
-  const { rowCount } = await cliente.query(
-    'SELECT 1 FROM works WHERE id = $1 AND customer_id = $2',
-    [workId, customerId],
-  )
-  if (rowCount === 0) {
-    erros.push({ path: 'workId', message: 'A obra não pertence ao cliente do orçamento.' })
-  }
 }
 
 async function conferirConsultor(
