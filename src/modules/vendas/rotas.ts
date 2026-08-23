@@ -55,6 +55,7 @@ import {
   conflito,
   type ErroDeCampo,
   naoEncontrado,
+  naoImplementado,
   TIPO,
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
@@ -121,12 +122,14 @@ type CorpoDeEscrita = {
   closedAt?: string | null
   salespersonId?: string | null
   professionalId?: string | null
-  discountMode?: ModoDeDesconto
+  discountMode?: ModoDeDesconto | 'group'
   discountPercent?: number
+  groupDiscounts?: unknown[]
   /** A condição de pagamento. Só o id viaja — o plano é do SERVIDOR. */
   paymentTermId?: string | null
   environments?: AmbienteDoCorpo[]
   items?: ItemDoCorpo[]
+  serviceItems?: unknown[]
 }
 
 /** O documento já validado e com tudo que o servidor decidiu, pronto para gravar. */
@@ -424,6 +427,13 @@ async function exigirAtivo(cliente: PoolClient, id: string, seCancelado: string)
  * o caminho no CORPO (`items.3.quantity`), que é o que a tela sabe achar.
  */
 async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Documento> {
+  if (corpo.discountMode === 'group' || (corpo.groupDiscounts?.length ?? 0) > 0) {
+    throw naoImplementado('desconto por grupo')
+  }
+  if ((corpo.serviceItems?.length ?? 0) > 0) {
+    throw naoImplementado('linhas de serviço no pedido')
+  }
+
   const erros: ErroDeCampo[] = []
   const modo: ModoDeDesconto = corpo.discountMode === 'general' ? 'general' : 'product'
   const descontoGeral = BigInt(corpo.discountPercent ?? 0)
@@ -862,10 +872,5 @@ function paraDtoDoDocumento(
       pieceType: item.piece_type,
       totalCents: Number(item.total_cents),
     })),
-    // O contrato canônico já publicou estas coleções, mas a implementação
-    // completa continua inventariada pela api#101. Enquanto não houver linhas,
-    // a resposta precisa cumprir o DTO em vez de falhar na serialização.
-    paymentInstallments: [],
-    serviceItems: [],
   }
 }

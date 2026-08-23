@@ -293,6 +293,38 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
   })
 })
 
+describe('1b. campos publicados antes da implementação não somem em silêncio', () => {
+  async function esperarNaoImplementado(extra: Record<string, unknown>): Promise<void> {
+    const r = await chamar('POST', '/api/orders', corpo(extra))
+    expect(r.statusCode, r.body).toBe(501)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
+  }
+
+  it('recusa desconto por grupo até o trilho próprio existir', async () => {
+    await esperarNaoImplementado({
+      discountMode: 'group',
+      groupDiscounts: [{ productGroupId: randomUUID(), discountPercent: 10_000 }],
+    })
+  })
+
+  it('recusa linhas de serviço até a api#101 existir', async () => {
+    await esperarNaoImplementado({
+      serviceItems: [
+        {
+          lineNumber: 1,
+          environmentCode: SALA,
+          serviceId: null,
+          description: 'Instalação',
+          quantity: 1,
+          unitPriceCents: 20_000,
+          discountPercent: 0,
+          electricianPercent: 0,
+        },
+      ],
+    })
+  })
+})
+
 // --- 2. leitura, alteração e cancelamento ------------------------------------
 
 describe('2. o ciclo do documento', () => {

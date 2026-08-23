@@ -448,7 +448,7 @@ describe('2. a `0031` semeia exatamente os templates declarados no código', () 
 
 // --- 3. o vínculo aponta para a identidade estável do papel ------------------
 
-describe('3. a `0036` troca o texto solto pela identidade do papel', () => {
+describe('3. a `0052` troca o texto solto pela identidade do papel', () => {
   it('vínculo com identificador que não existe em `org_roles` é RECUSADO pelo banco', async () => {
     const { rows } = await banco.dono.query<{ id: string }>(
       `INSERT INTO employees (email, name, password_hash)
@@ -480,7 +480,7 @@ describe('3. a `0036` troca o texto solto pela identidade do papel', () => {
 
 describe('4. um papel criado por checkbox escreve numa família e não na outra', () => {
   it('`/auth/tenants` publica o slug do papel ligado por `role_id`', async () => {
-    // Quebra se `vinculosDe` voltar a ler `ec.role`: desde a 0036 a coluna não
+    // Quebra se `vinculosDe` voltar a ler `ec.role`: desde a 0052 a coluna não
     // existe, e o contrato continua publicando a chave humana do papel.
     const r = await app.inject({
       method: 'GET',

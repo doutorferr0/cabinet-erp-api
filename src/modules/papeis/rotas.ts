@@ -286,7 +286,7 @@ async function gravarPermissoes(
  * O `slug` de um papel criado pelo admin.
  *
  * Ele existe como chave humana estável; `employee_company.role_id` aponta para
- * o id do papel por FK (`0036`). Derivado do nome e desambiguado por
+ * o id do papel por FK (`0052`). Derivado do nome e desambiguado por
  * sufixo: dois papéis podem ter nomes que colapsam no mesmo slug sem que os
  * NOMES sejam iguais ("Vendedor externo" e "Vendedor Externo!" já são barrados
  * pelo índice de nome, mas "Vendedor/externo" e "Vendedor externo" não).

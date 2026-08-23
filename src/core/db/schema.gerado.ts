@@ -2512,6 +2512,7 @@ export const quotes = pgTable(
     // You can use { mode: "bigint" } if numbers are exceeding js number limitations
     policy_min_installment_cents: bigint({ mode: 'number' }),
     policy_max_installments: integer(),
+    work_id: uuid(),
   },
   (table) => [
     index('ix_quotes_customer_name').using(
@@ -2531,13 +2532,18 @@ export const quotes = pgTable(
     ),
     index('ix_quotes_tenant_issued_at').using(
       'btree',
-      table.tenant_id.asc().nullsLast().op('date_ops'),
-      table.issued_at.asc().nullsLast().op('uuid_ops'),
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.issued_at.asc().nullsLast().op('date_ops'),
     ),
     index('ix_quotes_tenant_number').using(
       'btree',
       table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.number.desc().nullsFirst().op('uuid_ops'),
+    ),
+    index('ix_quotes_tenant_work').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.work_id.asc().nullsLast().op('uuid_ops'),
     ),
     foreignKey({
       columns: [table.tenant_id],
@@ -2563,6 +2569,11 @@ export const quotes = pgTable(
       columns: [table.tenant_id, table.payment_term_id],
       foreignColumns: [payment_terms.id, payment_terms.tenant_id],
       name: 'fk_quotes_payment_term',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.work_id],
+      foreignColumns: [works.id, works.tenant_id],
+      name: 'fk_quotes_work',
     }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_quotes' }),
     unique('uq_quotes_number').on(table.number),
@@ -2631,6 +2642,7 @@ export const orders = pgTable(
     // You can use { mode: "bigint" } if numbers are exceeding js number limitations
     policy_min_installment_cents: bigint({ mode: 'number' }),
     policy_max_installments: integer(),
+    work_id: uuid(),
   },
   (table) => [
     index('ix_orders_customer_name').using(
@@ -2655,8 +2667,13 @@ export const orders = pgTable(
     ),
     index('ix_orders_tenant_number').using(
       'btree',
-      table.tenant_id.asc().nullsLast().op('int8_ops'),
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.number.desc().nullsFirst().op('uuid_ops'),
+    ),
+    index('ix_orders_tenant_work').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.work_id.asc().nullsLast().op('uuid_ops'),
     ),
     uniqueIndex('uq_orders_quote')
       .using(
@@ -2694,6 +2711,11 @@ export const orders = pgTable(
       columns: [table.tenant_id, table.payment_term_id],
       foreignColumns: [payment_terms.id, payment_terms.tenant_id],
       name: 'fk_orders_payment_term',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.work_id],
+      foreignColumns: [works.id, works.tenant_id],
+      name: 'fk_orders_work',
     }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_orders' }),
     unique('uq_orders_number').on(table.number),
