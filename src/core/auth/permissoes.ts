@@ -39,6 +39,21 @@
  * exija é fantasia de catálogo, e `tests/permissoes.test.ts` reprova quem
  * acrescentar uma.
  *
+ * ## `venda:ver-margem` também não está, e foi MEDIDO
+ *
+ * Ela é a primeira linha de `SisPermissaoEspecial` no legado ("mostrar margem de
+ * lucro por venda") e não entra porque não há o que esconder: o
+ * `contracts/openapi-v1.json` de hoje não declara margem NEM custo em schema
+ * nenhum — a única ocorrência de `cost` no arquivo inteiro está numa frase de
+ * descrição da obra. Um checkbox "ver margem" que não apaga campo nenhum da
+ * resposta é pior que a ausência dele: quem o desmarcasse ficaria achando que
+ * fechou alguma coisa. Ela nasce junto do campo, como toda permissão daqui.
+ *
+ * O mesmo vale para as outras quatro exceções do legado (limites de compra do
+ * cliente, repreçamento do orçamento, quantidade sugerida de compra, quitar
+ * conta pelo módulo de venda) — sem coluna e sem rota. O inventário com o motivo
+ * de cada uma está em `src/modules/orcamento/especiais.ts`.
+ *
  * **`depositos:gerenciar` estava nesta lista e saiu dela**: a api#79 fase 2
  * trouxe `/api/stock-locations`, e com o caminho a permissão deixou de ser
  * fantasia. É o ciclo que este arquivo descreve funcionando — a permissão entra
@@ -91,6 +106,11 @@ export const PERMISSOES = [
   // `grants_all`, e `Operação completa` vende sem redesenhar a política de
   // crédito da casa.
   'pagamento:gerenciar',
+  // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
+  // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
+  // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.
+  'venda:desconto-acima-do-teto',
+  'venda:alterar-valor',
   // --- quem dá acesso a quem ---
   'colaboradores:gerenciar',
   // --- o que ninguém além do papel de sistema alcança (ver abaixo) ---
@@ -98,6 +118,34 @@ export const PERMISSOES = [
 ] as const
 
 export type Permissao = (typeof PERMISSOES)[number]
+
+/**
+ * As permissões que **nenhuma família de caminho exige** — e que, mesmo assim,
+ * não são fantasia.
+ *
+ * A régua de `tests/permissoes.test.ts` sempre foi "toda permissão do catálogo é
+ * exigida por alguma linha da matriz". Ela vale para permissão de ACESSO: a
+ * pergunta "esta pessoa escreve em `/api/products`?" se responde antes de olhar
+ * o corpo, e é a borda quem a responde.
+ *
+ * As exceções do legado (`SisPermissaoEspecial`, 259 linhas) não cabem ali por
+ * um motivo que não é de arrumação: `POST /api/quotes` com 8% de desconto e o
+ * mesmo `POST /api/quotes` com 30% são o mesmo caminho, o mesmo método e a mesma
+ * permissão de acesso — o que muda é o CORPO. Pôr `venda:desconto-acima-do-teto`
+ * na matriz por caminho fecharia `/api/quotes` inteiro para quem não a tem, que
+ * é o contrário do que ela significa.
+ *
+ * **Isto não afrouxa a régua, troca a prova exigida.** Permissão daqui não vale
+ * por declaração: `tests/permissoes-especiais.test.ts` gera um caso HTTP a
+ * partir desta lista e cobra, para cada entrada, que exista cenário medindo 403
+ * sem a permissão e sucesso com ela. Entrada nova sem cenário reprova nomeando —
+ * uma lista de nomes sem enforcement por trás é exatamente a fantasia que a
+ * régua original existe para impedir, só que num lugar novo.
+ */
+export const PERMISSOES_FINAS: readonly Permissao[] = [
+  'venda:desconto-acima-do-teto',
+  'venda:alterar-valor',
+]
 
 /**
  * A permissão que FECHA um caminho, e o que ela substitui.
@@ -168,6 +216,21 @@ export type Template = {
   tudo: boolean
   permissoes: readonly Permissao[]
 }
+
+/**
+ * **Nenhum template de fábrica concede permissão de `PERMISSOES_FINAS`**, e isso
+ * é o desenho, não um esquecimento: no legado elas são `SisPermissaoEspecial` —
+ * exceção concedida pessoa a pessoa, não atributo do cargo. `Proprietário` e
+ * `Administrador` as alcançam por serem papel de SISTEMA (`tudo`), e qualquer
+ * outra pessoa passa a tê-las por um papel montado no checkbox, que é onde a
+ * decisão fica visível e reversível.
+ *
+ * Consequência declarada, que vale ler antes de mergear: até alguém montar esse
+ * papel, quem hoje dá desconto acima de 10% ou digita preço diferente do de
+ * tabela passa a levar **403** em vez de gravar. Antes desta fase o desconto
+ * acima do teto era **400 para todo mundo, inclusive o dono** — ninguém perde
+ * capacidade que tinha; o que muda é que agora ela existe para alguém.
+ */
 
 /** O que o vendedor faz: atende, orça, vende, e não mexe no cadastro do grupo. */
 const DE_VENDA = [

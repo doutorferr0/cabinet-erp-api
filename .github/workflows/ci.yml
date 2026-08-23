@@ -14,36 +14,73 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      # v6 e não v4: a v4 é `using: node20`, e o runner passou a forçá-la em
+      # Node 24 avisando deprecação em TODO run. A v5 mudou o runtime; a v6 é a
+      # que suporta pnpm v11 — que é o `packageManager` deste repo.
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm check:ci
-      - run: pnpm check-types
+
+      # `shell: bash` em todo passo com `tee`, e isto NÃO é enfeite: o shell
+      # padrão do runner é `bash -e`, SEM `pipefail`. Sem esta linha o status do
+      # passo seria o do `tee` — sempre 0 — e a guarda ficaria verde reprovando
+      # nada. `shell: bash` liga `-eo pipefail`.
+      - name: Lint e formatação
+        id: lint
+        shell: bash
+        run: pnpm check:ci 2>&1 | tee "$RUNNER_TEMP/lint.log"
+
+      - name: Tipos
+        id: tipos
+        shell: bash
+        run: pnpm check-types 2>&1 | tee "$RUNNER_TEMP/tipos.log"
 
       # Modelar "a partir de OFBiz/Saleor" é decisão gravada na memória. Sem isto
       # ela é intenção: tabela nova sem cabeçalho de procedência reprova aqui, e
       # fonte citada que não esteja no NOTICE também — atribuição é licença.
       - name: Procedência das tabelas
-        run: pnpm check:procedencia
+        id: procedencia
+        shell: bash
+        run: pnpm check:procedencia 2>&1 | tee "$RUNNER_TEMP/procedencia.log"
 
       # O front é o dono do contrato. Cópia divergente aqui reprova o build —
       # é a única coisa que impede este repo de implementar um contrato que só
       # ele enxerga.
       - name: Contrato em dia com o cabinet-erp-web
-        run: pnpm check:contract
+        id: contrato
+        shell: bash
+        run: pnpm check:contract 2>&1 | tee "$RUNNER_TEMP/contrato.log"
+
       - name: Tipos do contrato regerados
+        id: codegen
+        shell: bash
         run: |
-          pnpm codegen
-          git diff --exit-code src/api/contrato.ts
+          { pnpm codegen && git --no-pager diff --exit-code src/api/contrato.ts; } 2>&1 \
+            | tee "$RUNNER_TEMP/codegen.log"
+
+      # `git diff --exit-code` reprovava sem UMA palavra, e os outros passos
+      # deixavam a causa a centenas de linhas no log. Este passo escreve, no
+      # Summary do run e na annotation, qual guarda caiu e o comando que conserta.
+      - name: Por que reprovou
+        if: failure()
+        shell: bash
+        env:
+          PASSOS: >-
+            lint:${{ steps.lint.conclusion }}
+            tipos:${{ steps.tipos.conclusion }}
+            procedencia:${{ steps.procedencia.conclusion }}
+            contrato:${{ steps.contrato.conclusion }}
+            codegen:${{ steps.codegen.conclusion }}
+        run: node scripts/resumo-qualidade.mjs
 
   testes:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -60,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
@@ -74,7 +111,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc

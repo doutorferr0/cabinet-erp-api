@@ -8,6 +8,7 @@
  */
 
 import type { PoolClient } from 'pg'
+import type { Poder } from '../auth/permissoes.ts'
 
 declare module 'fastify' {
   interface Session {
@@ -27,5 +28,20 @@ declare module 'fastify' {
     db?: PoolClient | undefined
     /** Empresa declarada nesta transação. `null` quando o operador não tem vínculo. */
     empresaAtiva: string | null
+    /**
+     * O que esta pessoa pode fazer NESTA empresa, lido do banco pela borda,
+     * dentro da transação já recortada — nunca do cookie, que guarda id e nunca
+     * poder.
+     *
+     * Está aqui porque as permissões FINAS (`PERMISSOES_FINAS`) dependem do
+     * CORPO, e corpo a borda não olha: ela decide o acesso à família de caminho e
+     * entrega o poder já resolvido para quem precisa perguntar de novo, mais
+     * fundo. O handler que quiser reler o papel do banco estaria pagando a
+     * consulta duas vezes e, pior, abrindo a chance de ler diferente.
+     *
+     * `null` fora do domínio e quando não há empresa ativa — os mesmos casos em
+     * que `db` é `undefined`.
+     */
+    poder: Poder | null
   }
 }

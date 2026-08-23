@@ -23,6 +23,13 @@
  *      pelo mesmo preço. Leitura não passa por aqui: quem tem vínculo lê o da
  *      empresa em que tem vínculo, e é para isso que o Visualizador existe.
  *
+ *      **O passo 5 não é o último degrau de autorização, e é bom saber disso
+ *      aqui:** ele decide o acesso à FAMÍLIA de caminho, sem olhar o corpo. As
+ *      exceções da venda (`PERMISSOES_FINAS` — desconto acima do teto, valor
+ *      diferente do de tabela) dependem do que veio no corpo e são conferidas no
+ *      handler, com o `poder` que esta borda deixa em `req.poder`. Ver
+ *      `src/modules/orcamento/especiais.ts`.
+ *
  *      Até 2026-08-22 o passo 5 comparava DEGRAU (`alcanca(papel, minimo)`).
  *      Desde a issue #84 ele pergunta se o conjunto de ações do papel contém a
  *      ação exigida pelo caminho. O que a borda decide não mudou; o que ela
@@ -58,6 +65,7 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
 
   app.decorateRequest('db', undefined)
   app.decorateRequest('empresaAtiva', null)
+  app.decorateRequest('poder', null)
 
   /**
    * Caminho que não casou com rota nenhuma não passa pela borda: quem responde é
@@ -121,6 +129,12 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
       if (!SO_LEITURA.has(req.method) && !poderPermite(poder, exigida)) {
         throw papelInsuficiente(poder.papel)
       }
+      // O poder segue para o handler porque a borda decidiu só metade da
+      // pergunta: ela sabe se esta pessoa escreve nesta FAMÍLIA, e não sabe se o
+      // que ela mandou no corpo pede exceção (`PERMISSOES_FINAS`). Entregue
+      // depois da recusa acima, e não antes, para que ninguém leia `req.poder`
+      // como "passou pela borda" — quem não passa não chega ao handler.
+      req.poder = poder
     } catch (erro) {
       await cliente.query('ROLLBACK').catch(() => {})
       cliente.release()
