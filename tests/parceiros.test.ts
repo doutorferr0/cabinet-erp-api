@@ -94,6 +94,48 @@ function base(extra: Record<string, unknown> = {}): Record<string, unknown> {
   }
 }
 
+describe('0. campos de compras não somem enquanto a api#129 não tem handlers', () => {
+  it('recusa criar fornecedor com configuração que ainda não grava', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/partners',
+      headers: { cookie },
+      payload: base({
+        deliveryDays: 15,
+        minimumBillingCents: 300_000,
+        buyingCompanies: [
+          { tenantId: banco.cenario.abacaxi, validFrom: '2026-08-22', validTo: null },
+        ],
+        groupMinimums: [
+          { productGroupId: banco.cenario.produtoAbacaxi, minimumBillingCents: 100_000 },
+        ],
+      }),
+    })
+    expect(r.statusCode, r.body).toBe(501)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
+  })
+
+  it('recusa PUT que tentaria limpar configuração já gravada', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criado = await criar(base({ legalName: 'Fornecedor com Regra LTDA' }))
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/partners/${criado.id}`,
+      headers: { cookie },
+      payload: {
+        ...corpoDe(criado),
+        deliveryDays: null,
+        minimumBillingCents: null,
+        buyingCompanies: [],
+        groupMinimums: [],
+      },
+    })
+    expect(r.statusCode, r.body).toBe(501)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
+  })
+})
+
 // --- 1. os dois níveis --------------------------------------------------------
 
 describe('1. cadastro do grupo × vínculo com a empresa', () => {

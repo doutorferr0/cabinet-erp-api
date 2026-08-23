@@ -120,32 +120,22 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'TransferOrderProfessional',
   'ListOrderProfessionalHistory',
   'ReviseQuote',
-  // COMPRAS (G2) — herdadas do `sync:contract` deste PR, e de outro trilho.
-  //
-  // A `web#316` publicou a família inteira de compra (pedido de compra, ordem de
-  // compra, previsão de chegada, reposição) e **a main deste repo ficou VERMELHA
-  // em `check:contract` desde então**, sem ninguém ter tocado nela: o contrato
-  // mora no outro repositório e anda sozinho. Sincronizar era o que destravava, e
-  // quem sincroniza herda o que os outros trilhos publicaram.
-  //
-  // O servidor de compras não existe: `git grep` por `purchase` em `src/` devolve
-  // zero fora do contrato gerado. A issue do api ainda não foi aberta — a mais
-  // próxima é a #122 (recebimento, G3), que diz por escrito que as rotas dela
-  // "esperam o contrato". Saem daqui em FAMÍLIA, quando o módulo nascer.
-  'CancelPurchaseOrder',
-  'CancelPurchaseRequest',
-  'CreatePurchaseOrder',
-  'CreatePurchaseRequest',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseOrder',
-  'GetPurchaseRequest',
-  'GetPurchaseStockReplenishment',
-  'ListPurchaseOrders',
+  // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
+  // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
   'ListPurchaseRequests',
-  'ReschedulePurchaseOrder',
-  'SendPurchaseOrder',
-  'UpdatePurchaseOrder',
+  'CreatePurchaseRequest',
+  'GetPurchaseRequest',
   'UpdatePurchaseRequest',
+  'CancelPurchaseRequest',
+  'ListPurchaseOrders',
+  'CreatePurchaseOrder',
+  'GetPurchaseOrder',
+  'UpdatePurchaseOrder',
+  'SendPurchaseOrder',
+  'ReschedulePurchaseOrder',
+  'CancelPurchaseOrder',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')

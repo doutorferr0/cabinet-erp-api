@@ -108,6 +108,19 @@ function umaCondicao(pedido: Condicao, campos: MapaDeCampos, p: Parametros): str
   const operador = pedido.operator as Operador
   const coluna = campo.coluna
 
+  if (campo.valores !== undefined && operador !== 'isEmpty' && operador !== 'isNotEmpty') {
+    const recebidos = (Array.isArray(pedido.value) ? pedido.value : [pedido.value]).map((valor) =>
+      String(valor ?? ''),
+    )
+    const invalidos = recebidos.filter((valor) => !campo.valores?.includes(valor))
+    if (invalidos.length > 0) {
+      throw pedidoInvalido(
+        `Valor inválido para ${pedido.field}: ${invalidos.join(', ')}. Aceitos: ${campo.valores.join(', ')}.`,
+        TIPO.filtroInvalido,
+      )
+    }
+  }
+
   if (operador === 'isEmpty') return `(${coluna} IS NULL OR ${coluna}::text = '')`
   if (operador === 'isNotEmpty') return `(${coluna} IS NOT NULL AND ${coluna}::text <> '')`
 

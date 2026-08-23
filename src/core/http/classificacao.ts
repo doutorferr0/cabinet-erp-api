@@ -178,18 +178,12 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // ESCRITA — nenhuma delas passa por ela. A LEITURA continua sendo "quem tem
   // vínculo lê", que é o desenho de todo o resto.
   ['/api/reports', PERMISSAO_RESERVADA],
-  // COMPRAS (G2) — herdadas do `sync:contract` desta PR, e de outro trilho: a
-  // `web#316` publicou a família e a `main` deste repo ficou VERMELHA em
-  // `check:contract` desde então, sem ninguém tocá-la. A matriz precisa da linha
-  // AGORA porque caminho de domínio sem linha cai em `owner`, e a regra deste
-  // bloco é que isso seja DECISÃO e não herança.
-  //
-  // Nascem FECHADAS, e as duas famílias TÊM escrita: quem implementar o módulo
-  // abre a linha com o argumento de quem pode comprar — que não é o mesmo de quem
-  // pode vender, e é justamente a decisão que não se herda de uma linha genérica.
-  // Fechar até lá não bloqueia ninguém: as catorze operações respondem 501.
-  ['/api/purchase-requests', PERMISSAO_RESERVADA],
+  // COMPRAS (web#316/api#129). A fundação de dados está integrada, mas os 14
+  // handlers ainda respondem 501. O contrato pede `compras:editar`; essa ação
+  // entra junto dos handlers, para não criar hoje um poder que não alcança
+  // operação nenhuma. Até lá a família nasce fechada.
   ['/api/purchase-orders', PERMISSAO_RESERVADA],
+  ['/api/purchase-requests', PERMISSAO_RESERVADA],
   ['/api/purchases', PERMISSAO_RESERVADA],
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],

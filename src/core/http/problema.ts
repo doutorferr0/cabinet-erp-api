@@ -104,6 +104,10 @@ export const TIPO = {
    * aquela condição não serve PARA ESTE documento.
    */
   parcelaAbaixoDoMinimo: 'urn:cabinet:erro:parcela-abaixo-do-minimo',
+  faturamentoMinimoNaoAtingido: 'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  itemJaEmOrdem: 'urn:cabinet:erro:item-ja-em-ordem',
+  ordemJaEnviada: 'urn:cabinet:erro:ordem-ja-enviada',
+  fornecedorDivergente: 'urn:cabinet:erro:fornecedor-divergente',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
   senhaFraca: 'urn:cabinet:erro:senha-fraca',
@@ -149,6 +153,10 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.valorNaoParcelavel]: 'Valor não parcelável',
   [TIPO.parcelasAcimaDoTeto]: 'Parcelas acima do teto',
   [TIPO.parcelaAbaixoDoMinimo]: 'Parcela abaixo do mínimo',
+  [TIPO.faturamentoMinimoNaoAtingido]: 'Faturamento mínimo não atingido',
+  [TIPO.itemJaEmOrdem]: 'Item já está em uma ordem',
+  [TIPO.ordemJaEnviada]: 'Ordem já enviada',
+  [TIPO.fornecedorDivergente]: 'Fornecedor divergente',
   [TIPO.naoEncontrado]: 'Não encontrado',
   [TIPO.senhaAtualInvalida]: 'Senha atual não confere',
   [TIPO.senhaFraca]: 'Senha fraca',

@@ -163,6 +163,9 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/installment-policy',
   '/api/payment-terms',
   '/api/permissions',
+  '/api/purchase-orders',
+  '/api/purchase-requests',
+  '/api/purchases',
   // As duas HERDADAS pelo `sync:contract` da api#103, e não por este trilho:
   // `/api/reports` (web#314, dez operações, issue #111) e `/api/services`
   // (web#308, issue #101). As duas nascem FECHADAS porque não há decisão de

@@ -34,6 +34,7 @@ import {
   conflito,
   type ErroDeCampo,
   naoEncontrado,
+  naoImplementado,
   pedidoInvalido,
   semEmpresaAtiva,
   TIPO,
@@ -130,6 +131,10 @@ type CorpoDeEscrita = {
   facebook?: string | null
   instagram?: string | null
   parentId?: string | null
+  deliveryDays?: number | null
+  minimumBillingCents?: number | null
+  buyingCompanies?: unknown[]
+  groupMinimums?: unknown[]
 }
 
 type CorpoDeVinculo = {
@@ -348,6 +353,16 @@ function papelDoPedido(role: string | undefined): Papel | undefined {
 }
 
 function conferirCampos(corpo: CorpoDeEscrita): void {
+  const camposDeCompras = [
+    'deliveryDays',
+    'minimumBillingCents',
+    'buyingCompanies',
+    'groupMinimums',
+  ] as const
+  if (camposDeCompras.some((campo) => Object.hasOwn(corpo, campo))) {
+    throw naoImplementado('configuração de compras do fornecedor')
+  }
+
   const erros: ErroDeCampo[] = []
   if (!corpo.legalName?.trim()) {
     erros.push({ path: 'legalName', message: 'Informe a razão social.' })

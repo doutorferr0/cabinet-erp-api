@@ -40,6 +40,11 @@ export const CAMPOS: MapaDeCampos = {
 const FILTRAVEIS: MapaDeCampos = {
   ...CAMPOS,
   workId: { coluna: 'o.work_id', variante: 'uuid' },
+  status: {
+    coluna: 'o.status',
+    variante: 'text',
+    valores: ['active', 'concluded', 'cancelled'],
+  },
 }
 
 /** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */

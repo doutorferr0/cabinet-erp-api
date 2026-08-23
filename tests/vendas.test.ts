@@ -623,6 +623,21 @@ describe('4. listagem e fronteira', () => {
     expect(rows[0]).toMatchObject({ workId: obra.id, workName: nome })
   })
 
+  it('status é vocabulário fechado no filtro', async () => {
+    const ativo = encodeURIComponent(
+      JSON.stringify([{ field: 'status', operator: 'eq', value: 'active' }]),
+    )
+    const valido = await chamar('GET', `/api/orders?filters=${ativo}`)
+    expect(valido.statusCode, valido.body).toBe(200)
+
+    const inventado = encodeURIComponent(
+      JSON.stringify([{ field: 'status', operator: 'eq', value: 'inventado' }]),
+    )
+    const invalido = await chamar('GET', `/api/orders?filters=${inventado}`)
+    expect(invalido.statusCode, invalido.body).toBe(400)
+    expect(invalido.json()).toMatchObject({ type: 'urn:cabinet:erro:filtro-invalido' })
+  })
+
   it('o pedido da outra empresa não aparece na lista daqui', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const daAbacaxi = await criarPedido()
