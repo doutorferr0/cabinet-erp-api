@@ -109,16 +109,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
   UpdateService:
     'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
-  ConcludeOrder:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  ReturnDemoOrder:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  TransferOrderProfessional:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  ListOrderProfessionalHistory:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  ReviseQuote:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   CreatePurchaseRequest:

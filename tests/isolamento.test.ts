@@ -277,6 +277,86 @@ describe('1. recorte entre empresas', () => {
     expect(aindaVale).toBe('45000')
   })
 
+  it('a TRILHA de indicação não atravessa — quem indicou o pedido do vizinho', async () => {
+    // `order_professional_assignments` (`0060`) é a tabela nova do ciclo de vida,
+    // e ela precisa do caso PRÓPRIO pelo mesmo motivo da grade de serviço: sem
+    // ele, entraria na prova negativa sem nunca ter ficado vermelha por si.
+    //
+    // O que vaza aqui é diferente do que vaza no documento: a trilha diz QUEM
+    // indicou e QUANDO deixou de indicar. É o dado de comissão — quem lê a
+    // trilha da outra empresa lê a carteira de clientes do profissional dela,
+    // com data, sem tocar em `orders`.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await pedidoDeTeste(abacaxi, 'Obra com trilha da Abacaxi')
+    const daUva = await pedidoDeTeste(uva, 'Obra com trilha da Uva')
+
+    for (const [empresa, pedido] of [
+      [abacaxi, daAbacaxi.pedido],
+      [uva, daUva.pedido],
+    ] as const) {
+      await comEmpresa(banco.dono, empresa, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO order_professional_assignments (tenant_id, order_id, professional_id, note)
+           VALUES ($1, $2, $3, 'indicação de teste')`,
+          [empresa, pedido, banco.cenario.parceiroAbacaxi],
+        )
+      })
+    }
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ order_id: string }>(
+          'SELECT order_id FROM order_professional_assignments',
+        )
+        return rows.map((r) => r.order_id)
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê a trilha do pedido dela.
+    expect(naAbacaxi).toContain(daAbacaxi.pedido)
+    expect(naUva).toContain(daUva.pedido)
+    // E não vê a do vizinho — é esta a asserção que fica VERMELHA sem política.
+    expect(naAbacaxi).not.toContain(daUva.pedido)
+    expect(naUva).not.toContain(daAbacaxi.pedido)
+  })
+
+  it('UPDATE não fecha a vigência de indicação da outra empresa', async () => {
+    // A trilha tem UPDATE no GRANT — é assim que a vigência corrente se FECHA —,
+    // e por isso o `USING` da política de UPDATE precisa de caso próprio: quem
+    // pode escrever é quem pode escrever DEMAIS. Sem ele, a abacaxi encerraria a
+    // indicação vigente da uva, e a comissão de lá mudaria de dono sem que
+    // ninguém de lá tivesse pedido.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await pedidoDeTeste(uva, 'Obra com vigência da Uva')
+    await comEmpresa(banco.dono, uva, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO order_professional_assignments (tenant_id, order_id, professional_id)
+         VALUES ($1, $2, $3)`,
+        [uva, daUva.pedido, banco.cenario.parceiroAbacaxi],
+      )
+    })
+
+    const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE order_professional_assignments SET ended_at = now() WHERE order_id = $1',
+        [daUva.pedido],
+      )
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaAberta = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ ended_at: Date | null }>(
+        'SELECT ended_at FROM order_professional_assignments WHERE order_id = $1',
+        [daUva.pedido],
+      )
+      return rows[0]?.ended_at
+    })
+    expect(aindaAberta).toBeNull()
+  })
+
   it('a linha de SERVIÇO do documento não atravessa — no orçamento e no pedido', async () => {
     // A `0034` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
     // caso próprio: sem ele, entrariam na prova negativa sem nunca ter ficado

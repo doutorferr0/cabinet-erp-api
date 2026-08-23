@@ -528,6 +528,16 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
         // Dívida herdada da web#308, dono na issue #101 — igual à de
         // `paraDtoDoDocumento` no orçamento e no pedido.
         serviceItems: [],
+        // A REVISÃO nasce em 1: o orçamento da oportunidade é original, nunca
+        // versão de outro. E o bloco de cancelamento nasce vazio pela mesma
+        // razão do plano — documento que acabou de nascer não foi cancelado.
+        revision: 1,
+        revisionOfId: null,
+        revisionOfNumber: null,
+        cancelledAt: null,
+        cancelReasonId: null,
+        cancelReasonName: null,
+        cancelNote: null,
       })
     },
   }

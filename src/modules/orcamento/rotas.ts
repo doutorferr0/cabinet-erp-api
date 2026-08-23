@@ -68,6 +68,7 @@ import {
   milesimosDaQuantidade,
   validadePadrao,
 } from './calculo.ts'
+import { type CorpoDeCancelamento, conferirMotivo } from './cancelamento.ts'
 import {
   ambientesDe,
   itensDe,
@@ -198,7 +199,8 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
                              discount_mode, discount_percent, total_cents,
                              payment_term_id, policy_min_total_to_install_cents,
                              policy_min_installment_cents, policy_max_installments)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+         RETURNING id`,
         [...valoresDoCabecalho(empresa, documento), ...colunasDoCabecalho(bloco)],
       )
       const id = rows[0]?.id as string
@@ -236,8 +238,8 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         `UPDATE quotes SET series = $2, issued_at = $3, expires_at = $4, closed_at = $5,
                            customer_id = $6, customer_name = $7, project_name = $8,
                            work_id = $9, folder_number = $10, salesperson_id = $11,
-                           professional_id = $12, discount_mode = $13,
-                           discount_percent = $14, total_cents = $15,
+                           professional_id = $12, discount_mode = $13, discount_percent = $14,
+                           total_cents = $15,
                            payment_term_id = $16, policy_min_total_to_install_cents = $17,
                            policy_min_installment_cents = $18, policy_max_installments = $19,
                            updated_at = now()
@@ -256,16 +258,117 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
       return reply.send(await documentoInteiro(cliente, id))
     },
 
+    /**
+     * A REVISÃO — documento NOVO apontando o anterior.
+     *
+     * Resolve um caso REAL do legado, e não uma hipótese: dois orçamentos do
+     * mesmo cliente no mesmo dia, sem nada no dado dizendo que o segundo
+     * substitui o primeiro. Quem lia a lista contava dois negócios; quem media
+     * conversão dividia por dois.
+     *
+     * **Copiar, e não editar o original**, pelo mesmo argumento da conversão: o
+     * anterior é o que o cliente viu, e reescrevê-lo apaga a proposta que já
+     * saiu pela porta. Como na conversão, a cópia é por `INSERT ... SELECT` e
+     * **nada é recalculado** — o preço da revisão é o preço que estava lá, e
+     * quem quiser repreçar edita a revisão depois, de propósito.
+     *
+     * **A emissão é HOJE e a validade recomeça a contar.** Copiar `expires_at`
+     * faria a revisão nascer vencida sempre que o original fosse antigo — e
+     * orçamento vencido no instante em que foi emitido é o tipo de dado que faz
+     * o operador ignorar a coluna inteira.
+     */
+    ReviseQuote: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const { id } = req.params as { id: string }
+
+      const situacao = await situacaoDe(cliente, id)
+      if (situacao === undefined) throw naoEncontrado('Orçamento não encontrado.')
+      if (situacao.status === 'cancelled') {
+        throw conflito('Orçamento cancelado não se revisa.', TIPO.transicaoInvalida)
+      }
+      // Conferido ANTES de gravar, para a resposta ser 409 com frase em vez do
+      // 500 da violação de índice. O índice único parcial da `0060`
+      // (`uq_quotes_revision_of`) continua sendo o que segura dois cliques
+      // simultâneos — conferência sem unicidade é corrida de dois passos.
+      const { rows: jaTem } = await cliente.query<{ id: string }>(
+        'SELECT id FROM quotes WHERE revision_of_id = $1',
+        [id],
+      )
+      if (jaTem[0] !== undefined) {
+        throw conflito(
+          'Este orçamento já tem revisão. Revise a mais recente.',
+          TIPO.orcamentoJaRevisado,
+        )
+      }
+
+      const emissao = hoje()
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO quotes (tenant_id, series, issued_at, expires_at, closed_at,
+                             customer_id, customer_name, project_name, work_id, folder_number,
+                             salesperson_id, professional_id,
+                             discount_mode, discount_percent, total_cents,
+                             revision, revision_of_id)
+         SELECT tenant_id, series, $2, $3, NULL,
+                customer_id, customer_name, project_name, work_id, folder_number,
+                salesperson_id, professional_id,
+                discount_mode, discount_percent, total_cents,
+                revision + 1, id
+           FROM quotes WHERE id = $1
+         RETURNING id`,
+        [id, emissao, validadePadrao(emissao)],
+      )
+      const novo = rows[0]?.id as string
+
+      // Ambientes antes dos itens: o item aponta para o ambiente do MESMO
+      // documento, e a ordem inversa faria a FK composta falhar.
+      await cliente.query(
+        `INSERT INTO quote_environments (tenant_id, quote_id, code, name, sort_order)
+         SELECT tenant_id, $2, code, name, sort_order FROM quote_environments
+          WHERE quote_id = $1`,
+        [id, novo],
+      )
+      await cliente.query(
+        `INSERT INTO quote_items (tenant_id, quote_id, line_number, environment_code, variant_id,
+                                  description, finish, size, quantity, unit,
+                                  unit_price_cents, discount_percent,
+                                  supplier_id, supplier_name, supplier_code, supplier_description,
+                                  product_group, piece_type, total_cents)
+         SELECT tenant_id, $2, line_number, environment_code, variant_id,
+                description, finish, size, quantity, unit,
+                unit_price_cents, discount_percent,
+                supplier_id, supplier_name, supplier_code, supplier_description,
+                product_group, piece_type, total_cents
+           FROM quote_items WHERE quote_id = $1`,
+        [id, novo],
+      )
+
+      // `revise` e não `create`, com o ANTERIOR no rastro: a pergunta que este
+      // log responde é "de onde veio esta versão", e ela não tem resposta se o
+      // registro disser só que um orçamento nasceu.
+      auditar(req, { acao: 'revise', linhaId: novo, detalhe: { revisionOfId: id } })
+      return reply.code(201).send(await documentoInteiro(cliente, novo))
+    },
+
+    /**
+     * Cancelar, agora COM MOTIVO — e o corpo é opcional.
+     *
+     * O legado grava `Mod_codigo` junto de `ven_situacao='C'`. Exigir o corpo
+     * quebraria quem já cancela sem ele, e o contrato o declara
+     * `required: false` por isso.
+     */
     CancelQuote: async (req, reply) => {
       const cliente = req.db as PoolClient
       const { id } = req.params as { id: string }
 
       // Cancelar duas vezes é 409, e não 200 silencioso: o segundo pedido
       // significa que quem chamou não sabia do primeiro.
+      const motivo = await conferirMotivo(cliente, req.body as CorpoDeCancelamento | null)
       await exigirAtivo(cliente, id, 'Orçamento já está cancelado.')
       await cliente.query(
-        `UPDATE quotes SET status = 'cancelled', updated_at = now() WHERE id = $1`,
-        [id],
+        `UPDATE quotes SET status = 'cancelled', cancelled_at = now(),
+                           cancel_reason_id = $2, cancel_note = $3, updated_at = now()
+          WHERE id = $1`,
+        [id, motivo.reasonId, motivo.note],
       )
       // O verbo tem de ser declarado: pelo MÉTODO isto é um `POST`, e o padrão
       // de `POST` é `create`. O rastro diria que alguém criou um orçamento no
@@ -683,9 +786,18 @@ function paraDtoDaGrade(linha: LinhaDaGrade): Record<string, unknown> {
     customerId: linha.customer_id,
     customerName: linha.customer_name,
     projectName: linha.project_name,
+    // O par `id`+`name` da OBRA (`0055`). `projectName` continua ao lado e NÃO é
+    // o mesmo dado: um é o texto digitado no documento, o outro é como a obra se
+    // chama hoje — sobrescrever um com o outro apagaria o que o operador
+    // escreveu.
     workId: linha.work_id,
     workName: linha.work_name,
     status: linha.status,
+    // A REVISÃO viaja na LISTA, e não só no detalhe: é ali que os dois
+    // orçamentos do mesmo dia aparecem lado a lado, e é ali que "v2 do 1042"
+    // deixa de parecer um segundo negócio.
+    revision: linha.revision,
+    revisionOfId: linha.revision_of_id,
     totalCents: Number(linha.total_cents),
   }
 }
@@ -699,6 +811,15 @@ function paraDtoDoDocumento(
     ...paraDtoDaGrade(cabecalho),
     folderNumber: cabecalho.folder_number,
     closedAt: cabecalho.closed_at,
+    cancelledAt: cabecalho.cancelled_at,
+    cancelReasonId: cabecalho.cancel_reason_id,
+    // Resolvido na LEITURA, e não congelado na gravação: é o nome de HOJE da
+    // lista de apoio, a mesma leitura que `salespersonName` faz.
+    cancelReasonName: cabecalho.cancel_reason_name,
+    cancelNote: cabecalho.cancel_note,
+    // O número do anterior, resolvido pelo servidor — o que a tela mostra sem
+    // uma segunda requisição.
+    revisionOfNumber: cabecalho.revision_of_number,
     salespersonId: cabecalho.salesperson_id,
     salespersonName: cabecalho.salesperson_name,
     professionalId: cabecalho.professional_id,

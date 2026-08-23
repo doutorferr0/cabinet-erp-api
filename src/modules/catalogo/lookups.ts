@@ -172,6 +172,13 @@ export const KINDS = [
   'TIPO_LINHA',
   'CLASSIFICACAO',
   'DESIGNER',
+  // O motivo do CANCELAMENTO de documento de venda (G13) — o `Mod_codigo` que o
+  // legado gravava junto de `ven_situacao='C'`. Entra por linha aqui, e não por
+  // PR no contrato, exatamente pela ADR-011: `kind` é vocabulário do servidor.
+  // É esta lista que faz `POST .../cancel` distinguir motivo de MARCA — sem a
+  // linha, o kind não existiria para gravar e o cancelamento motivado seria
+  // impossível de cadastrar pela tela.
+  'MOTIVO_CANCELAMENTO',
   // G5, ciclo pós-entrega: por que a peça voltou. Entra ANTES do resto da
   // devolução de propósito, e é a única parte dela que cabe hoje — `kind` é
   // `string` livre no contrato e lista de apoio é dado da INSTALAÇÃO, então o

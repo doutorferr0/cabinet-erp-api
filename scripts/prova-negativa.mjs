@@ -103,6 +103,13 @@ import { join } from 'node:path'
  * de aparecer no CI, não numa revisão. Subiu a cobertura? O CI fica vermelho até
  * o número novo entrar AQUI, no mesmo commit — a mensagem diz qual é.
  *
+ * **34 → 36 e 44 → 46 em 2026-08-22 (G13):** a `0037` trouxe
+ * `order_professional_assignments`, e com ela dois casos próprios em
+ * `isolamento.test.ts` — a trilha do vizinho não é lida, e o `UPDATE` da abacaxi
+ * não fecha a vigência da uva. O segundo é o que só tabela com `UPDATE` no
+ * GRANT exercita: `USING` da política de UPDATE. Os dois modos subiram DOIS,
+ * que é o esperado — casos que reprovam nos dois tipos de sabotagem.
+ *
  * Histórico: a memória do projeto guardava 10 (`rls-off`) e 17 (`sem-force`),
  * medidos ANTES da fila de migrações `0016`–`0020` entrar. Os casos novos de
  * pedido, ambiente, item, atividade, movimento de estoque e oportunidade
@@ -112,6 +119,12 @@ import { join } from 'node:path'
 const MODOS = [
   // Medido em 22/08/2026, com a `0048` (pagamento) e a fundação de compras:
   // 28 → 35 e 38 → 45.
+  //
+  // **E RE-MEDIDO no mesmo dia, no rebase do G13: 34 → 36 e 44 → 46.** Os dois
+  // casos novos são da `0037` (`order_professional_assignments`), e o número
+  // saiu de `pnpm test:prova-negativa` DEPOIS do rebase — não da soma. Somar
+  // 30+6 daria 36 por coincidência aritmética, e o piso teria acertado sem
+  // ninguém ter medido. O piso é serial: quem rebaseia, re-mede.
   //
   // As cinco tabelas por empresa do bloco de pagamento (`payment_terms`,
   // `payment_term_installments`, `installment_policy`, `quote_installments`,
@@ -157,8 +170,20 @@ const MODOS = [
   // `cc7ccd0` — sem a `b8b6306` (G3), que mexeu em `prova-negativa.mjs` e trouxe
   // tabela por empresa. A diferença de UM por modo entre as duas medições é
   // exatamente o G3, e ela foi MEDIDA aqui, não recomposta por soma.
-  { modo: 'rls-off', piso: 40 },
-  { modo: 'sem-force', piso: 52 },
+  //
+  // Re-medido MAIS UMA VEZ no mesmo dia, com a `0060` (ciclo do documento de
+  // venda), depois do merge da `main` com a entrega: 40 → 42 e 52 → 54. **Dois
+  // casos novos, DOIS pontos em cada modo**, e desta vez os dois contam — a
+  // trilha de indicação entra com a LEITURA da vizinha e com o `UPDATE` que
+  // fecharia a vigência dela, e os dois dependem do RECORTE, que é o que a
+  // sabotagem desliga. Tabela com `UPDATE` no GRANT é o que exercita o `USING`
+  // da política de UPDATE, eixo que as append-only (`audit_log`, fechamento de
+  // comissão, `order_fulfillments`) não alcançam.
+  //
+  // Este par saiu de execução DEPOIS do merge, e não da soma do que cada trilho
+  // media sozinho — pelo mesmo motivo que o bloco acima explica.
+  { modo: 'rls-off', piso: 42 },
+  { modo: 'sem-force', piso: 54 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
