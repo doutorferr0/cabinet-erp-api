@@ -564,6 +564,23 @@ describe('4. corpo inválido é 400 com `fields[]`', () => {
     await recusar(corpo({ workId: obraDoOutro.id }), 'workId')
   })
 
+  it('obra INEXISTENTE e obra de OUTRO cliente recusam com textos diferentes', async () => {
+    // As duas caem no mesmo campo (`workId`) e vinham com o mesmo texto: quem
+    // integrava lia "não pertence ao cliente" sobre uma obra que o servidor
+    // simplesmente não tem, e ia procurar um vínculo que nunca existiu.
+    const outroCliente = await criarCliente()
+    const obraDoOutro = await criarObra(outroCliente.id, 'Obra de outro cliente')
+
+    const inexistente = await recusar({ ...corpo({}), workId: crypto.randomUUID() }, 'workId')
+    const deOutroDono = await recusar(corpo({ workId: obraDoOutro.id }), 'workId')
+
+    const texto = (fields: Array<{ path: string; message: string }>) =>
+      fields.find((f) => f.path === 'workId')?.message
+
+    expect(texto(inexistente)).toBe('Obra não encontrada nesta empresa.')
+    expect(texto(deOutroDono)).toBe('A obra não pertence ao cliente do orçamento.')
+  })
+
   it('consultor(a) sem vínculo com a empresa é 400', async () => {
     await recusar(corpo({ salespersonId: pessoas.semVinculo.id }), 'salespersonId')
   })

@@ -284,6 +284,27 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
     expect(r.json().fields.map((f: { path: string }) => f.path)).toContain('workId')
   })
 
+  it('obra INEXISTENTE recusa por "não encontrada" — e diz `pedido`, não `orçamento`', async () => {
+    // A palavra do documento é o único ponto em que as duas conferências
+    // divergiam quando eram duas cópias. Com a fronteira única ela vira
+    // parâmetro, e este caso é o que impede a cópia de voltar por descuido.
+    const r = await chamar('POST', '/api/orders', corpo({ workId: crypto.randomUUID() }))
+    expect(r.statusCode, r.body).toBe(400)
+
+    const campos: Array<{ path: string; message: string }> = r.json().fields
+    expect(campos.find((f) => f.path === 'workId')?.message).toBe(
+      'Obra não encontrada nesta empresa.',
+    )
+
+    const outroCliente = await criarCliente()
+    const obraDoOutro = await criarObra(outroCliente.id, 'Obra de outro cliente')
+    const dono = await chamar('POST', '/api/orders', corpo({ workId: obraDoOutro.id }))
+    const camposDoDono: Array<{ path: string; message: string }> = dono.json().fields
+    expect(camposDoDono.find((f) => f.path === 'workId')?.message).toBe(
+      'A obra não pertence ao cliente do pedido.',
+    )
+  })
+
   it('item apontando para ambiente que não está no documento é 400', async () => {
     const r = await chamar(
       'POST',
