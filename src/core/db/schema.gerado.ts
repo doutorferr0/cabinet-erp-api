@@ -4079,15 +4079,15 @@ export const services = pgTable(
     }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_services' }),
     unique('uq_services_code').on(table.tenant_id, table.code),
-    pgPolicy('services_del', {
+    pgPolicy('services_sel', {
       as: 'permissive',
-      for: 'delete',
+      for: 'select',
       to: ['public'],
       using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
     }),
-    pgPolicy('services_sel', { as: 'permissive', for: 'select', to: ['public'] }),
     pgPolicy('services_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('services_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('services_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_services_preco_nao_negativo', sql`price_cents >= 0`),
     check(
       'ck_services_eletricista',
