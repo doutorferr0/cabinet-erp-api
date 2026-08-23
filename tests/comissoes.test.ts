@@ -509,7 +509,14 @@ async function pedidoComDoisGrupos(empresa: string, emissao: string): Promise<st
       `INSERT INTO order_service_items (tenant_id, order_id, line_number, service_id,
                                         description, quantity, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Instalação', 3, 30000, 90000)`,
-      [empresa, pedido, banco.cenario.servico],
+      // O cadastro de serviço é POR EMPRESA desde a `0075`: citar o id da outra
+      // faria a FK composta recusar, e o helper falharia por um motivo que nada
+      // tem a ver com comissão.
+      [
+        empresa,
+        pedido,
+        empresa === banco.cenario.abacaxi ? banco.cenario.servicoAbacaxi : banco.cenario.servicoUva,
+      ],
     )
     return pedido
   })

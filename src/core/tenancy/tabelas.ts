@@ -64,15 +64,19 @@ export const TABELAS_POR_EMPRESA = [
   // é SIMPLES: o cadastro do cliente é da organização e não tem `tenant_id`
   // para levar junto.
   'works',
-  // Serviço (0034), e repare no que NÃO está aqui: `services`. O CADASTRO é da
-  // ORGANIZAÇÃO, como `products` desde a `0005` — as empresas do grupo não
-  // digitam "Instalação" duas vezes. Por empresa ficou o que de fato varia: o
-  // PREÇO, em `service_tenant`, e as linhas do documento. `service_tenant` tem
-  // FK SIMPLES para `services` porque não há `tenant_id` do outro lado para
-  // levar junto; as duas linhas de documento apontam para `quotes`/`orders`
-  // com a chave COMPOSTA, que é o que impede a linha de serviço de uma empresa
-  // de pender do documento da outra.
-  'service_tenant',
+  // Serviço (0034, corrigido pela 0075), e repare no que MUDOU: `services` está
+  // aqui, e `service_tenant` não existe mais. A `0034` modelou o cadastro como
+  // `products` — da organização, com o preço por empresa numa tabela à parte —
+  // e a web#308 desfez a analogia com dado: `Servicos` do legado tem
+  // `Emp_codigo`, e `CreateService` responde 409 "quando `code` já existe **na
+  // empresa**". Cadastro compartilhado deixaria a empresa A renomear o serviço
+  // que a B lê, que é vazamento pelo lado da ESCRITA — e o RLS não o pega,
+  // porque a linha não teria dono.
+  //
+  // As três levam a chave COMPOSTA: a linha de serviço aponta para
+  // `quotes`/`orders` e para `services` com o `tenant_id` junto, que é o que
+  // impede a linha de uma empresa de pender do documento ou do cadastro da outra.
+  'services',
   'quote_service_items',
   'order_service_items',
   // Pagamento (0048). A CONDIÇÃO é por empresa — ao contrário de `services`, que

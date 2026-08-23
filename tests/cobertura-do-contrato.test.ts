@@ -75,6 +75,7 @@ import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
 import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
+import { rotasDeServicos } from '../src/modules/servicos/rotas.ts'
 import { rotasDeTarefas } from '../src/modules/tarefas/rotas.ts'
 import { rotasDeVendas } from '../src/modules/vendas/rotas.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
@@ -97,20 +98,6 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
-  // As três de SERVIÇO, herdadas do `sync:contract` deste PR e NÃO deste trilho.
-  //
-  // O contrato do front é copiado INTEIRO: quem sincroniza herda tudo o que a web
-  // publicou desde o último sync, inclusive o que é de outro trilho. A `0034` já
-  // criou `services`/`service_tenant`/`quote_service_items`/`order_service_items`
-  // — falta a camada HTTP, e ela é da **issue #101**, que está ABERTA e nomeia o
-  // que falta.
-  //
-  // Quem mergear a #101 remove estas três linhas no mesmo commit. Até lá elas
-  // respondem 501, que é a resposta honesta: existe no contrato, o backend ainda
-  // não chegou nelas.
-  'ListServices',
-  'CreateService',
-  'UpdateService',
   // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
   // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
   'ListPurchaseRequests',
@@ -241,6 +228,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePapeis(),
       ...rotasDeDepositos(),
       ...rotasDeSaldos(),
+      ...rotasDeServicos(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),

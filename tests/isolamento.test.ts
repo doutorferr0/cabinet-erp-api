@@ -495,57 +495,54 @@ describe('1. recorte entre empresas', () => {
     })
   })
 
-  it('o PREÇO do serviço não atravessa, e o CATÁLOGO de serviço é compartilhado', async () => {
-    // A `0034` repete em serviço a forma que produto e parceiro já têm — e as
-    // duas metades precisam valer ao mesmo tempo, senão o desenho é outro:
-    // catálogo recortado obrigaria as empresas do grupo a digitar "Instalação"
-    // duas vezes, e preço compartilhado faria a praça cara ditar a barata.
-    const { abacaxi, uva, servico } = banco.cenario
+  it('o CADASTRO de serviço não atravessa, e o mesmo código vive nas duas', async () => {
+    // A `0034` desenhou serviço como `products` — catálogo do grupo, preço por
+    // empresa — e a `0075` desfez a analogia: `Servicos` do legado tem
+    // `Emp_codigo`, e o contrato diz que a empresa "vem da SESSÃO". Este caso é a
+    // metade que MUDOU de sinal: onde antes se provava que as duas empresas viam
+    // o MESMO cadastro, agora se prova que nenhuma vê o da outra.
+    const { abacaxi, uva, servicoAbacaxi, servicoUva } = banco.cenario
 
-    // Positivo: as DUAS enxergam o mesmo cadastro, pelo mesmo id.
-    for (const empresa of [abacaxi, uva]) {
-      const visto = await comEmpresa(banco.runtime, empresa, async (cliente) => {
-        const { rows } = await cliente.query<{ id: string }>(
-          'SELECT id FROM services WHERE id = $1',
-          [servico],
-        )
-        return rows.map((r) => r.id)
-      })
-      expect(visto).toEqual([servico])
-    }
-
-    // E cada uma enxerga só o PREÇO dela — a consulta não tem `WHERE tenant_id`.
-    const precoDe = async (empresa: string) =>
+    const vistos = async (empresa: string) =>
       comEmpresa(banco.runtime, empresa, async (cliente) => {
-        const { rows } = await cliente.query<{ service_id: string; price_cents: string }>(
-          'SELECT service_id, price_cents FROM service_tenant',
+        // Sem `WHERE tenant_id`: é a política que recorta, e é isso que o caso
+        // mede. A consulta pede a tabela inteira de propósito.
+        const { rows } = await cliente.query<{ id: string; price_cents: string }>(
+          'SELECT id, price_cents FROM services',
         )
-        return rows.map((r) => `${r.service_id}:${r.price_cents}`)
+        return rows.map((r) => `${r.id}:${r.price_cents}`)
       })
 
-    expect(await precoDe(abacaxi)).toEqual([`${servico}:30000`])
-    expect(await precoDe(uva)).toEqual([`${servico}:45000`])
+    expect(await vistos(abacaxi)).toEqual([`${servicoAbacaxi}:30000`])
+    expect(await vistos(uva)).toEqual([`${servicoUva}:45000`])
+
+    // E o id da vizinha não vira detalhe nem quando alguém já o tem em mãos —
+    // é a diferença entre "a lista não mostra" e "a linha não existe para você".
+    const espiado = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rowCount } = await cliente.query('SELECT 1 FROM services WHERE id = $1', [servicoUva])
+      return rowCount
+    })
+    expect(espiado).toBe(0)
   })
 
   it('UPDATE não repreça o serviço da outra empresa', async () => {
-    // `service_tenant` tem UPDATE no GRANT — preço muda —, e é por isso que o
-    // `USING` da política de UPDATE precisa de caso próprio: quem pode escrever
-    // é quem pode escrever DEMAIS. Sem ele, a abacaxi baixaria o preço da uva.
-    const { abacaxi, uva, servico } = banco.cenario
+    // `services` tem UPDATE no GRANT — preço muda —, e é por isso que o `USING`
+    // da política de UPDATE precisa de caso próprio: quem pode escrever é quem
+    // pode escrever DEMAIS. Sem ele, a abacaxi baixaria o preço da uva.
+    const { abacaxi, uva, servicoUva } = banco.cenario
 
     const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
-      const r = await cliente.query(
-        'UPDATE service_tenant SET price_cents = 1 WHERE tenant_id = $1 AND service_id = $2',
-        [uva, servico],
-      )
+      const r = await cliente.query('UPDATE services SET price_cents = 1 WHERE id = $1', [
+        servicoUva,
+      ])
       return r.rowCount
     })
     expect(alcancadas).toBe(0)
 
     const aindaVale = await comEmpresa(banco.runtime, uva, async (cliente) => {
       const { rows } = await cliente.query<{ price_cents: string }>(
-        'SELECT price_cents FROM service_tenant WHERE service_id = $1',
-        [servico],
+        'SELECT price_cents FROM services WHERE id = $1',
+        [servicoUva],
       )
       return rows[0]?.price_cents
     })
@@ -1663,7 +1660,7 @@ describe('3. escrita não atravessa a fronteira', () => {
     // Os dois documentos no MESMO caso de propósito: `quote_service_items` e
     // `order_service_items` nasceram na mesma migração, e uma delas ter esquecido
     // o `tenant_id` na FK é exatamente o erro que passa despercebido em revisão.
-    const { abacaxi, uva, servico } = banco.cenario
+    const { abacaxi, uva, servicoUva } = banco.cenario
     const daAbacaxi = await pedidoDeTeste(abacaxi, 'Alvo do vizinho, com serviço')
 
     const noOrcamento = await capturar(() =>
@@ -1672,7 +1669,10 @@ describe('3. escrita não atravessa a fronteira', () => {
           `INSERT INTO quote_service_items (tenant_id, quote_id, line_number, service_id,
                                             description, quantity, unit_price_cents)
            VALUES ($1, $2, 9, $3, 'Serviço intruso', 1, 100)`,
-          [uva, daAbacaxi.orcamento, servico],
+          // O serviço é o DA UVA de propósito: com o da abacaxi, as duas FKs
+          // recusariam e o caso mediria a que disparasse primeiro. Aqui só uma
+          // pode falhar — a do DOCUMENTO, que é a deste caso.
+          [uva, daAbacaxi.orcamento, servicoUva],
         )
       }),
     )
@@ -1685,7 +1685,7 @@ describe('3. escrita não atravessa a fronteira', () => {
           `INSERT INTO order_service_items (tenant_id, order_id, line_number, service_id,
                                             description, quantity, unit_price_cents)
            VALUES ($1, $2, 9, $3, 'Serviço intruso', 1, 100)`,
-          [uva, daAbacaxi.pedido, servico],
+          [uva, daAbacaxi.pedido, servicoUva],
         )
       }),
     )
@@ -1872,21 +1872,35 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(noItem.message).toContain('fk_sales_return_items_return')
   })
 
-  it('preço de serviço só existe para serviço que existe — a FK simples segue valendo', async () => {
-    // `services` é da ORGANIZAÇÃO, então esta FK é SIMPLES e não composta: não há
-    // empresa do outro lado para cruzar. O que ela ainda impede é preço órfão, e
-    // isso continua sendo garantia do banco, não do handler que ainda nem existe.
-    const { abacaxi } = banco.cenario
+  it('linha de serviço NÃO pende do CADASTRO de outra empresa — a FK composta', async () => {
+    // Era o caso do preço órfão, com FK SIMPLES, enquanto `services` era da
+    // organização. A `0069` pôs empresa na tabela e a FK virou COMPOSTA — então
+    // o que este caso mede mudou junto, e para um ataque mais forte: a uva grava
+    // uma linha de serviço apontando para o CADASTRO da abacaxi.
+    //
+    // O `tenant_id` da linha é o dela, então o `WITH CHECK` da política APROVA —
+    // a linha é legitimamente sua. Quem recusa é a chave composta, que não
+    // encontra `(uva, servico-da-abacaxi)` em `services`. É a diferença que a
+    // `0069` documenta: o RLS filtra LINHA e não valida REFERÊNCIA, e integridade
+    // referencial ignora política SEMPRE.
+    const { uva, servicoAbacaxi } = banco.cenario
+    const daUva = await pedidoDeTeste(uva, 'Obra que tenta citar o serviço vizinho')
+
+    // Linha 2: a 1 já é a que o helper semeia, e colidir na PK reprovaria por um
+    // motivo que não é o deste caso.
     const erro = await capturar(() =>
-      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      comEmpresa(banco.runtime, uva, async (cliente) => {
         await cliente.query(
-          'INSERT INTO service_tenant (tenant_id, service_id, price_cents) VALUES ($1,$2,100)',
-          [abacaxi, '00000000-0000-4000-8000-000000000000'],
+          `INSERT INTO quote_service_items
+             (tenant_id, quote_id, line_number, service_id, description, quantity,
+              unit_price_cents)
+           VALUES ($1, $2, 2, $3, 'Instalação do vizinho', 1, 10000)`,
+          [uva, daUva.orcamento, servicoAbacaxi],
         )
       }),
     )
     expect(erro.code).toBe('23503')
-    expect(erro.message).toContain('fk_service_tenant_service')
+    expect(erro.message).toContain('fk_quote_service_items_service')
   })
 
   it('barra NÃO pende da fase de outra empresa — a FK composta, no segundo degrau', async () => {
@@ -2671,6 +2685,16 @@ async function condicaoDeTeste(empresa: string, nome: string): Promise<string> {
   })
 }
 
+/**
+ * O serviço DAQUELA empresa. Desde a `0075` o cadastro é por empresa, então
+ * semear a linha do documento com o id do vizinho não seria "um dado qualquer" —
+ * seria a FK composta recusando, e o helper falharia por um motivo que nada tem a
+ * ver com o caso que o chamou.
+ */
+function servicoDa(empresa: string): string {
+  return empresa === banco.cenario.abacaxi ? banco.cenario.servicoAbacaxi : banco.cenario.servicoUva
+}
+
 async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> {
   return comEmpresa(banco.dono, empresa, async (cliente) => {
     const { rows } = await cliente.query<{ id: string }>(
@@ -2709,7 +2733,7 @@ async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> 
       `INSERT INTO quote_service_items (tenant_id, quote_id, line_number, service_id,
                                         description, quantity, unit, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Instalação de teste', 3, 'HORA', 30000, 90000)`,
-      [empresa, id, banco.cenario.servico],
+      [empresa, id, servicoDa(empresa)],
     )
     return id
   })
@@ -2820,7 +2844,7 @@ async function pedidoDeTeste(
       `INSERT INTO order_service_items (tenant_id, order_id, line_number, service_id,
                                         description, quantity, unit, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Instalação de teste', 3, 'HORA', 30000, 90000)`,
-      [empresa, pedido, banco.cenario.servico],
+      [empresa, pedido, servicoDa(empresa)],
     )
     return { pedido, orcamento }
   })
@@ -2927,7 +2951,9 @@ async function devolucaoDeTeste(
       `INSERT INTO sales_return_service_items (tenant_id, return_id, line_number, service_id,
                                                description, quantity, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Instalação devolvida', 1, 5000, 5000)`,
-      [empresa, devolucao, banco.cenario.servico],
+      // O serviço DAQUELA empresa: o cadastro é por empresa desde a `0075`, e
+      // citar o da vizinha faria a FK composta recusar aqui, no helper.
+      [empresa, devolucao, servicoDa(empresa)],
     )
     await cliente.query(
       `INSERT INTO sales_return_group_rebates (tenant_id, return_id, product_group,

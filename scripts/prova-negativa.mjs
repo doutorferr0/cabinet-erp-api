@@ -47,16 +47,23 @@ import { join } from 'node:path'
  * a `0035`, `tests/isolamento.test.ts` tem 52 casos, `rls-off` derruba 28 e
  * `sem-force` derruba 38.
  *
- * A subida de 25→28 e 35→38 é o SERVIÇO (`service_tenant`,
- * `quote_service_items` e `order_service_items`, `0034`): três tabelas por
- * empresa novas, com os três casos de RECORTE que a sabotagem derruba — o preço
- * que não atravessa (com o catálogo compartilhado na mesma asserção), o UPDATE
- * que não repreça o serviço da vizinha, e a grade de serviço do documento, que é
- * uma quarta porta para o mesmo orçamento.
+ * A subida de 25→28 e 35→38 é o SERVIÇO (`0034`): três tabelas por empresa
+ * novas, com os três casos de RECORTE que a sabotagem derruba — o preço que não
+ * atravessa, o UPDATE que não repreça o serviço da vizinha, e a grade de serviço
+ * do documento, que é uma quarta porta para o mesmo orçamento.
  *
- * **Os dois casos de FK da mesma migração NÃO entram nesta conta, pela razão de
- * sempre:** `fk_quote_service_items_quote`/`fk_order_service_items_order` e
- * `fk_service_tenant_service` recusam o cruzamento mesmo com a política
+ * **A `0075` reescreveu esses casos e NÃO mexeu no piso — medido nos dois modos,
+ * antes e depois dela, sobre a `main` de 23/08 (52 e 78).** Ela pôs o cadastro
+ * por empresa (`services` ganhou `tenant_id` e RLS; `service_tenant` deixou de
+ * existir), então o caso do PREÇO
+ * virou o caso do CADASTRO e o do `UPDATE` mudou de tabela — a mesma quantidade
+ * de asserções que a sabotagem derruba, em cima de outra tabela. Piso parado com
+ * migração no meio é resultado, não descuido: quem trocar a forma de novo tem de
+ * medir outra vez, porque só a medição distingue "igual" de "não conferi".
+ *
+ * **Os casos de FK NÃO entram nesta conta, pela razão de sempre:**
+ * `fk_quote_service_items_quote`/`fk_order_service_items_order` e
+ * `fk_quote_service_items_service` recusam o cruzamento mesmo com a política
  * desligada, porque integridade referencial ignora RLS.
  *
  * A subida anterior, de 34→35 (só em `sem-force`), foi a origem do movimento

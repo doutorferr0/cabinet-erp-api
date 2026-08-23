@@ -1,44 +1,59 @@
 /**
- * A DÍVIDA DE SERVIÇO TEM DE FALAR NO DIA EM QUE O CONTRATO PUBLICAR.
+ * SERVIÇO NO CONTRATO: QUEM SERVE CADA MENÇÃO, E O QUE AINDA NÃO SERVE NINGUÉM.
  *
- * A `0034` criou as tabelas de serviço (`services`, `service_tenant`,
- * `quote_service_items`, `order_service_items`) sem uma única rota, porque o
- * contrato ainda não declara serviço — medido em 22/08/2026 sobre as 87
- * operações. Quem entra por baixo do bloqueio de contrato fica devendo a metade
- * de cima, e dívida sem cobrador vira dívida esquecida (issue #101).
+ * A `0034` criou as tabelas de serviço sem uma única rota, porque o contrato
+ * ainda não declarava serviço — e este arquivo nasceu como o COBRADOR daquela
+ * dívida (issue #101): ele varre o contrato por qualquer menção a serviço e exige
+ * que cada achado esteja declarado com motivo.
+ *
+ * **A dívida venceu.** A `web#308` publicou as três operações e o `serviceItems`
+ * dos dois documentos; a api#101 entregou o módulo `src/modules/servicos/`, a aba
+ * em `orcamento`/`vendas` e a `0075`, que pôs o cadastro por empresa. Então o
+ * arquivo mudou de forma, e não de propósito: onde havia um mapa só (`PENDENTES`)
+ * agora há DOIS — `SERVIDO_POR`, que diz qual arquivo atende cada menção, e
+ * `PENDENTES`, que continua guardando o que ninguém atende.
+ *
+ * Esvaziar `PENDENTES` sem pôr nada no lugar teria matado a guarda: o primeiro
+ * teste exige que todo achado esteja em UM dos dois mapas, e um mapa vazio com o
+ * outro inexistente reprovaria tudo — ou, pior, seria "resolvido" apagando o
+ * arquivo. Quem apaga o cobrador fica sem cobrador no dia em que a web publicar
+ * `serviceTaxes` ou `serviceGroups`.
  *
  * ## Por que existe, se `cobertura-do-contrato.test.ts` já cobra handler
  *
- * Aquela guarda descobre OPERAÇÃO sem handler, e é ela que pega
- * `GET /api/services` no dia em que nascer. O que ela não vê é CAMPO: se a S2
- * publicar `serviceItems` dentro de `QuoteWriteRequest`/`QuoteDetailDto`, as
- * operações de orçamento continuam existindo, continuam com handler e continuam
- * verdes — enquanto o serializador do Fastify apaga o campo **em silêncio** na
- * leitura e o handler ignora o que veio na escrita. Esse é o defeito que não
- * aparece em teste nenhum: o documento perde a grade de serviço e responde 200.
+ * Aquela guarda descobre OPERAÇÃO sem handler. O que ela não vê é CAMPO: quando a
+ * web publicou `serviceItems` dentro de `QuoteDetailDto`, as operações de
+ * orçamento continuaram existindo, com handler e verdes — enquanto o serializador
+ * do Fastify apagaria o campo **em silêncio** na leitura e o handler ignoraria o
+ * que veio na escrita. Esse defeito não aparece em teste de rota nenhum.
  *
  * ## Descobre, não afirma ausência
  *
- * A lição da `api#45` está escrita em `cobertura-do-contrato.test.ts`: um
- * tripwire que afirmava "nenhum schema `Partner*` tem `contacts`" seguiu
- * verdadeiro quando o contrato publicou contato como SUB-RECURSO, e três rotas
- * ficaram em 501 sem ninguém notar. Por isso aqui não há afirmação sobre uma
- * forma específica: a varredura procura QUALQUER menção a serviço no contrato —
- * caminho, `operationId`, nome de schema e nome de propriedade, em qualquer
- * profundidade — e exige que cada achado esteja em `PENDENTES` **com motivo**.
+ * A lição da `api#45`: um tripwire que afirmava "nenhum schema `Partner*` tem
+ * `contacts`" seguiu verdadeiro quando o contrato publicou contato como
+ * SUB-RECURSO, e três rotas ficaram em 501 sem ninguém notar. Por isso aqui não há
+ * afirmação sobre forma: a varredura procura QUALQUER menção — caminho,
+ * `operationId`, nome de schema e nome de propriedade, em qualquer profundidade.
  *
- * O limite honesto, dito por escrito: a varredura casa pelo radical `service`.
- * Se a S2 batizar a capacidade de outro nome (`labor`, `workmanship`), este
- * arquivo não a enxerga — mas a operação nova continua caindo em
- * `cobertura-do-contrato.test.ts`, que descobre por `operationId` e não por nome.
+ * O limite honesto, dito por escrito: a varredura casa pelo radical `service`. Se
+ * a web batizar a capacidade de outro nome (`labor`, `workmanship`), este arquivo
+ * não a enxerga — mas a operação nova continua caindo em
+ * `cobertura-do-contrato.test.ts`, que descobre por `operationId`.
+ *
+ * ## O que impede `SERVIDO_POR` de virar mentira
+ *
+ * Declarar "implementado" é barato; por isso o valor não é prosa, é o CAMINHO do
+ * arquivo que atende, e um caso confere que o arquivo existe e que ele cita o
+ * nome do achado. Renomear `ListServices` sem tocar aqui reprova; apagar o módulo
+ * reprova. Não prova que o handler está correto — para isso existe
+ * `tests/servicos.test.ts` —, prova que a declaração não é fantasia.
  *
  * ## O contra-caso, que é o que faz o verde valer
  *
- * Hoje o contrato não tem serviço nenhum, então "nenhum achado" passaria também
- * se a varredura estivesse quebrada — verde vazio é o modo de falha que a
- * `api#95` mediu num validador que não compilava schema nenhum. Daí o caso que
- * roda a MESMA varredura contra um contrato de mentira, com rota, schema e
- * propriedade de serviço, e exige que ela ache os três.
+ * A varredura roda também contra um contrato de MENTIRA, com rota, schema e
+ * propriedade de serviço, e tem de achar os três: "achei zero" pelo motivo errado
+ * é o modo de falha que a `api#95` mediu num validador que não compilava schema
+ * nenhum.
  */
 
 import { readFile } from 'node:fs/promises'
@@ -46,67 +61,47 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
- * Menções de serviço já conhecidas, com o motivo de ainda não terem
- * implementação. `Record<achado, motivo>` e não lista de nomes: nome sozinho
- * envelhece mudo — mesma decisão de `tests/inventario-de-501.test.ts`.
- *
- * **Estava VAZIO até 22/08/2026, e a guarda fez exatamente o que prometia:** a
- * `web#308` publicou serviço no contrato, o `sync:contract` da api#103 (pagamento)
- * o trouxe junto — o contrato é copiado INTEIRO — e este arquivo reprovou com os
- * vinte achados abaixo, sem que ninguém tivesse tocado em serviço.
- *
- * **Repare no que ela pegou e que `cobertura-do-contrato.test.ts` NÃO pegaria:**
- * as quatro linhas `prop:*.serviceItems`. As operações de orçamento e pedido
- * existem, têm handler e respondem 200 — o campo é que ficaria vazio para sempre.
- * Era o defeito descrito no cabeçalho, e ele aconteceu de verdade: no primeiro
- * sync, `serviceItems` chegou como OBRIGATÓRIO no detalhe e o serializador do
- * Fastify derrubou a criação de orçamento inteira com 500.
- *
- * Todos os vinte têm o mesmo dono — **issue #101** —, e o motivo diz o que falta
- * em cada grupo. Quem a fechar esvazia este mapa.
+ * Quem SERVE cada menção do contrato. Valor = o arquivo que atende, e é ele que o
+ * caso confere. Ver "O que impede `SERVIDO_POR` de virar mentira", no cabeçalho.
  */
-const PENDENTES: Readonly<Record<string, string>> = {
-  'operation:ListServices':
-    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
-  'operation:CreateService':
-    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
-  'operation:UpdateService':
-    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
-  'path:/api/services':
-    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
-  'path:/api/services/{id}':
-    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
-  'schema:ServiceDto':
-    'Schema do cadastro de servico, sem handler que o produza. Dono: issue #101.',
-  'schema:ServiceWriteRequest':
-    'Schema do cadastro de servico, sem handler que o produza. Dono: issue #101.',
-  'schema:PagedResultOfServiceDto':
-    'Schema do cadastro de servico, sem handler que o produza. Dono: issue #101.',
-  'schema:QuoteServiceItemDto':
-    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
-  'schema:QuoteServiceItemWriteRequest':
-    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
-  'schema:OrderServiceItemDto':
-    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
-  'schema:OrderServiceItemWriteRequest':
-    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
-  'prop:QuoteDetailDto.serviceItems':
-    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
-  'prop:QuoteWriteRequest.serviceItems':
-    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
-  'prop:OrderDetailDto.serviceItems':
-    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
-  'prop:OrderWriteRequest.serviceItems':
-    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
-  'prop:QuoteServiceItemDto.serviceId':
-    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
-  'prop:QuoteServiceItemWriteRequest.serviceId':
-    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
-  'prop:OrderServiceItemDto.serviceId':
-    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
-  'prop:OrderServiceItemWriteRequest.serviceId':
-    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
+const SERVIDO_POR: Readonly<Record<string, string>> = {
+  'operation:ListServices': 'src/modules/servicos/rotas.ts',
+  'operation:CreateService': 'src/modules/servicos/rotas.ts',
+  'operation:UpdateService': 'src/modules/servicos/rotas.ts',
+  'path:/api/services': 'src/modules/servicos/rotas.ts',
+  // O `{id}` do `PUT` — mesmo módulo. Não há `GET` por id, e é decisão do
+  // contrato: `ServiceDto` é plano, então a linha da listagem já é o registro.
+  'path:/api/services/{id}': 'src/modules/servicos/rotas.ts',
+  'schema:ServiceDto': 'src/modules/servicos/rotas.ts',
+  'schema:ServiceWriteRequest': 'src/modules/servicos/rotas.ts',
+  'schema:PagedResultOfServiceDto': 'src/modules/servicos/rotas.ts',
+  // A aba do documento mora no orçamento, e o pedido importa — os quatro
+  // sub-DTOs são idênticos campo a campo. Ver o cabeçalho de `servicos.ts`.
+  'schema:QuoteServiceItemDto': 'src/modules/orcamento/servicos.ts',
+  'schema:QuoteServiceItemWriteRequest': 'src/modules/orcamento/servicos.ts',
+  'schema:OrderServiceItemDto': 'src/modules/orcamento/servicos.ts',
+  'schema:OrderServiceItemWriteRequest': 'src/modules/orcamento/servicos.ts',
+  'prop:QuoteDetailDto.serviceItems': 'src/modules/orcamento/rotas.ts',
+  'prop:QuoteWriteRequest.serviceItems': 'src/modules/orcamento/rotas.ts',
+  'prop:OrderDetailDto.serviceItems': 'src/modules/vendas/rotas.ts',
+  'prop:OrderWriteRequest.serviceItems': 'src/modules/vendas/rotas.ts',
+  'prop:QuoteServiceItemDto.serviceId': 'src/modules/orcamento/servicos.ts',
+  'prop:QuoteServiceItemWriteRequest.serviceId': 'src/modules/orcamento/servicos.ts',
+  'prop:OrderServiceItemDto.serviceId': 'src/modules/orcamento/servicos.ts',
+  'prop:OrderServiceItemWriteRequest.serviceId': 'src/modules/orcamento/servicos.ts',
 }
+
+/**
+ * O que o contrato menciona e NINGUÉM atende, com o motivo e o dono.
+ *
+ * **Vazio hoje, e o vazio é o resultado da issue #101** — não o estado inicial.
+ * Ele volta a encher no dia em que a web publicar a próxima coisa de serviço
+ * (tributação por município, grupo de serviço), e o primeiro teste é quem avisa.
+ *
+ * `Record<achado, motivo>` e não lista de nomes: nome sozinho envelhece mudo —
+ * mesma decisão de `tests/inventario-de-501.test.ts`.
+ */
+const PENDENTES: Readonly<Record<string, string>> = {}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']
@@ -172,33 +167,68 @@ async function lerContrato(): Promise<Documento> {
   return JSON.parse(await readFile(CONTRATO, 'utf8')) as Documento
 }
 
-describe('serviço no contrato: a dívida da 0034', () => {
-  it('toda menção a serviço no contrato está implementada ou declarada com motivo', async () => {
+describe('serviço no contrato: quem serve cada menção', () => {
+  it('toda menção a serviço tem quem a sirva, ou está declarada com motivo', async () => {
     const achados = acharMencoesDeServico(await lerContrato())
-    const semLugar = achados.filter((achado) => !(achado in PENDENTES))
+    const semLugar = achados.filter((achado) => !(achado in SERVIDO_POR || achado in PENDENTES))
 
     expect(
       semLugar,
       [
         'O contrato publicou serviço e o backend não chegou nele.',
         '',
-        'A `0034` deixou as tabelas prontas (`services`, `service_tenant`,',
-        '`quote_service_items`, `order_service_items`) e a issue #101 lista o que falta:',
-        'módulo `src/modules/servicos/`, handler no mapa de `servidor.ts`, `serviceItems`',
-        'na leitura e na escrita de orçamento e pedido (com o total do documento somando',
-        'produto + serviço), linha na matriz de `classificacao.ts` e whitelist de `sortBy`.',
+        'Se já está implementado, declare o ARQUIVO em `SERVIDO_POR` — o caso abaixo',
+        'confere que ele existe e que cita o achado. Se ainda não está, declare em',
+        '`PENDENTES` COM MOTIVO e dono (não é lista de nomes).',
         '',
-        'Implemente, ou declare em `PENDENTES` COM MOTIVO (não é lista de nomes).',
+        'A #101 fechou o pacote de hoje: módulo `src/modules/servicos/`, handler no mapa',
+        'de `servidor.ts`, `serviceItems` na leitura e na escrita de orçamento e pedido',
+        '(total do documento somando produto + serviço), linha na matriz de',
+        '`classificacao.ts` e whitelist de `sortBy`. Menção NOVA é dívida nova.',
       ].join('\n'),
+    ).toEqual([])
+  })
+
+  it('o arquivo declarado em SERVIDO_POR existe e cita o achado', async () => {
+    // A guarda da guarda. "Implementado" é a declaração mais barata que existe, e
+    // sem isto ela seria só uma palavra: apagar o módulo, renomear o handler ou
+    // mover a aba de arquivo deixaria o mapa apontando para o nada, e o primeiro
+    // teste continuaria verde porque o achado ESTÁ declarado.
+    const raiz = path.resolve(import.meta.dirname, '..')
+    const faltando: string[] = []
+
+    for (const [achado, arquivo] of Object.entries(SERVIDO_POR)) {
+      const conteudo = await readFile(path.join(raiz, arquivo), 'utf8').catch(() => undefined)
+      if (conteudo === undefined) {
+        faltando.push(`${achado} → ${arquivo} (arquivo não existe)`)
+        continue
+      }
+      // O nome que o arquivo tem de citar: o `operationId`, o caminho, o nome do
+      // schema ou o da propriedade — o último trecho do rótulo, sempre.
+      const nome = achado.startsWith('prop:')
+        ? (achado.split('.').pop() as string)
+        : achado.slice(achado.indexOf(':') + 1)
+      if (!conteudo.includes(nome)) {
+        faltando.push(`${achado} → ${arquivo} (não cita \`${nome}\`)`)
+      }
+    }
+
+    expect(
+      faltando,
+      'declarado como servido, mas o arquivo não existe ou não fala do achado',
     ).toEqual([])
   })
 
   it('menção implementada sai do inventário — ele não vira depósito', async () => {
     // O sentido inverso, e ele importa tanto quanto: nome que fica em
-    // `PENDENTES` depois de implementado silencia a regressão daquele campo.
+    // `PENDENTES` depois de implementado silencia a regressão daquele campo. Vale
+    // para os DOIS mapas — declaração sobre menção que o contrato não tem mais é
+    // sobra de renomeação, e sobra cala.
     const achados = new Set(acharMencoesDeServico(await lerContrato()))
-    const sobrando = Object.keys(PENDENTES).filter((nome) => !achados.has(nome))
-    expect(sobrando, 'declarado como pendente, mas o contrato não tem mais isto').toEqual([])
+    const sobrando = [...Object.keys(PENDENTES), ...Object.keys(SERVIDO_POR)].filter(
+      (nome) => !achados.has(nome),
+    )
+    expect(sobrando, 'declarado aqui, mas o contrato não tem mais isto').toEqual([])
   })
 
   it('cada pendência carrega motivo de verdade', () => {
