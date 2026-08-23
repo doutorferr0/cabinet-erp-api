@@ -581,6 +581,24 @@ describe('4. corpo inválido é 400 com `fields[]`', () => {
     expect(texto(deOutroDono)).toBe('A obra não pertence ao cliente do orçamento.')
   })
 
+  it('o `q` acha o documento pelo nome da OBRA, e não confunde com `projectName`', async () => {
+    // O comentário do `BUSCA_EM` prometia a obra desde antes de existir coluna
+    // para ela, e quem procurava pelo endereço que decorou não achava nada.
+    // `projectName` distinto de propósito: se o caso passasse por ele, provaria
+    // a busca antiga e não esta.
+    const endereco = `Ed Aurora apto ${randomUUID().slice(0, 8)}`
+    const obra = await criarObra(banco.cenario.parceiroAbacaxi, endereco)
+    const doc = await criar(corpo({ workId: obra.id, projectName: 'Texto livre distinto' }))
+
+    const lista = await app.inject({
+      method: 'GET',
+      url: `/api/quotes?q=${encodeURIComponent(endereco)}`,
+      headers: { cookie },
+    })
+    expect(lista.statusCode, lista.body).toBe(200)
+    expect(lista.json().rows.map((l: { id: string }) => l.id)).toEqual([doc.id])
+  })
+
   it('consultor(a) sem vínculo com a empresa é 400', async () => {
     await recusar(corpo({ salespersonId: pessoas.semVinculo.id }), 'salespersonId')
   })

@@ -66,8 +66,13 @@ const FILTRAVEIS: MapaDeCampos = {
   type: { coluna: 'o.type', variante: 'text', valores: ['sale', 'demo'] },
 }
 
-/** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
-const BUSCA_EM = ['o.number', 'o.customer_name', 'o.project_name'] as const
+/**
+ * Onde o `q` procura: o número, o cliente, o nome do projeto e a OBRA — o que o
+ * operador decorou. Mesma lista do orçamento, e pelo mesmo motivo: ver
+ * `../orcamento/consulta.ts`, onde a dívida que este comentário escondia está
+ * descrita por extenso.
+ */
+const BUSCA_EM = ['o.number', 'o.customer_name', 'o.project_name', 'obra.description'] as const
 
 const COLUNAS_DA_GRADE = `o.id, o.number, o.series,
        o.issued_at::text AS issued_at,

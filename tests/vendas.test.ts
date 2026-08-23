@@ -305,6 +305,19 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
     )
   })
 
+  it('o `q` acha o pedido pelo nome da OBRA', async () => {
+    // Mesma dívida do orçamento, e ela precisa de caso nos DOIS: a lista do `q`
+    // é declarada por módulo, então corrigir um só deixaria o operador achar o
+    // orçamento da obra e não achar o pedido dela.
+    const endereco = `Cond Vista ${randomUUID().slice(0, 8)}`
+    const obra = await criarObra(banco.cenario.parceiroAbacaxi, endereco)
+    const pedido = await criarPedido({ workId: obra.id, projectName: 'Texto livre distinto' })
+
+    const lista = await chamar('GET', `/api/orders?q=${encodeURIComponent(endereco)}`)
+    expect(lista.statusCode, lista.body).toBe(200)
+    expect(lista.json().rows.map((l: { id: string }) => l.id)).toEqual([pedido.id])
+  })
+
   it('item apontando para ambiente que não está no documento é 400', async () => {
     const r = await chamar(
       'POST',
