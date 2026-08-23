@@ -2511,6 +2511,145 @@ describe('3. escrita não atravessa a fronteira', () => {
   })
 })
 
+// --- 3b. a tesouraria (0065) ---------------------------------------------------
+
+describe('3b. o dinheiro de uma empresa não aparece nem se classifica na outra', () => {
+  it('o extrato só mostra os movimentos da empresa declarada', async () => {
+    const { abacaxi, uva } = banco.cenario
+    const contaDaUva = await contaDeTeste(uva)
+    const daUva = await movimentoDeTeste(uva, contaDaUva, 'Entrada só da uva')
+
+    const vistosPelaUva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cash_movements')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaUva).toContain(daUva)
+
+    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cash_movements')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaAbacaxi).not.toContain(daUva)
+  })
+
+  it('o movimento NÃO se classifica no centro de custo da outra empresa', async () => {
+    // **O caso que a conferência contra a `main` acrescentou.** A PR #126 apontava
+    // `catalog_lookups` (kind `CENTRO_CUSTO`) com FK SIMPLES, e ali este INSERT
+    // passaria: o lookup é da organização, então o id "existe" para todo mundo. O
+    // rateio da abacaxi cairia num centro de custo da uva, e o relatório de
+    // despesa por centro somaria dinheiro alheio sem erro em lugar nenhum.
+    //
+    // Com a FK COMPOSTA para `cost_centers` o banco recusa — e repare que quem
+    // recusa NÃO é o RLS: ele filtra LINHA, não valida REFERÊNCIA. É a chave de
+    // duas colunas que faz a fronteira valer aqui.
+    const { abacaxi, uva } = banco.cenario
+    const contaDaAbacaxi = await contaDeTeste(abacaxi)
+    const centroDaUva = await centroDeCustoDeTeste(uva, `Alheio ${randomUUID().slice(0, 8)}`)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO cash_movements
+             (tenant_id, bank_account_id, direction, amount_cents, occurred_on,
+              cost_center_id, description)
+           VALUES ($1, $2, 'out', 1000, CURRENT_DATE, $3, 'Rateio no centro alheio')`,
+          [abacaxi, contaDaAbacaxi, centroDaUva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('fk_cash_movements_centro_custo')
+  })
+
+  it('o movimento NÃO se pendura na transferência da outra empresa', async () => {
+    // Mesma razão, outro alvo: sem `tenant_id` na FK, o lançamento da abacaxi
+    // completaria o par da uva — e a conferência adiada da uva passaria a ver
+    // três movimentos, ou dois que ela não gravou.
+    const { abacaxi, uva } = banco.cenario
+    const contaDaAbacaxi = await contaDeTeste(abacaxi)
+    // A transferência da uva nasce COMPLETA, com as duas pernas. Não é capricho
+    // de setup: a conferência adiada de `cash_transfers` derruba o COMMIT de um
+    // cabeçalho sem pernas, então um setup preguiçoso aqui falharia por uma razão
+    // que nada tem a ver com o que este caso mede — e apontaria o inocente.
+    const contaDaUva = await contaDeTeste(uva)
+    const transferenciaDaUva = await comEmpresa(banco.dono, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO cash_transfers (tenant_id, occurred_on, amount_cents, description)
+         VALUES ($1, CURRENT_DATE, 5000, 'Só da uva') RETURNING id`,
+        [uva],
+      )
+      const id = rows[0]?.id as string
+      for (const sentido of ['out', 'in'] as const) {
+        await cliente.query(
+          `INSERT INTO cash_movements
+             (tenant_id, bank_account_id, direction, amount_cents, occurred_on,
+              source_type, transfer_id, description)
+           VALUES ($1, $2, $3, 5000, CURRENT_DATE, 'transfer', $4, 'Perna da uva')`,
+          [uva, contaDaUva, sentido, id],
+        )
+      }
+      return id
+    })
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO cash_movements
+             (tenant_id, bank_account_id, direction, amount_cents, occurred_on,
+              source_type, transfer_id, description)
+           VALUES ($1, $2, 'in', 5000, CURRENT_DATE, 'transfer', $3, 'Metade alheia')`,
+          [abacaxi, contaDaAbacaxi, transferenciaDaUva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('fk_cash_movements_transferencia')
+  })
+
+  it('INSERT de conta bancária para a OUTRA empresa é recusado', async () => {
+    // `WITH CHECK` da política de INSERT. Sem ele a abacaxi cadastraria uma conta
+    // dentro da uva — e toda entrada lançada nela sairia do extrato de quem não
+    // tem o dinheiro.
+    const { abacaxi, uva } = banco.cenario
+    const agencia = await agenciaDeTeste()
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO bank_accounts (tenant_id, branch_id, number, name)
+           VALUES ($1, $2, '99999', 'Intrusa')`,
+          [uva, agencia],
+        ),
+      ),
+    )
+    expect(erro.code).toBe('42501')
+  })
+
+  it('o UPDATE da conciliação não alcança o movimento da outra empresa', async () => {
+    // `USING` da política de UPDATE. Conciliar o movimento alheio marcaria como
+    // conferido dinheiro que quem confere nunca viu — e a tela de conciliação da
+    // uva mostraria uma linha a menos sem que ninguém de lá a tivesse fechado.
+    const { abacaxi, uva } = banco.cenario
+    const contaDaUva = await contaDeTeste(uva)
+    const daUva = await movimentoDeTeste(uva, contaDaUva, 'A conciliar')
+
+    const alcancados = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        `UPDATE cash_movements SET reconciled_at = now(), reconciled_by = NULL WHERE id = $1`,
+        [daUva],
+      )
+      return r.rowCount
+    })
+    expect(alcancados).toBe(0)
+
+    const aindaAberto = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ reconciled_at: string | null }>(
+        'SELECT reconciled_at FROM cash_movements WHERE id = $1',
+        [daUva],
+      )
+      return rows[0]?.reconciled_at
+    })
+    expect(aindaAberto).toBeNull()
+  })
+})
+
 // --- 4. a aplicação não desliga nem burla a política --------------------------
 
 describe('4. o papel de runtime não afrouxa a própria trava', () => {
@@ -2744,6 +2883,53 @@ async function centroDeCustoDeTeste(empresa: string, nome: string): Promise<stri
     const { rows } = await cliente.query<{ id: string }>(
       `INSERT INTO cost_centers (tenant_id, name) VALUES ($1, $2) RETURNING id`,
       [empresa, nome],
+    )
+    return rows[0]?.id as string
+  })
+}
+
+/**
+ * Uma agência, semeada pelo DONO. Banco e agência são da ORGANIZAÇÃO — não têm
+ * `tenant_id`, e por isso não passam por `comEmpresa`.
+ */
+async function agenciaDeTeste(): Promise<string> {
+  const marca = randomUUID().replaceAll('-', '').slice(0, 6)
+  const { rows: bancos } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO banks (code, name) VALUES ($1, $2) RETURNING id`,
+    [`T${marca}`, `Banco ${marca}`],
+  )
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO bank_branches (bank_id, number, name) VALUES ($1, $2, $3) RETURNING id`,
+    [bancos[0]?.id, marca.slice(0, 4), `Agência ${marca}`],
+  )
+  return rows[0]?.id as string
+}
+
+/** Uma conta bancária DA empresa, semeada pelo DONO. */
+async function contaDeTeste(empresa: string): Promise<string> {
+  const agencia = await agenciaDeTeste()
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO bank_accounts (tenant_id, branch_id, number, name)
+       VALUES ($1, $2, $3, 'Conta de teste') RETURNING id`,
+      [empresa, agencia, randomUUID().slice(0, 8)],
+    )
+    return rows[0]?.id as string
+  })
+}
+
+/** Um lançamento de caixa DA empresa, semeado pelo DONO. */
+async function movimentoDeTeste(
+  empresa: string,
+  conta: string,
+  descricao: string,
+): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO cash_movements
+         (tenant_id, bank_account_id, direction, amount_cents, occurred_on, description)
+       VALUES ($1, $2, 'in', 12345, CURRENT_DATE, $3) RETURNING id`,
+      [empresa, conta, descricao],
     )
     return rows[0]?.id as string
   })

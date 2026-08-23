@@ -253,6 +253,32 @@ export const TABELAS_POR_EMPRESA = [
   // de `service_tenant` → `services`: não há `tenant_id` do outro lado para
   // levar junto.
   'tax_rules',
+  // TESOURARIA (0065). Cinco por empresa, e `bank_branches` fica de fora pela
+  // mesma razão de `banks` acima: a agência 1234 do Bradesco é a mesma para todo
+  // mundo, e o que é da empresa é a CONTA que ela mantém lá.
+  //
+  // As cinco levam a chave COMPOSTA em cada FK entre elas, e `cash_movements`
+  // carrega QUATRO: conta, caixa, transferência e centro de custo. A do centro
+  // de custo é a que a conferência contra a `main` acrescentou — a PR #126
+  // apontava `catalog_lookups` (kind `CENTRO_CUSTO`) porque `cost_centers`
+  // (`0058`) não existia quando ela foi escrita, e uma FK simples ali deixaria o
+  // movimento da empresa A se classificar no centro de custo da B. O RLS não
+  // pega isso: ele filtra LINHA, não valida REFERÊNCIA.
+  //
+  // `chart_account_id` fica com FK SIMPLES para `catalog_lookups`, e **não é
+  // porque `chart_of_accounts` não exista** — ela existe, na `0070`. Migração
+  // roda por NÚMERO, e a `0065` roda antes da `0070`: referenciá-la daqui é erro
+  // de execução, não escolha de modelagem. Sai numa migração posterior à `0070`.
+  //
+  // `cash_transfers` e `treasury_closings` nascem sem `UPDATE`/`DELETE` no
+  // GRANT, como `commission_closing_entries`: transferência errada se estorna e
+  // período fechado se reabre com linha nova. As quatro políticas continuam lá —
+  // a lista aqui é sobre quem tem `tenant_id`, não sobre quem pode escrever.
+  'bank_accounts',
+  'cash_registers',
+  'cash_transfers',
+  'treasury_closings',
+  'cash_movements',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
