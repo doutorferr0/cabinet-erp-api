@@ -737,6 +737,105 @@ describe('1. recorte entre empresas', () => {
     expect(erro.code).toBe('23505')
     expect(erro.message).toContain('uq_crm_pipelines_padrao')
   })
+
+  it('a PARTICIPAÇÃO não atravessa — quem ganha, quanto, e o que já foi pago', async () => {
+    // As quatro tabelas da `0044` que carregam dinheiro de pessoa. Recortar o
+    // participante e esquecer a FAIXA deixaria a empresa vizinha ler o percentual
+    // combinado com a arquiteta — que é informação comercial mais sensível que o
+    // documento em si. E `commission_closing_entries` é o pior dos quatro: é a
+    // lista de quem recebeu quanto, por nome.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await participacaoDeTeste(abacaxi)
+    const daUva = await participacaoDeTeste(uva)
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const participantes = await cliente.query<{ id: string }>(
+          'SELECT id FROM order_participants',
+        )
+        const faixas = await cliente.query<{ participant_id: string }>(
+          'SELECT participant_id FROM order_participant_tiers',
+        )
+        const reservas = await cliente.query<{ id: string }>('SELECT id FROM technical_reserves')
+        const linhas = await cliente.query<{ amount_cents: string }>(
+          'SELECT amount_cents FROM commission_closing_entries',
+        )
+        return {
+          participantes: participantes.rows.map((r) => r.id),
+          faixas: faixas.rows.map((r) => r.participant_id),
+          reservas: reservas.rows.map((r) => r.id),
+          valores: linhas.rows.map((r) => r.amount_cents),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê o que é dela, nas quatro.
+    expect(naAbacaxi.participantes).toContain(daAbacaxi.participante)
+    expect(naAbacaxi.faixas).toContain(daAbacaxi.participante)
+    expect(naAbacaxi.reservas).toContain(daAbacaxi.reserva)
+    expect(naAbacaxi.valores).toContain(daAbacaxi.valorPago)
+
+    // Negativo: e só isso.
+    expect(naAbacaxi.participantes).not.toContain(daUva.participante)
+    expect(naAbacaxi.faixas).not.toContain(daUva.participante)
+    expect(naAbacaxi.reservas).not.toContain(daUva.reserva)
+    expect(naAbacaxi.valores).not.toContain(daUva.valorPago)
+    expect(naUva.participantes).not.toContain(daAbacaxi.participante)
+    expect(naUva.valores).not.toContain(daAbacaxi.valorPago)
+  })
+
+  it('o PERFIL de comissão não atravessa — nem pelo UPDATE', async () => {
+    // `commission_tiers` é o cadastro, e ele é POR EMPRESA de propósito: a mesma
+    // arquiteta vale 5% numa praça e 3% na outra. Um UPDATE que alcançasse a
+    // linha da vizinha mudaria quanto ELA paga.
+    const { abacaxi, uva, parceiroAbacaxi } = banco.cenario
+
+    for (const empresa of [abacaxi, uva]) {
+      await comEmpresa(banco.dono, empresa, (cliente) =>
+        cliente.query(
+          `INSERT INTO commission_tiers (tenant_id, partner_id, product_group, percent)
+           VALUES ($1, $2, 'ISOLAMENTO', $3)
+           ON CONFLICT (tenant_id, employee_id, partner_id, product_group, operator, discount_percent)
+             DO UPDATE SET percent = EXCLUDED.percent`,
+          [empresa, parceiroAbacaxi, empresa === abacaxi ? 50_000 : 30_000],
+        ),
+      )
+    }
+
+    const { proprio, alheio, sobrou } = await comEmpresa(
+      banco.runtime,
+      abacaxi,
+      async (cliente) => {
+        const p = await cliente.query(
+          `UPDATE commission_tiers SET percent = 10000 WHERE product_group = 'ISOLAMENTO'`,
+        )
+        const a = await cliente.query(
+          `UPDATE commission_tiers SET percent = 999999
+            WHERE tenant_id = $1 AND product_group = 'ISOLAMENTO'`,
+          [uva],
+        )
+        const s = await cliente.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM commission_tiers WHERE product_group = 'ISOLAMENTO'`,
+        )
+        return { proprio: p.rowCount, alheio: a.rowCount, sobrou: s.rows[0]?.n }
+      },
+    )
+
+    expect(proprio).toBe(1)
+    expect(alheio).toBe(0)
+    expect(sobrou).toBe(1)
+
+    // E a da UVA continua valendo o que valia.
+    const naUva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ percent: number }>(
+        `SELECT percent FROM commission_tiers WHERE product_group = 'ISOLAMENTO'`,
+      )
+      return rows[0]?.percent
+    })
+    expect(naUva).toBe(30_000)
+  })
 })
 
 // --- 2. sem empresa declarada: zero linhas, sem erro --------------------------
@@ -1215,6 +1314,68 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_quote_installments_quote')
   })
+
+  it('participante NÃO pende do pedido de outra empresa — a FK composta', async () => {
+    // O RLS filtra LINHA e não valida REFERÊNCIA: sem `tenant_id` na chave
+    // estrangeira, a abacaxi poderia pendurar um participante no pedido da uva e
+    // o `WITH CHECK` não veria problema nenhum — a linha inserida é dela.
+    const { abacaxi, uva, parceiroAbacaxi } = banco.cenario
+    const daUva = await participacaoDeTeste(uva)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO order_participants (tenant_id, order_id, role, partner_id, percent)
+           VALUES ($1, $2, 'professional', $3, 50000)`,
+          [abacaxi, daUva.pedido, parceiroAbacaxi],
+        ),
+      ),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_order_participants_order')
+  })
+
+  it('faixa NÃO pende de participante de outra empresa — o segundo degrau', async () => {
+    // Dois degraus, como o Planner: se só o primeiro levasse o tenant, o
+    // percentual combinado numa empresa poderia ser lido pela consulta da outra
+    // por um caminho que nem cita `orders`.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await participacaoDeTeste(uva)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO order_participant_tiers
+             (tenant_id, participant_id, product_group, operator, discount_percent, percent)
+           VALUES ($1, $2, 'LUMINARIA', '<=', 0, 50000)`,
+          [abacaxi, daUva.participante],
+        ),
+      ),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_order_participant_tiers_participant')
+  })
+
+  it('linha de fechamento NÃO pende do fechamento de outra empresa', async () => {
+    // A tabela é append-only e é a lista de quem recebeu. Gravar nela pendurado
+    // no período da vizinha misturaria as duas folhas de pagamento.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await participacaoDeTeste(uva)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO commission_closing_entries
+             (tenant_id, closing_id, partner_id, source_type, source_id,
+              base_cents, percent, amount_cents)
+           VALUES ($1, $2, $3, 'order', $4, 1000, 50000, 500)`,
+          [abacaxi, daUva.fechamento, banco.cenario.parceiroAbacaxi, daUva.pedido],
+        ),
+      ),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_commission_closing_entries_closing')
+  })
 })
 
 // --- 4. a aplicação não desliga nem burla a política --------------------------
@@ -1567,6 +1728,79 @@ async function pedidoDeTeste(
       [empresa, pedido, banco.cenario.servico],
     )
     return { pedido, orcamento }
+  })
+}
+
+/** Quantas vezes `participacaoDeTeste` já rodou — ver o comentário lá dentro. */
+let periodosUsados = 0
+
+/**
+ * A participação inteira de uma empresa, em uma linha de cada tabela da `0044`:
+ * participante · faixa congelada · Reserva Técnica · fechamento · linha paga.
+ *
+ * Um helper só para as cinco porque o caso de leitura precisa das cinco ao mesmo
+ * tempo — recortar quatro e esquecer a quinta é exatamente o buraco que o teste
+ * existe para achar.
+ */
+async function participacaoDeTeste(empresa: string): Promise<{
+  pedido: string
+  participante: string
+  reserva: string
+  fechamento: string
+  valorPago: string
+}> {
+  // Período DIFERENTE a cada chamada: `ux_commission_closings_periodo` recusa o
+  // segundo fechamento do mesmo intervalo na mesma empresa — que é o que ele
+  // existe para fazer, e foi ele quem reprovou a primeira versão deste helper.
+  const ano = 2030 + periodosUsados++
+  const { pedido } = await pedidoDeTeste(empresa, 'Obra da participação')
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const participante = await cliente.query<{ id: string }>(
+      `INSERT INTO order_participants (tenant_id, order_id, role, partner_id, percent, is_principal)
+       VALUES ($1, $2, 'professional', $3, 50000, true) RETURNING id`,
+      [empresa, pedido, banco.cenario.parceiroAbacaxi],
+    )
+    const participanteId = participante.rows[0]?.id as string
+
+    await cliente.query(
+      `INSERT INTO order_participant_tiers
+         (tenant_id, participant_id, product_group, operator, discount_percent, percent)
+       VALUES ($1, $2, 'LUMINARIA', '<=', 100000, 50000)`,
+      [empresa, participanteId],
+    )
+
+    const reserva = await cliente.query<{ id: string }>(
+      `INSERT INTO technical_reserves
+         (tenant_id, order_id, partner_id, product_cents, service_cents, total_cents)
+       VALUES ($1, $2, $3, 5000, 5000, 10000) RETURNING id`,
+      [empresa, pedido, banco.cenario.parceiroAbacaxi],
+    )
+    const reservaId = reserva.rows[0]?.id as string
+
+    const fechamento = await cliente.query<{ id: string }>(
+      `INSERT INTO commission_closings (tenant_id, period_start, period_end, status, closed_at)
+       VALUES ($1, ($2 || '-01-01')::date, ($2 || '-01-31')::date, 'closed', now()) RETURNING id`,
+      [empresa, String(ano)],
+    )
+    const fechamentoId = fechamento.rows[0]?.id as string
+
+    // O valor é DIFERENTE em cada empresa de propósito: é o que faz o `toContain`
+    // negativo do caso de leitura significar alguma coisa.
+    const valorPago = empresa === banco.cenario.abacaxi ? '12345' : '54321'
+    await cliente.query(
+      `INSERT INTO commission_closing_entries
+         (tenant_id, closing_id, partner_id, source_type, source_id, base_cents, percent, amount_cents)
+       VALUES ($1, $2, $3, 'technical_reserve', $4, 100000, 50000, $5)`,
+      [empresa, fechamentoId, banco.cenario.parceiroAbacaxi, reservaId, valorPago],
+    )
+
+    return {
+      pedido,
+      participante: participanteId,
+      reserva: reservaId,
+      fechamento: fechamentoId,
+      valorPago,
+    }
   })
 }
 

@@ -110,8 +110,16 @@ const MODOS = [
   // seis casos de `isolamento.test.ts` mais o plano semeado em todo documento de
   // teste, que faz o recorte do orçamento ser conferido também pela porta das
   // parcelas.
-  { modo: 'rls-off', piso: 34 },
-  { modo: 'sem-force', piso: 44 },
+  //
+  // Re-medido em 22/08/2026, com a `0044` (participação e comissão): 34 → 36 e
+  // 44 → 46. **Cinco casos novos, DOIS pontos de piso, e a diferença é o que a
+  // sabotagem sabe fazer:** os três casos de FK COMPOSTA (participante no pedido
+  // alheio · faixa no participante alheio · linha no fechamento alheio) seguem
+  // reprovando com o RLS desligado, porque quem os recusa é a chave estrangeira,
+  // não a política. Sobem o piso só os dois que dependem do recorte — a leitura
+  // das quatro tabelas de dinheiro de pessoa e o UPDATE no perfil da vizinha.
+  { modo: 'rls-off', piso: 36 },
+  { modo: 'sem-force', piso: 46 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

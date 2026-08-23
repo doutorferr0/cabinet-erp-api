@@ -88,6 +88,26 @@ export const TABELAS_POR_EMPRESA = [
   'installment_policy',
   'quote_installments',
   'order_installments',
+  // Participação e comissão (0044). **`commission_tiers` é o percentual da
+  // pessoa NESTA empresa** — o cadastro (`employees`, `partners`) é da
+  // organização e não leva `tenant_id`, então as FKs para pessoa são SIMPLES,
+  // como as de `works` e `service_tenant`. O que é por empresa é quanto ela
+  // ganha: a mesma arquiteta pode valer 5% numa praça e 3% na outra.
+  //
+  // `order_participants` aponta para `orders` com a chave COMPOSTA, e
+  // `order_participant_tiers` para o participante com a composta de novo — dois
+  // degraus, como o Planner (`plan_phases` → `projects` → `plan_items`). É o que
+  // impede a faixa de comissão de uma empresa de pender do documento da outra.
+  //
+  // `commission_closing_entries` nasce SEM `UPDATE`/`DELETE` no GRANT, como
+  // `audit_log`: linha de fechamento é registro de que alguém foi pago, e
+  // correção se faz com fechamento novo.
+  'commission_tiers',
+  'order_participants',
+  'order_participant_tiers',
+  'technical_reserves',
+  'commission_closings',
+  'commission_closing_entries',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

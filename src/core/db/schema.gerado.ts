@@ -721,39 +721,6 @@ export const stock_balances = pgTable(
   ],
 )
 
-export const payment_terms = pgTable(
-  'payment_terms',
-  {
-    tenant_id: uuid().notNull(),
-    id: uuid().defaultRandom().notNull(),
-    name: varchar({ length: 100 }).notNull(),
-    active: boolean().default(true).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex('uq_payment_terms_nome')
-      .using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`)
-      .where(sql`active`),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'payment_terms_tenant_id_fkey',
-    }),
-    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_payment_terms' }),
-    pgPolicy('payment_terms_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('payment_terms_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('payment_terms_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('payment_terms_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_payment_terms_nome_nao_vazio', sql`btrim((name)::text) <> ''::text`),
-  ],
-)
-
 export const payment_term_installments = pgTable(
   'payment_term_installments',
   {
@@ -800,6 +767,39 @@ export const payment_term_installments = pgTable(
   ],
 )
 
+export const payment_terms = pgTable(
+  'payment_terms',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_payment_terms_nome')
+      .using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`)
+      .where(sql`active`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'payment_terms_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_payment_terms' }),
+    pgPolicy('payment_terms_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('payment_terms_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('payment_terms_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('payment_terms_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_payment_terms_nome_nao_vazio', sql`btrim((name)::text) <> ''::text`),
+  ],
+)
+
 export const quote_installments = pgTable(
   'quote_installments',
   {
@@ -835,8 +835,8 @@ export const quote_installments = pgTable(
     pgPolicy('quote_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('quote_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('quote_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_quote_installments_valor_positivo', sql`amount_cents > 0`),
     check('ck_quote_installments_numero', sql`number >= 1`),
+    check('ck_quote_installments_valor_positivo', sql`amount_cents > 0`),
   ],
 )
 
@@ -954,6 +954,64 @@ export const partner_tenant = pgTable(
     pgPolicy('partner_tenant_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('partner_tenant_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('partner_tenant_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+  ],
+)
+
+export const order_participant_tiers = pgTable(
+  'order_participant_tiers',
+  {
+    tenant_id: uuid().notNull(),
+    participant_id: uuid().notNull(),
+    product_group: varchar({ length: 60 }).notNull(),
+    operator: varchar({ length: 2 }).notNull(),
+    discount_percent: integer().notNull(),
+    percent: integer().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_order_participant_tiers_participante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.participant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_participant_tiers_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.participant_id],
+      foreignColumns: [order_participants.id, order_participants.tenant_id],
+      name: 'fk_order_participant_tiers_participant',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [
+        table.tenant_id,
+        table.participant_id,
+        table.product_group,
+        table.operator,
+        table.discount_percent,
+      ],
+      name: 'pk_order_participant_tiers',
+    }),
+    pgPolicy('order_participant_tiers_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_participant_tiers_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_participant_tiers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('order_participant_tiers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_order_participant_tiers_operator',
+      sql`(operator)::text = ANY ((ARRAY['>='::character varying, '<='::character varying, '>'::character varying, '<'::character varying, '='::character varying])::text[])`,
+    ),
+    check('ck_order_participant_tiers_percent', sql`(percent >= 0) AND (percent <= 1000000)`),
+    check(
+      'ck_order_participant_tiers_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
   ],
 )
 
@@ -1173,6 +1231,64 @@ export const stock_locations = pgTable(
     pgPolicy('stock_locations_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('stock_locations_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_stock_locations_pai', sql`(parent_id IS NULL) OR (parent_id <> id)`),
+  ],
+)
+
+export const commission_closings = pgTable(
+  'commission_closings',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    period_start: date().notNull(),
+    period_end: date().notNull(),
+    status: varchar({ length: 10 }).default('open').notNull(),
+    closed_at: timestamp({ withTimezone: true, mode: 'string' }),
+    closed_by: uuid(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_commission_closings_situacao').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.status.asc().nullsLast().op('uuid_ops'),
+      table.period_end.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('ux_commission_closings_periodo').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.period_start.asc().nullsLast().op('uuid_ops'),
+      table.period_end.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'commission_closings_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.closed_by],
+      foreignColumns: [employees.id],
+      name: 'commission_closings_closed_by_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_commission_closings' }),
+    pgPolicy('commission_closings_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('commission_closings_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('commission_closings_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('commission_closings_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_commission_closings_status',
+      sql`(status)::text = ANY ((ARRAY['open'::character varying, 'closed'::character varying])::text[])`,
+    ),
+    check('ck_commission_closings_periodo', sql`period_end >= period_start`),
+    check(
+      'ck_commission_closings_carimbo',
+      sql`((status)::text = 'closed'::text) = (closed_at IS NOT NULL)`,
+    ),
   ],
 )
 
@@ -1418,6 +1534,99 @@ export const stock_movements = pgTable(
   ],
 )
 
+export const order_participants = pgTable(
+  'order_participants',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    order_id: uuid().notNull(),
+    role: varchar({ length: 12 }).notNull(),
+    employee_id: uuid(),
+    partner_id: uuid(),
+    percent: integer().notNull(),
+    is_principal: boolean().default(false).notNull(),
+    valid_from: date(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_order_participants_colaborador')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.employee_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(employee_id IS NOT NULL)`),
+    index('ix_order_participants_documento').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_order_participants_profissional')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.partner_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(partner_id IS NOT NULL)`),
+    uniqueIndex('ux_order_participants_pessoa').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+      table.role.asc().nullsLast().op('uuid_ops'),
+      table.employee_id.asc().nullsLast().op('text_ops'),
+      table.partner_id.asc().nullsLast().op('text_ops'),
+    ),
+    uniqueIndex('ux_order_participants_principal')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.order_id.asc().nullsLast().op('uuid_ops'),
+        table.role.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`is_principal`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_participants_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'order_participants_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'order_participants_partner_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_order_participants_order',
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_order_participants' }),
+    pgPolicy('order_participants_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_participants_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_participants_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('order_participants_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_order_participants_role',
+      sql`(role)::text = ANY ((ARRAY['attendant'::character varying, 'professional'::character varying])::text[])`,
+    ),
+    check(
+      'ck_order_participants_pessoa_do_papel',
+      sql`(((role)::text = 'attendant'::text) AND (employee_id IS NOT NULL) AND (partner_id IS NULL)) OR (((role)::text = 'professional'::text) AND (partner_id IS NOT NULL) AND (employee_id IS NULL))`,
+    ),
+    check('ck_order_participants_percent', sql`(percent >= 0) AND (percent <= 1000000)`),
+  ],
+)
+
 export const quote_service_items = pgTable(
   'quote_service_items',
   {
@@ -1540,6 +1749,159 @@ export const order_service_items = pgTable(
   ],
 )
 
+export const commission_tiers = pgTable(
+  'commission_tiers',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    employee_id: uuid(),
+    partner_id: uuid(),
+    product_group: varchar({ length: 60 }),
+    percent: integer().notNull(),
+    discount_percent: integer().default(0).notNull(),
+    operator: varchar({ length: 2 }).default('<=').notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_commission_tiers_colaborador')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.employee_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(employee_id IS NOT NULL)`),
+    index('ix_commission_tiers_profissional')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.partner_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(partner_id IS NOT NULL)`),
+    uniqueIndex('ux_commission_tiers_condicao').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('int4_ops'),
+      table.employee_id.asc().nullsLast().op('int4_ops'),
+      table.partner_id.asc().nullsLast().op('text_ops'),
+      table.product_group.asc().nullsLast().op('text_ops'),
+      table.operator.asc().nullsLast().op('int4_ops'),
+      table.discount_percent.asc().nullsLast().op('text_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'commission_tiers_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'commission_tiers_employee_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'commission_tiers_partner_id_fkey',
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_commission_tiers' }),
+    pgPolicy('commission_tiers_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('commission_tiers_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('commission_tiers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('commission_tiers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_commission_tiers_uma_pessoa', sql`num_nonnulls(employee_id, partner_id) = 1`),
+    check('ck_commission_tiers_percent', sql`(percent >= 0) AND (percent <= 1000000)`),
+    check(
+      'ck_commission_tiers_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check(
+      'ck_commission_tiers_operator',
+      sql`(operator)::text = ANY ((ARRAY['>='::character varying, '<='::character varying, '>'::character varying, '<'::character varying, '='::character varying])::text[])`,
+    ),
+  ],
+)
+
+export const commission_closing_entries = pgTable(
+  'commission_closing_entries',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    closing_id: uuid().notNull(),
+    employee_id: uuid(),
+    partner_id: uuid(),
+    source_type: varchar({ length: 20 }).notNull(),
+    source_id: uuid().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    base_cents: bigint({ mode: 'number' }).notNull(),
+    percent: integer().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_commission_closing_entries_fechamento').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.closing_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('ux_commission_closing_entries_origem').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.source_type.asc().nullsLast().op('uuid_ops'),
+      table.source_id.asc().nullsLast().op('text_ops'),
+      table.employee_id.asc().nullsLast().op('uuid_ops'),
+      table.partner_id.asc().nullsLast().op('text_ops'),
+    ),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'commission_closing_entries_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'commission_closing_entries_partner_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.closing_id],
+      foreignColumns: [commission_closings.id, commission_closings.tenant_id],
+      name: 'fk_commission_closing_entries_closing',
+    }),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'commission_closing_entries_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_commission_closing_entries' }),
+    pgPolicy('commission_closing_entries_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('commission_closing_entries_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('commission_closing_entries_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('commission_closing_entries_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_commission_closing_entries_uma_pessoa',
+      sql`num_nonnulls(employee_id, partner_id) = 1`,
+    ),
+    check(
+      'ck_commission_closing_entries_source',
+      sql`(source_type)::text = ANY ((ARRAY['order'::character varying, 'technical_reserve'::character varying])::text[])`,
+    ),
+    check(
+      'ck_commission_closing_entries_valores',
+      sql`(base_cents >= 0) AND (amount_cents >= 0) AND ((percent >= 0) AND (percent <= 1000000))`,
+    ),
+  ],
+)
+
 export const activities = pgTable(
   'activities',
   {
@@ -1600,6 +1962,87 @@ export const activities = pgTable(
       sql`(kind)::text = ANY ((ARRAY['call'::character varying, 'meeting'::character varying, 'email'::character varying, 'task'::character varying])::text[])`,
     ),
     check('ck_activities_title_nao_vazio', sql`length(btrim((title)::text)) > 0`),
+  ],
+)
+
+export const technical_reserves = pgTable(
+  'technical_reserves',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    order_id: uuid().notNull(),
+    partner_id: uuid().notNull(),
+    kind: varchar({ length: 12 }).default('project').notNull(),
+    status: varchar({ length: 10 }).default('active').notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    product_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    service_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    issued_at: date().default(sql`CURRENT_DATE`).notNull(),
+    note: varchar({ length: 200 }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_technical_reserves_documento').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_technical_reserves_profissional').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.partner_id.asc().nullsLast().op('uuid_ops'),
+      table.issued_at.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('ux_technical_reserves_ativa')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.order_id.asc().nullsLast().op('uuid_ops'),
+        table.partner_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`((status)::text = 'active'::text)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'technical_reserves_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'technical_reserves_partner_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_technical_reserves_order',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_technical_reserves' }),
+    pgPolicy('technical_reserves_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('technical_reserves_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('technical_reserves_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('technical_reserves_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_technical_reserves_nao_negativo',
+      sql`(product_cents >= 0) AND (service_cents >= 0) AND (total_cents >= 0)`,
+    ),
+    check('ck_technical_reserves_total', sql`total_cents = (product_cents + service_cents)`),
+    check(
+      'ck_technical_reserves_kind',
+      sql`(kind)::text = ANY ((ARRAY['project'::character varying, 'standalone'::character varying])::text[])`,
+    ),
+    check(
+      'ck_technical_reserves_status',
+      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
   ],
 )
 
