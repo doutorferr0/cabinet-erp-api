@@ -78,37 +78,6 @@ export const sales_return_number_seq = pgSequence('sales_return_number_seq', {
   cycle: false,
 })
 
-export const tenants = pgTable(
-  'tenants',
-  {
-    id: uuid().defaultRandom().primaryKey().notNull(),
-    code: varchar({ length: 20 }).notNull(),
-    name: varchar({ length: 160 }).notNull(),
-    cnpj: varchar({ length: 14 }),
-    active: boolean().default(true).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    organization_id: uuid().notNull(),
-    features: text().array().default(['']).notNull(),
-  },
-  (table) => [
-    index('ix_tenants_organization').using(
-      'btree',
-      table.organization_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    foreignKey({
-      columns: [table.organization_id],
-      foreignColumns: [organizations.id],
-      name: 'tenants_organization_id_fkey',
-    }),
-    unique('tenants_code_key').on(table.code),
-    check(
-      'ck_tenants_features',
-      sql`features <@ ARRAY['suppliers'::text, 'professionals'::text, 'employees'::text]`,
-    ),
-  ],
-)
-
 export const schema_migrations = pgTable('schema_migrations', {
   versao: text().primaryKey().notNull(),
   sha256: text().notNull(),
@@ -687,6 +656,49 @@ export const finishes = pgTable(
     check(
       'ck_finishes_secundario_completo',
       sql`(application_secondary IS NULL) OR (name_secondary IS NOT NULL)`,
+    ),
+  ],
+)
+
+export const tenants = pgTable(
+  'tenants',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    code: varchar({ length: 20 }).notNull(),
+    name: varchar({ length: 160 }).notNull(),
+    cnpj: varchar({ length: 14 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    organization_id: uuid().notNull(),
+    features: text().array().default(['']).notNull(),
+    legal_name: varchar({ length: 160 }),
+    state_registration: varchar({ length: 30 }),
+    address_zip_code: varchar({ length: 9 }),
+    address_street: varchar({ length: 160 }),
+    address_number: varchar({ length: 20 }),
+    address_complement: varchar({ length: 80 }),
+    address_district: varchar({ length: 80 }),
+    address_city: varchar({ length: 80 }),
+    address_state: varchar({ length: 2 }),
+    phone: varchar({ length: 30 }),
+    email: varchar({ length: 160 }),
+    logo_url: text(),
+  },
+  (table) => [
+    index('ix_tenants_organization').using(
+      'btree',
+      table.organization_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.organization_id],
+      foreignColumns: [organizations.id],
+      name: 'tenants_organization_id_fkey',
+    }),
+    unique('tenants_code_key').on(table.code),
+    check(
+      'ck_tenants_features',
+      sql`features <@ ARRAY['suppliers'::text, 'professionals'::text, 'employees'::text]`,
     ),
   ],
 )
