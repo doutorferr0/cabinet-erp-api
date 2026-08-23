@@ -272,6 +272,23 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
     ['DESIGN', 'Designer de Interiores'],
     ['ENG', 'Engenheiro(a)'],
   ],
+  // As três do G11 (`0052`). A guarda descrita acima funcionou como projetada:
+  // acrescentar o kind em `KINDS` deixou ESTE arquivo sem compilar até a semente
+  // existir — a lista de lá e a de cá não podem divergir em silêncio.
+  TIPO_LINHA: [
+    ['PREM', 'Premium'],
+    ['STD', 'Standard'],
+    ['ECO', 'Econômica'],
+  ],
+  CLASSIFICACAO: [
+    ['A', 'Curva A — giro alto'],
+    ['B', 'Curva B — giro médio'],
+    ['C', 'Curva C — giro baixo'],
+  ],
+  DESIGNER: [
+    ['MILAN', 'Linha Milano'],
+    ['NORD', 'Linha Nórdica'],
+  ],
 }
 
 /** Achatado para a inserção — a forma de tabela que o `INSERT` pede. */

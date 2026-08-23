@@ -159,6 +159,19 @@ export const KINDS = [
   'CATEGORIA_CLIENTE',
   'ORGAO_REGISTRO',
   'CATEGORIA_PROFISSIONAL',
+  // G11 (issue #117), vol. 01 do comparativo — as três listas do cadastro de
+  // PEÇA que faltavam ao lado de `TIPO_PECA`, que já estava aqui. As colunas que
+  // as consomem (`products.line_type_id`/`classification_id`/`designer_id`) são
+  // da `0052`.
+  //
+  // **Este pedaço do G11 não espera a faixa de contrato do web, e é por desenho:**
+  // `CatalogLookupDto.kind` é `string` livre (ADR-011), então kind novo é LINHA
+  // nesta constante, nunca schema novo. É a única porta do sistema que aceita
+  // recurso novo sem PR no front — e a razão de a leitura de kind desconhecido
+  // ser 200 vazio em vez de 400.
+  'TIPO_LINHA',
+  'CLASSIFICACAO',
+  'DESIGNER',
 ] as const
 
 export type Kind = (typeof KINDS)[number]
