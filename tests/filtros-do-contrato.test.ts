@@ -282,6 +282,64 @@ async function pedir(caminho: string, consulta: string) {
   return app.inject({ method: 'GET', url: url(caminho, consulta), headers: { cookie } })
 }
 
+/**
+ * Operações publicadas no contrato que AINDA não têm handler — respondem 501.
+ *
+ * Os casos de COMPORTAMENTO deste arquivo perguntam ao servidor como ele recusa,
+ * e 501 não é recusa: é ausência. Cobrar `400 filtro-invalido` de um handler que
+ * não existe mede o `operationResolver`, não o recurso — e o pior é que a
+ * mensagem do 400 varia por acidente: dez destas respondem **400 por `from`/`month`
+ * obrigatório ausente** (a validação de querystring roda antes do handler) e
+ * `GetStockAgingReport`, que não tem obrigatório, chega ao 501. Três respostas
+ * diferentes para a mesma causa única.
+ *
+ * Quem tem handler continua sendo cobrado por tudo. Esta lista é a mesma dívida
+ * que `cobertura-do-contrato.test.ts` e `inventario-de-501.test.ts` já nomeiam,
+ * com os mesmos donos — **issue #101** (serviço, web#308) e **issue #111**
+ * (relatórios, web#314), as duas herdadas pelo `sync:contract` da api#103.
+ *
+ * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
+ */
+const SEM_HANDLER_AINDA: readonly string[] = [
+  'CreateService',
+  'GetAbcCurveReport',
+  'GetBirthdaysReport',
+  'GetProductsSoldReport',
+  'GetProfessionalRankingReport',
+  'GetQuoteVsStockReport',
+  'GetSalesComparisonReport',
+  'GetSalespersonReport',
+  'GetStockAgingReport',
+  'GetStockValuationReport',
+  'GetSupplierMovementReport',
+  'ListServices',
+  'UpdateService',
+  // Terceira leva herdada nesta PR: o ciclo do documento.
+  'ListOrderProfessionalHistory',
+]
+
+/**
+ * Campos que o contrato publica e o servidor ainda NÃO serve, com o motivo.
+ *
+ * `workId` e `workName` chegaram com a `web#306` (a obra no documento), nos DOIS
+ * documentos e nas DUAS whitelists (`filters` e `sortBy`) — quatro entradas para
+ * uma dívida só. E **não há coluna para eles**: nenhuma migração criou
+ * `quotes.work_id` nem `orders.work_id`, conferido com `grep -rn work_id
+ * migrations/`. Ordenar ou filtrar por um `LEFT JOIN works` que não existe não é
+ * ajuste de whitelist — é o trilho da obra no documento inteiro (migração,
+ * escrita e leitura).
+ *
+ * Ficam aqui em vez de virar linha no `MapaDeCampos` de propósito: a linha lá
+ * faria `sortBy=workName` responder **200 ordenando por nada**, que é pior que o
+ * 400 honesto de hoje — o 400 diz que a promessa não é cumprida; o 200 mente.
+ */
+const CAMPOS_NAO_SERVIDOS: readonly string[] = [
+  'ListOrders.workId',
+  'ListOrders.workName',
+  'ListQuotes.workId',
+  'ListQuotes.workName',
+]
+
 describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
   it('acha as listagens, e quantas publicam `filters`', () => {
     // Piso de leitura: se o formato mudar e a extração parar de casar, ela acha
@@ -329,11 +387,16 @@ describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
   })
 })
 
+/** As listagens que de fato têm handler — as outras respondem 501. */
+function servidas(todas: typeof listagens) {
+  return todas.filter((l) => !SEM_HANDLER_AINDA.includes(l.operationId))
+}
+
 describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
   it('todas recusam com 400, e o corpo diz por quê', async () => {
     // Em série — ver o cabeçalho.
     const servindo: string[] = []
-    for (const listagem of listagens.filter((l) => l.whitelist === undefined)) {
+    for (const listagem of servidas(listagens).filter((l) => l.whitelist === undefined)) {
       const r = await pedir(listagem.caminho, condicao('name'))
       // **400 não basta, e isto foi medido:** com a regressão reintroduzida à
       // mão, `/api/activities` e `…/stock-movements` respondiam 400 por OUTRO
@@ -367,7 +430,7 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
     // isso que passaria calado: aceitar um parâmetro não publicado que não altera
     // o corpo é a metade do defeito que nenhuma medição de resultado pega.
     const servindo: string[] = []
-    for (const listagem of listagens.filter((l) => l.whitelist === undefined)) {
+    for (const listagem of servidas(listagens).filter((l) => l.whitelist === undefined)) {
       const r = await pedir(listagem.caminho, 'joinOperator=or')
       if (r.statusCode !== 400) servindo.push(`${listagem.operationId} → ${r.statusCode}`)
     }
@@ -378,8 +441,9 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
 describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
   it('todo campo declarado é aceito', async () => {
     const recusados: string[] = []
-    for (const listagem of listagens.filter((l) => l.whitelist !== undefined)) {
+    for (const listagem of servidas(listagens).filter((l) => l.whitelist !== undefined)) {
       for (const campo of listagem.whitelist as string[]) {
+        if (CAMPOS_NAO_SERVIDOS.includes(`${listagem.operationId}.${campo}`)) continue
         const r = await pedir(listagem.caminho, condicao(campo))
         if (r.statusCode !== 200) {
           recusados.push(
@@ -396,7 +460,7 @@ describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
   })
 
   it('campo fora dela é 400, com a whitelist na mensagem', async () => {
-    for (const listagem of listagens.filter((l) => l.whitelist !== undefined)) {
+    for (const listagem of servidas(listagens).filter((l) => l.whitelist !== undefined)) {
       const r = await pedir(listagem.caminho, condicao('campoQueNaoExiste'))
       expect(r.statusCode, `${listagem.operationId} aceitou campo inventado`).toBe(400)
       // A mensagem carrega a whitelist porque quem lê o 400 está montando a
@@ -493,7 +557,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(16)
+    ).toBe(29)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -518,15 +582,38 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
+      // --- os dez RELATÓRIOS (web#314), sem handler: issue #111 ----------------
+      //
+      // Entram nesta lista porque ela mede o CONTRATO, não o servidor — quem
+      // publica whitelist entra, tenha handler ou não. O que eles NÃO fazem é
+      // passar pelos casos de comportamento: `servidas()` os tira de lá, porque
+      // 501 não é recusa.
+      'GetAbcCurveReport',
+      'GetBirthdaysReport',
+      'GetProductsSoldReport',
+      'GetProfessionalRankingReport',
+      'GetQuoteVsStockReport',
+      'GetSalesComparisonReport',
+      'GetSalespersonReport',
+      'GetStockAgingReport',
+      'GetStockValuationReport',
+      'GetSupplierMovementReport',
+      // -------------------------------------------------------------------------
       'ListActivities',
       'ListCatalogLookups',
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
       'ListEmployees',
+      'ListOrderProfessionalHistory',
       'ListOrders',
       'ListPartnerContacts',
       'ListPartners',
+      // A `web#307` trouxe a condição de pagamento, e a whitelist (`name`,
+      // `active`, `installmentCount`) foi conferida campo a campo contra o
+      // `CAMPOS` de `src/modules/pagamento/consulta.ts` neste PR. `installmentCount`
+      // é DERIVADO e ordena assim mesmo — a consulta o materializa antes.
+      'ListPaymentTerms',
       'ListProducts',
       'ListQuotes',
       // A `web#292` trouxe a décima quarta, e ela passou por esta trava como as
@@ -534,6 +621,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // (`name`, `active`) foi conferida contra `CAMPOS_DE_PAPEL` em
       // `src/modules/papeis/rotas.ts` antes deste número subir.
       'ListRoles',
+      // Sem handler: issue #101 (web#308).
+      'ListServices',
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
@@ -542,8 +631,9 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
   })
 
   it('quem declara serve TODOS os campos declarados', async () => {
-    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+    for (const listagem of servidas(listagens).filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       for (const campo of listagem.ordenaveis as string[]) {
+        if (CAMPOS_NAO_SERVIDOS.includes(`${listagem.operationId}.${campo}`)) continue
         const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
         expect(
           r.statusCode,
@@ -556,12 +646,13 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
   it('campo fora dela é 400, com a whitelist na mensagem', async () => {
     // A mensagem carrega a lista porque quem lê o 400 está montando a tela e
     // precisa saber por qual campo dá para ordenar — mesma razão do §3.
-    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+    for (const listagem of servidas(listagens).filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       const r = await pedir(listagem.caminho, 'sortBy=campoQueNenhumRecursoPublica')
       expect(r.statusCode, `${listagem.operationId}: ${r.body}`).toBe(400)
       const problema = r.json() as { type?: string; detail?: string }
       expect(problema.type).toBe('urn:cabinet:erro:ordenacao-invalida')
       for (const campo of listagem.ordenaveis as string[]) {
+        if (CAMPOS_NAO_SERVIDOS.includes(`${listagem.operationId}.${campo}`)) continue
         expect(problema.detail, `${listagem.operationId} omitiu \`${campo}\` do 400`).toContain(
           campo,
         )
@@ -575,7 +666,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     // não publica). Aqui a sonda pergunta pelos campos que as OUTRAS listagens
     // declaram — nomes plausíveis, do mesmo vocabulário, que esta não publica.
     const universo = [...new Set(listagens.flatMap((l) => l.ordenaveis ?? []))]
-    for (const listagem of listagens.filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
+    for (const listagem of servidas(listagens).filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       const alheios = universo.filter((c) => !(listagem.ordenaveis as string[]).includes(c))
       for (const campo of alheios) {
         const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
@@ -585,6 +676,51 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
         ).toBe(400)
       }
     }
+  })
+
+  it('7. as allowlists não envelhecem caladas', async () => {
+    // Duas formas de virarem cobertura de mentira, e as duas são silenciosas.
+    //
+    // (a) A operação GANHOU handler e ninguém tirou o nome de `SEM_HANDLER_AINDA`
+    // — ela sai dos casos de comportamento para sempre.
+    //
+    // **A sonda mede 200, e não 501, e isso é a própria armadilha documentada em
+    // `SEM_HANDLER_AINDA` mordendo aqui:** dez destas nunca chegam ao handler sem
+    // `from`/`month`, então respondem 400 de validação e um "≠ 501" as acusaria
+    // todas, todo dia. Servida é a que RESPONDE — e sem handler nenhuma responde
+    // 200 a pedido nenhum.
+    //
+    // A medição rigorosa (gerar a querystring mínima do próprio contrato para
+    // alcançar o handler) já existe e mora em `tests/inventario-de-501.test.ts`;
+    // aqui basta o sinal grosso, porque quem paga a dívida mexe nos dois.
+    const jaServidas: string[] = []
+    for (const id of SEM_HANDLER_AINDA) {
+      const listagem = listagens.find((l) => l.operationId === id)
+      // Só as listagens são alcançáveis por esta sonda; `CreateService` e
+      // `UpdateService` são escrita e não aparecem em `listagens`.
+      if (listagem === undefined) continue
+      const r = await pedir(listagem.caminho, 'page=1')
+      if (r.statusCode === 200) jaServidas.push(`${id} → ${r.statusCode}`)
+    }
+    expect(
+      jaServidas.sort(),
+      'operação em SEM_HANDLER_AINDA que já NÃO responde 501 — a dívida foi paga, remova a linha',
+    ).toEqual([])
+
+    // (b) O campo passou a ser servido e a linha ficou. Mesma pergunta, feita ao
+    // servidor: se ele aceita ordenar, o `CAMPOS_NAO_SERVIDOS` está mentindo.
+    const jaAceitos: string[] = []
+    for (const entrada of CAMPOS_NAO_SERVIDOS) {
+      const [id, campo] = entrada.split('.')
+      const listagem = listagens.find((l) => l.operationId === id)
+      if (listagem === undefined) continue
+      const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo as string)}`)
+      if (r.statusCode === 200) jaAceitos.push(entrada)
+    }
+    expect(
+      jaAceitos.sort(),
+      'campo em CAMPOS_NAO_SERVIDOS que o servidor JÁ serve — remova a linha',
+    ).toEqual([])
   })
 
   it('a leitura do `sortBy` sabe reprovar (falsificada com descrições de mentira)', () => {

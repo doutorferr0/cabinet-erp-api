@@ -19,6 +19,7 @@
 import type { PoolClient } from 'pg'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, type Recorte, recortar } from '../../core/listagem/consulta.ts'
+import type { CarimboDoDocumento } from '../pagamento/documento.ts'
 
 /**
  * A whitelist que o contrato PUBLICA, palavra por palavra: "`sortBy` aceita
@@ -50,11 +51,19 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
        q.folder_number, q.closed_at::text AS closed_at,
        q.salesperson_id, pessoa.name AS salesperson_name,
        q.professional_id, prof.legal_name AS professional_name,
-       q.discount_mode, q.discount_percent`
+       q.discount_mode, q.discount_percent,
+       q.payment_term_id, cond.name AS payment_term_name,
+       q.policy_min_total_to_install_cents, q.policy_min_installment_cents,
+       q.policy_max_installments`
 
+// O nome da condição sai por JOIN, e não de coluna carimbada: o contrato o
+// descreve como o par `id`+`name` de `customerName`/`salespersonName`, que são
+// resolvidos. O que É carimbado é o PLANO e a POLÍTICA — o nome é rótulo, e
+// renomear a condição não muda o que o documento cobra nem quando.
 const DE = `FROM quotes q
        LEFT JOIN employees pessoa ON pessoa.id = q.salesperson_id
-       LEFT JOIN partners  prof   ON prof.id   = q.professional_id`
+       LEFT JOIN partners  prof   ON prof.id   = q.professional_id
+       LEFT JOIN payment_terms cond ON cond.id = q.payment_term_id`
 
 export type LinhaDaGrade = {
   id: string
@@ -69,16 +78,17 @@ export type LinhaDaGrade = {
   total_cents: string
 }
 
-export type LinhaDoDocumento = LinhaDaGrade & {
-  folder_number: string | null
-  closed_at: string | null
-  salesperson_id: string | null
-  salesperson_name: string | null
-  professional_id: string | null
-  professional_name: string | null
-  discount_mode: string
-  discount_percent: number
-}
+export type LinhaDoDocumento = LinhaDaGrade &
+  CarimboDoDocumento & {
+    folder_number: string | null
+    closed_at: string | null
+    salesperson_id: string | null
+    salesperson_name: string | null
+    professional_id: string | null
+    professional_name: string | null
+    discount_mode: string
+    discount_percent: number
+  }
 
 export type LinhaDeAmbiente = { code: string; name: string; sort_order: number }
 

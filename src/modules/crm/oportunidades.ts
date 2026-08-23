@@ -511,6 +511,21 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
         specs: null,
         environments: [],
         items: [],
+        // O orçamento nasce da oportunidade SEM plano de pagamento e SEM serviço,
+        // e as três chaves vêm assim mesmo: `paymentInstallments` e `serviceItems`
+        // são OBRIGATÓRIOS no `QuoteDetailDto`, e obrigatório ausente não é campo
+        // faltando — é a resposta inteira caindo com 500 no serializador do
+        // Fastify. Foi o que aconteceu aqui no `sync:contract` desta PR.
+        //
+        // `installmentPolicy` NÃO entra, e a ausência é o valor certo: carimbo que
+        // não foi feito não se inventa com a política vigente de hoje. Ver
+        // `src/modules/pagamento/documento.ts`.
+        paymentTermId: null,
+        paymentTermName: null,
+        paymentInstallments: [],
+        // Dívida herdada da web#308, dono na issue #101 — igual à de
+        // `paraDtoDoDocumento` no orçamento e no pedido.
+        serviceItems: [],
       })
     },
   }

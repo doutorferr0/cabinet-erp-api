@@ -403,6 +403,39 @@ export const services = pgTable(
   ],
 )
 
+export const installment_policy = pgTable(
+  'installment_policy',
+  {
+    tenant_id: uuid().primaryKey().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    min_total_to_install_cents: bigint({ mode: 'number' }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    min_installment_cents: bigint({ mode: 'number' }).notNull(),
+    max_installments: integer().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'installment_policy_tenant_id_fkey',
+    }),
+    pgPolicy('installment_policy_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('installment_policy_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('installment_policy_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('installment_policy_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_installment_policy_min_total', sql`min_total_to_install_cents >= 0`),
+    check('ck_installment_policy_min_parcela', sql`min_installment_cents >= 0`),
+    check('ck_installment_policy_teto', sql`max_installments >= 1`),
+  ],
+)
+
 export const org_role_permissions = pgTable(
   'org_role_permissions',
   {
@@ -685,6 +718,165 @@ export const stock_balances = pgTable(
     pgPolicy('stock_balances_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('stock_balances_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_stock_balances_reserva_nao_negativa', sql`quantity_allocated >= (0)::numeric`),
+  ],
+)
+
+export const payment_terms = pgTable(
+  'payment_terms',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_payment_terms_nome')
+      .using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`)
+      .where(sql`active`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'payment_terms_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_payment_terms' }),
+    pgPolicy('payment_terms_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('payment_terms_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('payment_terms_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('payment_terms_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_payment_terms_nome_nao_vazio', sql`btrim((name)::text) <> ''::text`),
+  ],
+)
+
+export const payment_term_installments = pgTable(
+  'payment_term_installments',
+  {
+    tenant_id: uuid().notNull(),
+    payment_term_id: uuid().notNull(),
+    number: integer().notNull(),
+    days_after_issue: integer().notNull(),
+    percent: integer(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'payment_term_installments_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_payment_term_installments_term',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.payment_term_id, table.number],
+      name: 'pk_payment_term_installments',
+    }),
+    pgPolicy('payment_term_installments_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('payment_term_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('payment_term_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('payment_term_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_payment_term_installments_numero', sql`number >= 1`),
+    check('ck_payment_term_installments_dias', sql`days_after_issue >= 0`),
+    check(
+      'ck_payment_term_installments_percent',
+      sql`(percent IS NULL) OR ((percent >= 0) AND (percent <= 1000000))`,
+    ),
+    check('ck_payment_term_installments_valor', sql`(amount_cents IS NULL) OR (amount_cents >= 0)`),
+    check('ck_payment_term_installments_um_modo', sql`(percent IS NULL) <> (amount_cents IS NULL)`),
+  ],
+)
+
+export const quote_installments = pgTable(
+  'quote_installments',
+  {
+    tenant_id: uuid().notNull(),
+    quote_id: uuid().notNull(),
+    number: integer().notNull(),
+    due_date: date().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'quote_installments_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.quote_id],
+      foreignColumns: [quotes.id, quotes.tenant_id],
+      name: 'fk_quote_installments_quote',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.quote_id, table.number],
+      name: 'pk_quote_installments',
+    }),
+    pgPolicy('quote_installments_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('quote_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('quote_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('quote_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_quote_installments_valor_positivo', sql`amount_cents > 0`),
+    check('ck_quote_installments_numero', sql`number >= 1`),
+  ],
+)
+
+export const order_installments = pgTable(
+  'order_installments',
+  {
+    tenant_id: uuid().notNull(),
+    order_id: uuid().notNull(),
+    number: integer().notNull(),
+    due_date: date().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_installments_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_order_installments_order',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.order_id, table.number],
+      name: 'pk_order_installments',
+    }),
+    pgPolicy('order_installments_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('order_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_order_installments_numero', sql`number >= 1`),
+    check('ck_order_installments_valor_positivo', sql`amount_cents > 0`),
   ],
 )
 
@@ -1460,212 +1652,6 @@ export const works = pgTable(
   ],
 )
 
-export const quotes = pgTable(
-  'quotes',
-  {
-    tenant_id: uuid().notNull(),
-    id: uuid().defaultRandom().notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    number: bigint({ mode: 'number' })
-      .default(sql`nextval('quote_number_seq'::regclass)`)
-      .notNull(),
-    series: varchar({ length: 10 }),
-    issued_at: date(),
-    expires_at: date(),
-    closed_at: date(),
-    customer_id: uuid().notNull(),
-    customer_name: varchar({ length: 160 }).notNull(),
-    project_name: varchar({ length: 200 }),
-    folder_number: varchar({ length: 30 }),
-    salesperson_id: uuid(),
-    professional_id: uuid(),
-    status: varchar({ length: 10 }).default('active').notNull(),
-    discount_mode: varchar({ length: 10 }).default('product').notNull(),
-    discount_percent: integer().default(0).notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_quotes_customer_name').using(
-      'btree',
-      sql`tenant_id`,
-      sql`sem_acento((customer_name)::text)`,
-    ),
-    index('ix_quotes_tenant_customer').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
-      table.customer_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    index('ix_quotes_tenant_issued_at').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('date_ops'),
-      table.issued_at.asc().nullsLast().op('uuid_ops'),
-    ),
-    index('ix_quotes_tenant_number').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
-      table.number.desc().nullsFirst().op('uuid_ops'),
-    ),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'quotes_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.customer_id],
-      foreignColumns: [partners.id],
-      name: 'quotes_customer_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.salesperson_id],
-      foreignColumns: [employees.id],
-      name: 'quotes_salesperson_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.professional_id],
-      foreignColumns: [partners.id],
-      name: 'quotes_professional_id_fkey',
-    }),
-    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_quotes' }),
-    unique('uq_quotes_number').on(table.number),
-    pgPolicy('quotes_del', {
-      as: 'permissive',
-      for: 'delete',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('quotes_sel', { as: 'permissive', for: 'select', to: ['public'] }),
-    pgPolicy('quotes_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('quotes_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    check(
-      'ck_quotes_status',
-      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
-    ),
-    check(
-      'ck_quotes_discount_mode',
-      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
-    ),
-    check(
-      'ck_quotes_discount_percent',
-      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
-    ),
-    check('ck_quotes_total_nao_negativo', sql`total_cents >= 0`),
-    check(
-      'ck_quotes_validade_depois_da_emissao',
-      sql`(expires_at IS NULL) OR (issued_at IS NULL) OR (expires_at >= issued_at)`,
-    ),
-  ],
-)
-
-export const orders = pgTable(
-  'orders',
-  {
-    tenant_id: uuid().notNull(),
-    id: uuid().defaultRandom().notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    number: bigint({ mode: 'number' })
-      .default(sql`nextval('order_number_seq'::regclass)`)
-      .notNull(),
-    series: varchar({ length: 10 }),
-    issued_at: date(),
-    closed_at: date(),
-    quote_id: uuid(),
-    customer_id: uuid().notNull(),
-    customer_name: varchar({ length: 160 }).notNull(),
-    project_name: varchar({ length: 200 }),
-    folder_number: varchar({ length: 30 }),
-    salesperson_id: uuid(),
-    professional_id: uuid(),
-    status: varchar({ length: 10 }).default('active').notNull(),
-    discount_mode: varchar({ length: 10 }).default('product').notNull(),
-    discount_percent: integer().default(0).notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_orders_customer_name').using(
-      'btree',
-      sql`tenant_id`,
-      sql`sem_acento((customer_name)::text)`,
-    ),
-    index('ix_orders_tenant_customer').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
-      table.customer_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    index('ix_orders_tenant_issued_at').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('date_ops'),
-      table.issued_at.asc().nullsLast().op('uuid_ops'),
-    ),
-    index('ix_orders_tenant_number').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('int8_ops'),
-      table.number.desc().nullsFirst().op('int8_ops'),
-    ),
-    uniqueIndex('uq_orders_quote')
-      .using(
-        'btree',
-        table.tenant_id.asc().nullsLast().op('uuid_ops'),
-        table.quote_id.asc().nullsLast().op('uuid_ops'),
-      )
-      .where(sql`(quote_id IS NOT NULL)`),
-    foreignKey({
-      columns: [table.salesperson_id],
-      foreignColumns: [employees.id],
-      name: 'orders_salesperson_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.professional_id],
-      foreignColumns: [partners.id],
-      name: 'orders_professional_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.tenant_id, table.quote_id],
-      foreignColumns: [quotes.id, quotes.tenant_id],
-      name: 'fk_orders_quote',
-    }),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'orders_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.customer_id],
-      foreignColumns: [partners.id],
-      name: 'orders_customer_id_fkey',
-    }),
-    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_orders' }),
-    unique('uq_orders_number').on(table.number),
-    pgPolicy('orders_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('orders_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('orders_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('orders_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check(
-      'ck_orders_status',
-      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
-    ),
-    check(
-      'ck_orders_discount_mode',
-      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
-    ),
-    check(
-      'ck_orders_discount_percent',
-      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
-    ),
-    check('ck_orders_total_nao_negativo', sql`total_cents >= 0`),
-  ],
-)
-
 export const quote_items = pgTable(
   'quote_items',
   {
@@ -1937,6 +1923,252 @@ export const crm_opportunities = pgTable(
     check(
       'ck_crm_opportunities_valor_nao_negativo',
       sql`(expected_value_cents IS NULL) OR (expected_value_cents >= 0)`,
+    ),
+  ],
+)
+
+export const quotes = pgTable(
+  'quotes',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' })
+      .default(sql`nextval('quote_number_seq'::regclass)`)
+      .notNull(),
+    series: varchar({ length: 10 }),
+    issued_at: date(),
+    expires_at: date(),
+    closed_at: date(),
+    customer_id: uuid().notNull(),
+    customer_name: varchar({ length: 160 }).notNull(),
+    project_name: varchar({ length: 200 }),
+    folder_number: varchar({ length: 30 }),
+    salesperson_id: uuid(),
+    professional_id: uuid(),
+    status: varchar({ length: 10 }).default('active').notNull(),
+    discount_mode: varchar({ length: 10 }).default('product').notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    payment_term_id: uuid(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    policy_min_total_to_install_cents: bigint({ mode: 'number' }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    policy_min_installment_cents: bigint({ mode: 'number' }),
+    policy_max_installments: integer(),
+  },
+  (table) => [
+    index('ix_quotes_customer_name').using(
+      'btree',
+      sql`tenant_id`,
+      sql`sem_acento((customer_name)::text)`,
+    ),
+    index('ix_quotes_payment_term').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.payment_term_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_quotes_tenant_customer').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.customer_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_quotes_tenant_issued_at').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.issued_at.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_quotes_tenant_number').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.number.desc().nullsFirst().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'quotes_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.customer_id],
+      foreignColumns: [partners.id],
+      name: 'quotes_customer_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.salesperson_id],
+      foreignColumns: [employees.id],
+      name: 'quotes_salesperson_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.professional_id],
+      foreignColumns: [partners.id],
+      name: 'quotes_professional_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_quotes_payment_term',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_quotes' }),
+    unique('uq_quotes_number').on(table.number),
+    pgPolicy('quotes_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('quotes_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('quotes_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('quotes_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_quotes_status',
+      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check(
+      'ck_quotes_discount_mode',
+      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
+    ),
+    check(
+      'ck_quotes_discount_percent',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_quotes_total_nao_negativo', sql`total_cents >= 0`),
+    check(
+      'ck_quotes_validade_depois_da_emissao',
+      sql`(expires_at IS NULL) OR (issued_at IS NULL) OR (expires_at >= issued_at)`,
+    ),
+    check(
+      'ck_quotes_carimbo_inteiro',
+      sql`((policy_min_total_to_install_cents IS NULL) = (policy_min_installment_cents IS NULL)) AND ((policy_min_total_to_install_cents IS NULL) = (policy_max_installments IS NULL))`,
+    ),
+  ],
+)
+
+export const orders = pgTable(
+  'orders',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' })
+      .default(sql`nextval('order_number_seq'::regclass)`)
+      .notNull(),
+    series: varchar({ length: 10 }),
+    issued_at: date(),
+    closed_at: date(),
+    quote_id: uuid(),
+    customer_id: uuid().notNull(),
+    customer_name: varchar({ length: 160 }).notNull(),
+    project_name: varchar({ length: 200 }),
+    folder_number: varchar({ length: 30 }),
+    salesperson_id: uuid(),
+    professional_id: uuid(),
+    status: varchar({ length: 10 }).default('active').notNull(),
+    discount_mode: varchar({ length: 10 }).default('product').notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    payment_term_id: uuid(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    policy_min_total_to_install_cents: bigint({ mode: 'number' }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    policy_min_installment_cents: bigint({ mode: 'number' }),
+    policy_max_installments: integer(),
+  },
+  (table) => [
+    index('ix_orders_customer_name').using(
+      'btree',
+      sql`tenant_id`,
+      sql`sem_acento((customer_name)::text)`,
+    ),
+    index('ix_orders_payment_term').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.payment_term_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_orders_tenant_customer').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.customer_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_orders_tenant_issued_at').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.issued_at.asc().nullsLast().op('date_ops'),
+    ),
+    index('ix_orders_tenant_number').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('int8_ops'),
+      table.number.desc().nullsFirst().op('uuid_ops'),
+    ),
+    uniqueIndex('uq_orders_quote')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.quote_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(quote_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.salesperson_id],
+      foreignColumns: [employees.id],
+      name: 'orders_salesperson_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.professional_id],
+      foreignColumns: [partners.id],
+      name: 'orders_professional_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.quote_id],
+      foreignColumns: [quotes.id, quotes.tenant_id],
+      name: 'fk_orders_quote',
+    }),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'orders_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.customer_id],
+      foreignColumns: [partners.id],
+      name: 'orders_customer_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_orders_payment_term',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_orders' }),
+    unique('uq_orders_number').on(table.number),
+    pgPolicy('orders_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('orders_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('orders_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('orders_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_orders_status',
+      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check(
+      'ck_orders_discount_mode',
+      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
+    ),
+    check(
+      'ck_orders_discount_percent',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_orders_total_nao_negativo', sql`total_cents >= 0`),
+    check(
+      'ck_orders_carimbo_inteiro',
+      sql`((policy_min_total_to_install_cents IS NULL) = (policy_min_installment_cents IS NULL)) AND ((policy_min_total_to_install_cents IS NULL) = (policy_max_installments IS NULL))`,
     ),
   ],
 )

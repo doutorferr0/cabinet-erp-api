@@ -50,11 +50,63 @@ import { describe, expect, it } from 'vitest'
  * implementação. `Record<achado, motivo>` e não lista de nomes: nome sozinho
  * envelhece mudo — mesma decisão de `tests/inventario-de-501.test.ts`.
  *
- * **VAZIO, e isso foi MEDIDO:** a `main` do `cabinet-erp-web` em 22/08/2026 não
- * tem caminho `/api/services`, nem schema com `Service` no nome, nem
- * `serviceItems` em documento de venda.
+ * **Estava VAZIO até 22/08/2026, e a guarda fez exatamente o que prometia:** a
+ * `web#308` publicou serviço no contrato, o `sync:contract` da api#103 (pagamento)
+ * o trouxe junto — o contrato é copiado INTEIRO — e este arquivo reprovou com os
+ * vinte achados abaixo, sem que ninguém tivesse tocado em serviço.
+ *
+ * **Repare no que ela pegou e que `cobertura-do-contrato.test.ts` NÃO pegaria:**
+ * as quatro linhas `prop:*.serviceItems`. As operações de orçamento e pedido
+ * existem, têm handler e respondem 200 — o campo é que ficaria vazio para sempre.
+ * Era o defeito descrito no cabeçalho, e ele aconteceu de verdade: no primeiro
+ * sync, `serviceItems` chegou como OBRIGATÓRIO no detalhe e o serializador do
+ * Fastify derrubou a criação de orçamento inteira com 500.
+ *
+ * Todos os vinte têm o mesmo dono — **issue #101** —, e o motivo diz o que falta
+ * em cada grupo. Quem a fechar esvazia este mapa.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  'operation:ListServices':
+    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
+  'operation:CreateService':
+    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
+  'operation:UpdateService':
+    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
+  'path:/api/services':
+    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
+  'path:/api/services/{id}':
+    'web#308 publicou a rota e o handler nao existe (responde 501). Dono: issue #101, que ja tem a 0034 com as tabelas prontas — falta so a camada HTTP.',
+  'schema:ServiceDto':
+    'Schema do cadastro de servico, sem handler que o produza. Dono: issue #101.',
+  'schema:ServiceWriteRequest':
+    'Schema do cadastro de servico, sem handler que o produza. Dono: issue #101.',
+  'schema:PagedResultOfServiceDto':
+    'Schema do cadastro de servico, sem handler que o produza. Dono: issue #101.',
+  'schema:QuoteServiceItemDto':
+    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
+  'schema:QuoteServiceItemWriteRequest':
+    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
+  'schema:OrderServiceItemDto':
+    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
+  'schema:OrderServiceItemWriteRequest':
+    'Schema da linha de servico no documento, sem leitura nem escrita no servidor. Dono: issue #101.',
+  'prop:QuoteDetailDto.serviceItems':
+    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
+  'prop:QuoteWriteRequest.serviceItems':
+    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
+  'prop:OrderDetailDto.serviceItems':
+    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
+  'prop:OrderWriteRequest.serviceItems':
+    'O documento aceita e devolve serviceItems, e o servidor emite SEMPRE lista vazia (ver paraDtoDoDocumento). E obrigatorio no contrato, entao omitir derrubaria a resposta inteira com 500. Dono: issue #101, que troca a lista fixa pela consulta a quote_service_items/order_service_items da 0034.',
+  'prop:QuoteServiceItemDto.serviceId':
+    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
+  'prop:QuoteServiceItemWriteRequest.serviceId':
+    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
+  'prop:OrderServiceItemDto.serviceId':
+    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
+  'prop:OrderServiceItemWriteRequest.serviceId':
+    'Campo da linha de servico que o servidor nunca le nem grava. Dono: issue #101.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']

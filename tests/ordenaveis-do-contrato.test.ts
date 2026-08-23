@@ -54,6 +54,7 @@ import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
 import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
 import { ORDENAVEIS as OBRAS } from '../src/modules/obras/rotas.ts'
 import { CAMPOS as ORCAMENTOS } from '../src/modules/orcamento/consulta.ts'
+import { CAMPOS as CONDICOES_DE_PAGAMENTO } from '../src/modules/pagamento/consulta.ts'
 import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
@@ -78,6 +79,7 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListEmployees: PESSOAS,
   ListOrders: PEDIDOS,
   ListPartnerContacts: CONTATOS,
+  ListPaymentTerms: CONDICOES_DE_PAGAMENTO,
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
   ListQuotes: ORCAMENTOS,
@@ -87,6 +89,56 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
 }
+
+/**
+ * Listagens do contrato cuja whitelist ainda não tem dono no servidor.
+ *
+ * Os dez RELATÓRIOS DE GESTÃO da `web#314`, herdados pelo `sync:contract` da
+ * api#103 — o contrato é copiado inteiro, e quem sincroniza herda o que o front
+ * publicou desde o último sync. As dez publicam `sortBy` e `pageSize`, então
+ * esta guarda as cobra como qualquer listagem; nenhuma tem handler (estão em
+ * `AINDA_SEM_HANDLER`), e sem handler não há `PlanoDeLista` a apontar.
+ *
+ * **Dono: issue #111.** Quem a fechar remove estas linhas no mesmo PR — a
+ * allowlist existe para dar dono à dívida, não para calá-la. Enquanto ela vive,
+ * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
+ */
+const AINDA_SEM_WHITELIST: readonly string[] = [
+  // `ListServices` (web#308, issue #101) — mesma dívida, outro trilho.
+  'ListServices',
+  // O histórico de profissional do pedido, do ciclo do documento — terceira leva
+  // herdada nesta PR, sem trilho no api ainda.
+  'ListOrderProfessionalHistory',
+  'GetAbcCurveReport',
+  'GetBirthdaysReport',
+  'GetProductsSoldReport',
+  'GetProfessionalRankingReport',
+  'GetQuoteVsStockReport',
+  'GetSalesComparisonReport',
+  'GetSalespersonReport',
+  'GetStockAgingReport',
+  'GetStockValuationReport',
+  'GetSupplierMovementReport',
+]
+
+/**
+ * Campos que o contrato publica na whitelist e o servidor ainda NÃO serve.
+ *
+ * `workName` chegou com a `web#306` (a obra no documento), nas duas listagens de
+ * documento — e **não existe coluna**: nenhuma migração criou `quotes.work_id`
+ * nem `orders.work_id` (`grep -rn work_id migrations/` não acha nada). Ordenar
+ * por um `LEFT JOIN works` inexistente não é ajuste de whitelist; é o trilho da
+ * obra no documento inteiro.
+ *
+ * **Não vira linha no `MapaDeCampos` de propósito.** A linha lá faria
+ * `sortBy=workName` responder 200 ordenando por nada — pior que o 400 de hoje,
+ * que ao menos diz a verdade: a promessa está publicada e não é cumprida.
+ *
+ * Sem trilho aberto. `tests/filtros-do-contrato.test.ts` carrega a mesma lista,
+ * com as quatro entradas (`filters` além de `sortBy`), e um caso que reprova
+ * quando o servidor passar a servir.
+ */
+const CAMPOS_NAO_SERVIDOS: readonly string[] = ['ListOrders.workName', 'ListQuotes.workName']
 
 type Listagem = { operationId: string; ordenaveis: string[] }
 
@@ -159,12 +211,26 @@ describe('1. a guarda alcança TODAS as listagens (a guarda se guarda)', () => {
     const fora = listagens
       .map((l) => l.operationId)
       .filter((id) => MAPA_DO_SERVIDOR[id] === undefined)
+      .filter((id) => !AINDA_SEM_WHITELIST.includes(id))
       .sort()
     expect(
       fora,
       'Listagem no contrato sem entrada em `MAPA_DO_SERVIDOR`. Aponte a operação ' +
         'para a constante que o `PlanoDeLista` dela entrega em `campos`.',
     ).toEqual([])
+  })
+
+  it('a allowlist não guarda dívida já paga nem operação que sumiu', () => {
+    // Duas formas de a allowlist envelhecer calada, e as duas fazem cobertura de
+    // mentira: a operação ganhou whitelist e ninguém tirou a linha daqui (e aí
+    // ela deixou de ser conferida sem que nada reprovasse), ou o caminho saiu do
+    // contrato e a entrada virou órfã.
+    const conhecidas = new Set(listagens.map((l) => l.operationId))
+    const paga = AINDA_SEM_WHITELIST.filter((id) => MAPA_DO_SERVIDOR[id] !== undefined)
+    expect(paga, 'entrada em AINDA_SEM_WHITELIST que JÁ tem mapa — remova a linha').toEqual([])
+
+    const orfas = AINDA_SEM_WHITELIST.filter((id) => !conhecidas.has(id))
+    expect(orfas, 'entrada em AINDA_SEM_WHITELIST para operação que sumiu do contrato').toEqual([])
   })
 
   it('o índice não guarda operação que o contrato não conhece mais', () => {
@@ -210,7 +276,9 @@ describe('2. mapa do servidor = whitelist do contrato, nos DOIS sentidos', () =>
       //   contrato promete `sortBy=customerName` e o servidor responde 400 com a
       //   whitelist velha na mensagem. Conserto: neste repositório, no mapa.
       const aMais = servidos.filter((c) => !publicados.includes(c))
-      const aMenos = publicados.filter((c) => !servidos.includes(c))
+      const aMenos = publicados
+        .filter((c) => !servidos.includes(c))
+        .filter((c) => !CAMPOS_NAO_SERVIDOS.includes(`${operationId}.${c}`))
 
       expect(
         aMais,

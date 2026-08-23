@@ -31,6 +31,7 @@ import { rotasDeEstoque } from '../../modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../../modules/estoque/saldos.ts'
 import { rotasDeObras } from '../../modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
+import { rotasDePagamento } from '../../modules/pagamento/rotas.ts'
 import { rotasDePapeis } from '../../modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../../modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../../modules/pessoas/rotas.ts'
@@ -201,6 +202,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeSaldos(),
     ...rotasDeParceiros(),
     ...rotasDeObras(),
+    ...rotasDePagamento(),
     ...rotasDeOrcamento(),
     ...rotasDeTarefas(),
     ...rotasDeCrm(),

@@ -67,6 +67,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Gerenciar depósitos',
     descricao: 'Criar, renomear e desativar os locais de estoque da empresa.',
   },
+  'pagamento:gerenciar': {
+    label: 'Gerenciar pagamento',
+    descricao: 'Condições de pagamento e os limites de parcelamento da empresa.',
+  },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',

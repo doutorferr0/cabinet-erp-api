@@ -78,6 +78,32 @@ export const TIPO = {
    */
   papelDeSistema: 'urn:cabinet:erro:papel-de-sistema',
   hierarquiaEmLaco: 'urn:cabinet:erro:hierarquia-em-laco',
+  /**
+   * Os TRÊS do parcelamento, e são três porque são três correções diferentes na
+   * tela — conflatá-las em `campos-invalidos` obrigaria a ler a frase, que é o
+   * que este vocabulário existe para impedir.
+   *
+   * **400 e não 409, e a escolha é do contrato, contra o que a api#103 propôs.**
+   * O par mais próximo é `hierarquiaEmLaco`: id bem formado cuja RELAÇÃO com o
+   * estado existente é inválida. O 409 daqui é para conflito com recurso que JÁ
+   * EXISTE (documento repetido, pedido já gerado); aqui não há segundo recurso —
+   * há um `paymentTermId` que não serve para ESTE documento.
+   */
+  valorNaoParcelavel: 'urn:cabinet:erro:valor-nao-parcelavel',
+  /**
+   * Vale nos DOIS lados, e é o único dos três assim: cadastrar a condição com
+   * mais parcelas que o teto, e escolher no documento uma que já as tenha. No
+   * cadastro ele NÃO é `fields[]` de propósito — o corpo está certo, a empresa é
+   * que não parcela tanto, e `fields[]` levaria a tela ao controle errado.
+   */
+  parcelasAcimaDoTeto: 'urn:cabinet:erro:parcelas-acima-do-teto',
+  /**
+   * O único que depende do TOTAL e do número de parcelas ao mesmo tempo: a mesma
+   * condição passa num documento e falha no outro. A tela não consegue prevê-lo
+   * filtrando o combo — ela precisa da recusa nomeada para explicar por que
+   * aquela condição não serve PARA ESTE documento.
+   */
+  parcelaAbaixoDoMinimo: 'urn:cabinet:erro:parcela-abaixo-do-minimo',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
   senhaFraca: 'urn:cabinet:erro:senha-fraca',
@@ -120,6 +146,9 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.codigoJaCadastrado]: 'Código já cadastrado',
   [TIPO.papelDeSistema]: 'Papel de sistema',
   [TIPO.hierarquiaEmLaco]: 'Hierarquia em laço',
+  [TIPO.valorNaoParcelavel]: 'Valor não parcelável',
+  [TIPO.parcelasAcimaDoTeto]: 'Parcelas acima do teto',
+  [TIPO.parcelaAbaixoDoMinimo]: 'Parcela abaixo do mínimo',
   [TIPO.naoEncontrado]: 'Não encontrado',
   [TIPO.senhaAtualInvalida]: 'Senha atual não confere',
   [TIPO.senhaFraca]: 'Senha fraca',

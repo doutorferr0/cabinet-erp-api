@@ -57,6 +57,18 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/orders/:id/cancel', 'orders'],
   ['/api/activities/:id/done', 'activities'],
   ['/api/crm/opportunities/:id/stage', 'crm_opportunities'],
+  // O ciclo do documento, herdado do `sync:contract` desta PR (sem trilho no api
+  // ainda). Caminho com trecho FIXO depois do parâmetro declara a sua tabela
+  // mesmo quando a resposta é óbvia — herdar do pai em silêncio é o que a guarda
+  // não distingue de esquecer.
+  //
+  // `TransferOrderProfessional` grava em `orders` porque é lá que o profissional
+  // do documento mora hoje (`orders.professional_id`); se o trilho criar tabela
+  // de histórico, a linha muda com ele.
+  ['/api/orders/:id/conclude', 'orders'],
+  ['/api/orders/:id/demo-return', 'orders'],
+  ['/api/orders/:id/professional', 'orders'],
+  ['/api/quotes/:id/revise', 'quotes'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],
@@ -71,11 +83,24 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/crm/opportunities', 'crm_opportunities'],
   ['/api/crm/pipelines', 'crm_pipelines'],
   ['/api/employees', 'employees'],
+  ['/api/installment-policy', 'installment_policy'],
   ['/api/orders', 'orders'],
+  ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],
   ['/api/products', 'products'],
   ['/api/quotes', 'quotes'],
   ['/api/roles', 'org_roles'],
+  // Herdado do `sync:contract` da api#103 (pagamento), não deste trilho: a
+  // `web#308` publicou `/api/services` e o handler ainda não existe — as três
+  // operações respondem 501, nomeadas em `AINDA_SEM_HANDLER` com dono na issue
+  // #101.
+  //
+  // A linha entra AGORA mesmo assim, e não junto com o handler, porque esta
+  // guarda varre o CONTRATO e não o mapa de rotas: caminho de mutação publicado
+  // sem entidade reprova aqui, tenha handler ou não. E é o que se quer — a
+  // tabela (`services`, da `0034`) já existe, então declarar cedo é barato e
+  // deixar para depois é o esquecimento que degrada o rastro em silêncio.
+  ['/api/services', 'services'],
   ['/api/stock-locations', 'stock_locations'],
   ['/api/tasks', 'tasks'],
   ['/api/todos', 'todos'],

@@ -45,6 +45,30 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
  */
 const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
 
+/**
+ * URNs que o contrato já declara e nenhum caminho do servidor emite AINDA.
+ *
+ * Diferente de `SO_DO_CLIENTE`, que é decisão permanente: estas são DÍVIDA, e a
+ * diferença tem de ficar visível — por isso lista própria, e não uma segunda
+ * entrada naquela constante.
+ *
+ * As três chegaram com o ciclo do documento (concluir pedido, devolver
+ * demonstração, revisar orçamento), publicado no web enquanto a PR de pagamento
+ * (api#103) estava aberta — a TERCEIRA leva herdada pelo mesmo `sync:contract`.
+ * As operações que as emitiriam estão em `AINDA_SEM_HANDLER` e respondem 501.
+ *
+ * **Elas NÃO entram em `TIPO`/`TITULO_POR_TIPO` de propósito.** Declarar o título
+ * de um erro que nenhum handler lança faria esta guarda ficar verde sem que nada
+ * fosse emitido — a tabela passaria a descrever intenção, não comportamento, e é
+ * exatamente isso que ela existe para impedir. Quem implementar o ciclo acrescenta
+ * as três ao vocabulário do servidor e remove estas linhas no mesmo PR.
+ */
+const AINDA_NAO_EMITIDAS: readonly string[] = [
+  'urn:cabinet:erro:demonstracao-em-aberto',
+  'urn:cabinet:erro:orcamento-ja-revisado',
+  'urn:cabinet:erro:transicao-invalida',
+]
+
 type Tabela = {
   /** URN → título canônico, tirado da coluna `title`. */
   titulos: Map<string, string>
@@ -142,7 +166,21 @@ describe('2. o que o servidor manda × o que o contrato escreve', () => {
 
   it('o servidor emite todo o vocabulário, menos o que é do CLIENTE', () => {
     const naoEmitidas = urns.filter((u) => u !== 'about:blank' && !DO_SERVIDOR.includes(u))
-    expect(naoEmitidas).toEqual([SO_DO_CLIENTE])
+    expect(naoEmitidas.sort()).toEqual([...AINDA_NAO_EMITIDAS, SO_DO_CLIENTE].sort())
+  })
+
+  it('a lista de dívida não guarda URN já emitida nem URN que sumiu do contrato', () => {
+    // Os dois jeitos de `AINDA_NAO_EMITIDAS` virar cobertura de mentira: o
+    // servidor passou a emitir e ninguém tirou a linha (e aí a URN deixou de ser
+    // conferida contra a tabela de títulos), ou o contrato removeu a URN e a
+    // entrada ficou órfã, afrouxando a igualdade do caso acima para sempre.
+    const jaEmitidas = AINDA_NAO_EMITIDAS.filter((u) => DO_SERVIDOR.includes(u))
+    expect(
+      jaEmitidas,
+      'URN em AINDA_NAO_EMITIDAS que o servidor JÁ emite — remova a linha',
+    ).toEqual([])
+    const orfas = AINDA_NAO_EMITIDAS.filter((u) => !urns.includes(u))
+    expect(orfas, 'URN em AINDA_NAO_EMITIDAS que sumiu do contrato').toEqual([])
   })
 })
 

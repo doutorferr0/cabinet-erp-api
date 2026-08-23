@@ -46,6 +46,14 @@ import {
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
 import {
+  apagarPlano,
+  blocoNoDto,
+  colunasDoCabecalho,
+  gravarPlano,
+  planoDe,
+  resolverBloco,
+} from '../pagamento/documento.ts'
+import {
   calcularTotais,
   DESCONTO_TOTAL,
   type ItemParaCalculo,
@@ -100,6 +108,11 @@ type CorpoDeEscrita = {
   professionalId?: string | null
   discountMode?: ModoDeDesconto
   discountPercent?: number
+  /**
+   * A condição de pagamento. Só o id viaja: o plano é do SERVIDOR — ver
+   * `src/modules/pagamento/documento.ts` para por que as parcelas não estão aqui.
+   */
+  paymentTermId?: string | null
   environments?: AmbienteDoCorpo[]
   items?: ItemDoCorpo[]
 }
@@ -153,6 +166,14 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
       const cliente = req.db as PoolClient
       const empresa = req.empresaAtiva as string
       const documento = await conferir(cliente, req.body as CorpoDeEscrita)
+      // DEPOIS de `conferir`, e não dentro: o plano se resolve contra o TOTAL, e
+      // o total só existe quando os itens já passaram pelo cálculo.
+      const bloco = await resolverBloco(
+        cliente,
+        (req.body as CorpoDeEscrita).paymentTermId,
+        documento.totalCents,
+        documento.issuedAt ?? hoje(),
+      )
 
       // O número vem do `DEFAULT nextval(...)` — nunca de `MAX(number)+1`, que é
       // como o legado dava o mesmo número a dois operadores simultâneos.
@@ -160,12 +181,15 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         `INSERT INTO quotes (tenant_id, series, issued_at, expires_at, closed_at,
                              customer_id, customer_name, project_name, folder_number,
                              salesperson_id, professional_id,
-                             discount_mode, discount_percent, total_cents)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
-        valoresDoCabecalho(empresa, documento),
+                             discount_mode, discount_percent, total_cents,
+                             payment_term_id, policy_min_total_to_install_cents,
+                             policy_min_installment_cents, policy_max_installments)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
+        [...valoresDoCabecalho(empresa, documento), ...colunasDoCabecalho(bloco)],
       )
       const id = rows[0]?.id as string
       await gravarCorpo(cliente, empresa, id, documento)
+      await gravarPlano(cliente, 'quote', empresa, id, bloco)
       return reply.code(201).send(await documentoInteiro(cliente, id))
     },
 
@@ -179,24 +203,38 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
       // documento não aceita alteração nenhuma, boa ou ruim.
       await exigirAtivo(cliente, id, 'Orçamento cancelado não aceita alteração.')
       const documento = await conferir(cliente, req.body as CorpoDeEscrita)
+      const bloco = await resolverBloco(
+        cliente,
+        (req.body as CorpoDeEscrita).paymentTermId,
+        documento.totalCents,
+        documento.issuedAt ?? hoje(),
+      )
 
       // PUT substitui o documento INTEIRO. `customer_name` é regravado com o
       // nome de agora: é a emissão que congela, e esta É a emissão corrente.
+      //
+      // O carimbo do pagamento é REFEITO junto, e é o que se quer: o total pode
+      // ter mudado nesta mesma gravação, e um plano velho sobre um total novo é
+      // um documento cujas parcelas não somam o que ele cobra.
       await cliente.query(
         `UPDATE quotes SET series = $2, issued_at = $3, expires_at = $4, closed_at = $5,
                            customer_id = $6, customer_name = $7, project_name = $8,
                            folder_number = $9, salesperson_id = $10, professional_id = $11,
                            discount_mode = $12, discount_percent = $13, total_cents = $14,
+                           payment_term_id = $15, policy_min_total_to_install_cents = $16,
+                           policy_min_installment_cents = $17, policy_max_installments = $18,
                            updated_at = now()
           WHERE id = $1`,
-        [id, ...valoresDoCabecalho(empresa, documento).slice(1)],
+        [id, ...valoresDoCabecalho(empresa, documento).slice(1), ...colunasDoCabecalho(bloco)],
       )
       // Apagar e regravar, e não casar linha a linha: o contrato diz que o PUT
       // substitui itens e ambientes junto, e casamento parcial ressuscitaria a
       // linha que o operador apagou na tela.
       await cliente.query('DELETE FROM quote_items WHERE quote_id = $1', [id])
       await cliente.query('DELETE FROM quote_environments WHERE quote_id = $1', [id])
+      await apagarPlano(cliente, 'quote', id)
       await gravarCorpo(cliente, empresa, id, documento)
+      await gravarPlano(cliente, 'quote', empresa, id, bloco)
       return reply.send(await documentoInteiro(cliente, id))
     },
 
@@ -226,8 +264,12 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
 async function documentoInteiro(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
   const cabecalho = await porId(cliente, id)
   if (cabecalho === undefined) throw naoEncontrado('Orçamento não encontrado.')
-  const [ambientes, itens] = await Promise.all([ambientesDe(cliente, id), itensDe(cliente, id)])
-  return paraDtoDoDocumento(cabecalho, ambientes, itens)
+  const [ambientes, itens, plano] = await Promise.all([
+    ambientesDe(cliente, id),
+    itensDe(cliente, id),
+    planoDe(cliente, 'quote', id),
+  ])
+  return { ...paraDtoDoDocumento(cabecalho, ambientes, itens), ...blocoNoDto(cabecalho, plano) }
 }
 
 /** Existe nesta empresa e não está cancelado. 404 antes de 409, nesta ordem. */
@@ -611,6 +653,16 @@ function paraDtoDoDocumento(
     professionalName: cabecalho.professional_name,
     discountMode: cabecalho.discount_mode,
     discountPercent: cabecalho.discount_percent,
+    // **Dívida HERDADA, e não deste trilho.** O contrato declara `serviceItems`
+    // como OBRIGATÓRIO no detalhe do documento, e o serializador do Fastify
+    // derruba a resposta inteira (500) quando um obrigatório não vem — foi
+    // exatamente o que aconteceu no primeiro `sync:contract` deste PR.
+    //
+    // A `0034` já criou `quote_service_items`/`order_service_items`; o que falta é
+    // a camada que lê e grava, e ela é da **issue #101**. Lista vazia é o valor
+    // HONESTO enquanto isso: nenhum documento tem serviço, porque nada os grava.
+    // Quem fechar a #101 troca esta linha pela consulta de verdade.
+    serviceItems: [],
     environments: ambientes.map((a) => ({ code: a.code, name: a.name, order: a.sort_order })),
     items: itens.map((item) => ({
       lineNumber: item.line_number,

@@ -18,6 +18,7 @@
 import type { PoolClient } from 'pg'
 import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, type Recorte, recortar } from '../../core/listagem/consulta.ts'
+import type { CarimboDoDocumento } from '../pagamento/documento.ts'
 
 /**
  * A whitelist que o contrato PUBLICA, palavra por palavra: "`sortBy` aceita
@@ -48,7 +49,10 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
        o.folder_number, o.closed_at::text AS closed_at,
        o.salesperson_id, pessoa.name AS salesperson_name,
        o.professional_id, prof.legal_name AS professional_name,
-       o.discount_mode, o.discount_percent`
+       o.discount_mode, o.discount_percent,
+       o.payment_term_id, cond.name AS payment_term_name,
+       o.policy_min_total_to_install_cents, o.policy_min_installment_cents,
+       o.policy_max_installments`
 
 /**
  * O `LEFT JOIN quotes` existe por um campo só, e o contrato diz por quê:
@@ -61,7 +65,8 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
 const DE = `FROM orders o
        LEFT JOIN quotes    orc    ON orc.id    = o.quote_id
        LEFT JOIN employees pessoa ON pessoa.id = o.salesperson_id
-       LEFT JOIN partners  prof   ON prof.id   = o.professional_id`
+       LEFT JOIN partners  prof   ON prof.id   = o.professional_id
+       LEFT JOIN payment_terms cond ON cond.id = o.payment_term_id`
 
 export type LinhaDaGrade = {
   id: string
@@ -76,17 +81,18 @@ export type LinhaDaGrade = {
   quote_id: string | null
 }
 
-export type LinhaDoDocumento = LinhaDaGrade & {
-  quote_number: string | null
-  folder_number: string | null
-  closed_at: string | null
-  salesperson_id: string | null
-  salesperson_name: string | null
-  professional_id: string | null
-  professional_name: string | null
-  discount_mode: string
-  discount_percent: number
-}
+export type LinhaDoDocumento = LinhaDaGrade &
+  CarimboDoDocumento & {
+    quote_number: string | null
+    folder_number: string | null
+    closed_at: string | null
+    salesperson_id: string | null
+    salesperson_name: string | null
+    professional_id: string | null
+    professional_name: string | null
+    discount_mode: string
+    discount_percent: number
+  }
 
 export type LinhaDeAmbiente = { code: string; name: string; sort_order: number }
 
@@ -227,6 +233,10 @@ export async function orcamentoParaConverter(
         discount_mode: string
         discount_percent: number
         total_cents: string
+        payment_term_id: string | null
+        policy_min_total_to_install_cents: string | null
+        policy_min_installment_cents: string | null
+        policy_max_installments: number | null
       }
       ambientes: LinhaDeAmbiente[]
       itens: LinhaDeItem[]
@@ -247,10 +257,16 @@ export async function orcamentoParaConverter(
     discount_mode: string
     discount_percent: number
     total_cents: string
+    payment_term_id: string | null
+    policy_min_total_to_install_cents: string | null
+    policy_min_installment_cents: string | null
+    policy_max_installments: number | null
   }>(
     `SELECT status, series, issued_at::text AS issued_at, closed_at::text AS closed_at,
             customer_id, customer_name, project_name, folder_number,
-            salesperson_id, professional_id, discount_mode, discount_percent, total_cents
+            salesperson_id, professional_id, discount_mode, discount_percent, total_cents,
+            payment_term_id, policy_min_total_to_install_cents,
+            policy_min_installment_cents, policy_max_installments
        FROM quotes WHERE id = $1`,
     [quoteId],
   )

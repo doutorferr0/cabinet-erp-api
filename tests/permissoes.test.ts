@@ -149,10 +149,25 @@ const alcancava = (papel: Papel, minimo: Papel): boolean =>
  * `depositos:gerenciar`, que nenhum template de fábrica concede — só
  * `Proprietário` e `Administrador` a alcançam, por `grants_all`. O caso seguinte
  * mede isso.
+ *
+ * `/api/payment-terms` e `/api/installment-policy` chegaram com a `web#307`
+ * (api#103) e seguem o mesmo desenho: exigem `pagamento:gerenciar`, que nenhum
+ * template concede. Escolher a condição num documento é `orcamento:editar`, o dia
+ * a dia de quem vende; MUDAR o teto de parcelas muda o que todo vendedor da
+ * empresa pode oferecer, e essa é outra decisão.
  */
 const NASCIDAS_DEPOIS: readonly string[] = [
+  '/api/installment-policy',
+  '/api/payment-terms',
   '/api/permissions',
+  // As duas HERDADAS pelo `sync:contract` da api#103, e não por este trilho:
+  // `/api/reports` (web#314, dez operações, issue #111) e `/api/services`
+  // (web#308, issue #101). As duas nascem FECHADAS porque não há decisão de
+  // produto sobre quem escreve — e em `/api/reports` isso custa nada, porque as
+  // dez são GET e esta coluna só governa escrita.
+  '/api/reports',
   '/api/roles',
+  '/api/services',
   '/api/stock-locations',
 ]
 
