@@ -67,6 +67,15 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:demonstracao-em-aberto',
   'urn:cabinet:erro:orcamento-ja-revisado',
   'urn:cabinet:erro:transicao-invalida',
+  // COMPRAS (G2), herdadas do `sync:contract` desta PR: a `web#316` publicou a
+  // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
+  // As quatro recusam operações de compra — fornecedor que não bate, item que já
+  // está numa ordem, ordem já enviada, faturamento mínimo do fornecedor — e não
+  // há o que recusar enquanto não há compra: as catorze operações respondem 501.
+  'urn:cabinet:erro:fornecedor-divergente',
+  'urn:cabinet:erro:item-ja-em-ordem',
+  'urn:cabinet:erro:ordem-ja-enviada',
+  'urn:cabinet:erro:faturamento-minimo-nao-atingido',
 ]
 
 type Tabela = {

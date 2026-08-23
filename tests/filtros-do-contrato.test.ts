@@ -93,6 +93,21 @@ type Listagem = {
    * dívida do CONTRATO, que mora no outro repo — ver §6.
    */
   ordenaveis: string[] | undefined
+  /**
+   * Os parâmetros de query que a operação declara OBRIGATÓRIOS, prontos para a URL.
+   *
+   * **Sem eles a sonda não alcança o handler, e mede outra coisa.** Os dez
+   * relatórios exigem `from`/`to` — ou `month` —, e o glue responde
+   * `400 querystring must have required property 'from'` ANTES de qualquer filtro.
+   * Enquanto eles estavam em `SEM_HANDLER_AINDA` isso não aparecia; agora que têm
+   * handler, ou a sonda manda os obrigatórios, ou ela mede a validação de
+   * querystring em dez operações e chama isso de "recusou pelo motivo errado".
+   *
+   * A recíproca é o que torna isto necessário e não conveniente: no dia em que um
+   * relatório passar a SERVIR `filters`, uma sonda sem obrigatórios continuaria
+   * vendo o 400 da validação e daria a regressão por corrigida.
+   */
+  obrigatorios: string
 }
 
 /**
@@ -101,14 +116,34 @@ type Listagem = {
  * "Listagem" = operação `GET` que publica `pageSize`. É o traço que o contrato
  * usa para as treze, e não uma lista de nomes mantida aqui.
  */
+type ParametroDoContrato = {
+  name?: string
+  description?: string
+  required?: boolean
+  schema?: { type?: string | string[]; format?: string; enum?: unknown[]; minimum?: number }
+}
+
+/**
+ * Um valor VÁLIDO para o parâmetro, escolhido pelo que o contrato DECLARA — nunca
+ * por uma tabela de nomes mantida à mão, que envelheceria calada no primeiro
+ * parâmetro obrigatório novo.
+ */
+function valorPlausivel(p: ParametroDoContrato): string {
+  const esquema = p.schema ?? {}
+  const tipos = Array.isArray(esquema.type) ? esquema.type : [esquema.type]
+  if (Array.isArray(esquema.enum) && esquema.enum.length > 0) return String(esquema.enum[0])
+  if (esquema.format === 'date') return p.name === 'to' ? '2026-12-31' : '2026-01-01'
+  if (esquema.format === 'uuid') return ID_INEXISTENTE
+  if (tipos.includes('integer') || tipos.includes('number')) return String(esquema.minimum ?? 1)
+  if (tipos.includes('boolean')) return 'false'
+  return 'x'
+}
+
 function listagensDoContrato(especificacao: string): Listagem[] {
   const spec = JSON.parse(especificacao) as {
     paths: Record<
       string,
-      Record<
-        string,
-        { operationId?: string; parameters?: { name?: string; description?: string }[] }
-      >
+      Record<string, { operationId?: string; parameters?: ParametroDoContrato[] }>
     >
   }
   const achadas: Listagem[] = []
@@ -125,6 +160,10 @@ function listagensDoContrato(especificacao: string): Listagem[] {
       whitelist:
         filtros === undefined ? undefined : whitelistDaDescricao(filtros.description ?? ''),
       ordenaveis: ordem === undefined ? undefined : ordenaveisDaDescricao(ordem.description ?? ''),
+      obrigatorios: parametros
+        .filter((p) => p.required === true && p.name !== undefined)
+        .map((p) => `${p.name}=${encodeURIComponent(valorPlausivel(p))}`)
+        .join('&'),
     })
   }
   return achadas
@@ -283,36 +322,49 @@ async function pedir(caminho: string, consulta: string) {
 }
 
 /**
+ * A mesma sonda, com os parâmetros OBRIGATÓRIOS da operação junto.
+ *
+ * Toda medição que precisa CHEGAR ao handler usa esta: sem eles, o glue responde
+ * pela validação do schema e a sonda mede a validação em vez do que foi medir.
+ */
+async function sondar(listagem: Listagem, consulta: string) {
+  const inteira = listagem.obrigatorios === '' ? consulta : `${listagem.obrigatorios}&${consulta}`
+  return pedir(listagem.caminho, inteira)
+}
+
+/**
  * Operações publicadas no contrato que AINDA não têm handler — respondem 501.
  *
  * Os casos de COMPORTAMENTO deste arquivo perguntam ao servidor como ele recusa,
  * e 501 não é recusa: é ausência. Cobrar `400 filtro-invalido` de um handler que
  * não existe mede o `operationResolver`, não o recurso — e o pior é que a
- * mensagem do 400 varia por acidente: dez destas respondem **400 por `from`/`month`
- * obrigatório ausente** (a validação de querystring roda antes do handler) e
- * `GetStockAgingReport`, que não tem obrigatório, chega ao 501. Três respostas
- * diferentes para a mesma causa única.
+ * mensagem do 400 varia por acidente: quem tem query obrigatório responde **400
+ * pela validação de querystring**, que roda antes do handler, e quem não tem chega
+ * ao 501 — duas respostas para a mesma causa única.
+ *
+ * **A metade da armadilha que era dos relatórios sumiu, e por conserto e não por
+ * sorte:** eles ganharam handler nesta PR e saíram desta lista, e a sonda passou a
+ * mandar os obrigatórios do próprio contrato (`Listagem.obrigatorios`). Não é mais
+ * o 501 que os salva de serem medidos errado — é a sonda chegar onde precisa.
  *
  * Quem tem handler continua sendo cobrado por tudo. Esta lista é a mesma dívida
  * que `cobertura-do-contrato.test.ts` e `inventario-de-501.test.ts` já nomeiam,
- * com os mesmos donos — **issue #101** (serviço, web#308) e **issue #111**
- * (relatórios, web#314), as duas herdadas pelo `sync:contract` da api#103.
+ * com os mesmos donos — **issue #101** (serviço, web#308) e o trilho de COMPRAS
+ * (web#316), este último sem issue aberta no api ainda.
  *
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
   'CreateService',
-  'GetAbcCurveReport',
-  'GetBirthdaysReport',
-  'GetProductsSoldReport',
-  'GetProfessionalRankingReport',
-  'GetQuoteVsStockReport',
-  'GetSalesComparisonReport',
-  'GetSalespersonReport',
-  'GetStockAgingReport',
-  'GetStockValuationReport',
-  'GetSupplierMovementReport',
   'ListServices',
+  // COMPRAS (G2), herdadas do `sync:contract` desta PR — a `web#316` publicou a
+  // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
+  // Sem módulo no api: `git grep` por `purchase` em `src/` devolve zero fora do
+  // contrato gerado.
+  'ListPurchaseRequests',
+  'ListPurchaseOrders',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
   'UpdateService',
   // Terceira leva herdada nesta PR: o ciclo do documento.
   'ListOrderProfessionalHistory',
@@ -338,6 +390,17 @@ const CAMPOS_NAO_SERVIDOS: readonly string[] = [
   'ListOrders.workName',
   'ListQuotes.workId',
   'ListQuotes.workName',
+  // O ciclo do documento, herdado do `sync:contract` desta PR (a `main` do web
+  // publicou compras e o ciclo juntos):
+  //
+  // - `status` TEM coluna em `orders` e é uma linha no `MapaDeCampos` — mas ligá-la
+  //   sozinha deixaria a tela oferecendo metade do painel que o contrato desenha,
+  //   e a metade que falta é a que distingue os documentos.
+  // - `type` NÃO tem coluna: pedido de venda e pedido de compra são tabelas
+  //   diferentes neste servidor, e o campo pressupõe a fusão que o trilho de
+  //   compras (`web#316`) ainda vai decidir.
+  'ListOrders.status',
+  'ListOrders.type',
 ]
 
 describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
@@ -397,7 +460,7 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
     // Em série — ver o cabeçalho.
     const servindo: string[] = []
     for (const listagem of servidas(listagens).filter((l) => l.whitelist === undefined)) {
-      const r = await pedir(listagem.caminho, condicao('name'))
+      const r = await sondar(listagem, condicao('name'))
       // **400 não basta, e isto foi medido:** com a regressão reintroduzida à
       // mão, `/api/activities` e `…/stock-movements` respondiam 400 por OUTRO
       // motivo — `name` não está na whitelist de `sortBy` deles, então saía
@@ -431,7 +494,7 @@ describe('2. quem NÃO publica `filters` recusa em voz alta', () => {
     // o corpo é a metade do defeito que nenhuma medição de resultado pega.
     const servindo: string[] = []
     for (const listagem of servidas(listagens).filter((l) => l.whitelist === undefined)) {
-      const r = await pedir(listagem.caminho, 'joinOperator=or')
+      const r = await sondar(listagem, 'joinOperator=or')
       if (r.statusCode !== 400) servindo.push(`${listagem.operationId} → ${r.statusCode}`)
     }
     expect(servindo.sort()).toEqual([])
@@ -444,7 +507,7 @@ describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
     for (const listagem of servidas(listagens).filter((l) => l.whitelist !== undefined)) {
       for (const campo of listagem.whitelist as string[]) {
         if (CAMPOS_NAO_SERVIDOS.includes(`${listagem.operationId}.${campo}`)) continue
-        const r = await pedir(listagem.caminho, condicao(campo))
+        const r = await sondar(listagem, condicao(campo))
         if (r.statusCode !== 200) {
           recusados.push(
             `${listagem.operationId}.${campo} → ${r.statusCode} ${r.body.slice(0, 120)}`,
@@ -461,7 +524,7 @@ describe('3. quem publica serve EXATAMENTE a whitelist do contrato', () => {
 
   it('campo fora dela é 400, com a whitelist na mensagem', async () => {
     for (const listagem of servidas(listagens).filter((l) => l.whitelist !== undefined)) {
-      const r = await pedir(listagem.caminho, condicao('campoQueNaoExiste'))
+      const r = await sondar(listagem, condicao('campoQueNaoExiste'))
       expect(r.statusCode, `${listagem.operationId} aceitou campo inventado`).toBe(400)
       // A mensagem carrega a whitelist porque quem lê o 400 está montando a
       // chamada e precisa saber o que PODE pedir, sem abrir o contrato.
@@ -557,7 +620,13 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(29)
+      // 29 -> 33 no `sync:contract` desta PR: quatro listagens de COMPRAS
+      // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
+      // reposição). O número é cobrado por IGUALDADE de propósito: cobertura que
+      // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
+      // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
+      // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
+    ).toBe(33)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -582,23 +651,26 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
-      // --- os dez RELATÓRIOS (web#314), sem handler: issue #111 ----------------
-      //
-      // Entram nesta lista porque ela mede o CONTRATO, não o servidor — quem
-      // publica whitelist entra, tenha handler ou não. O que eles NÃO fazem é
-      // passar pelos casos de comportamento: `servidas()` os tira de lá, porque
-      // 501 não é recusa.
+      // OS DEZ RELATÓRIOS (`web#314`), que ganharam handler nesta PR. Eles caem
+      // nesta guarda por publicarem `pageSize`, e isso é correto: relatório
+      // PAGINA, e por paginar precisa dizer por onde ordena — sem `sortBy`
+      // declarado, a coluna que a tela desenhar clicável vira 400 no clique. A
+      // whitelist de cada um é conferida por IGUALDADE contra o `MapaDeCampos` do
+      // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
+      // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
+      // módulo no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
+      'GetPurchaseArrivalForecast',
+      'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
       'GetSalesComparisonReport',
       'GetSalespersonReport',
       'GetStockAgingReport',
       'GetStockValuationReport',
       'GetSupplierMovementReport',
-      // -------------------------------------------------------------------------
       'ListActivities',
       'ListCatalogLookups',
       'ListCrmLostReasons',
@@ -609,19 +681,12 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListOrders',
       'ListPartnerContacts',
       'ListPartners',
-      // A `web#307` trouxe a condição de pagamento, e a whitelist (`name`,
-      // `active`, `installmentCount`) foi conferida campo a campo contra o
-      // `CAMPOS` de `src/modules/pagamento/consulta.ts` neste PR. `installmentCount`
-      // é DERIVADO e ordena assim mesmo — a consulta o materializa antes.
       'ListPaymentTerms',
       'ListProducts',
+      'ListPurchaseOrders',
+      'ListPurchaseRequests',
       'ListQuotes',
-      // A `web#292` trouxe a décima quarta, e ela passou por esta trava como as
-      // onze da `web#286`: o `sync:contract` reprovou aqui, e a whitelist
-      // (`name`, `active`) foi conferida contra `CAMPOS_DE_PAPEL` em
-      // `src/modules/papeis/rotas.ts` antes deste número subir.
       'ListRoles',
-      // Sem handler: issue #101 (web#308).
       'ListServices',
       'ListStockBalances',
       'ListStockLocations',
@@ -634,7 +699,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     for (const listagem of servidas(listagens).filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       for (const campo of listagem.ordenaveis as string[]) {
         if (CAMPOS_NAO_SERVIDOS.includes(`${listagem.operationId}.${campo}`)) continue
-        const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
+        const r = await sondar(listagem, `sortBy=${encodeURIComponent(campo)}`)
         expect(
           r.statusCode,
           `${listagem.operationId} declara \`${campo}\` no contrato e recusou: ${r.body}`,
@@ -647,7 +712,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     // A mensagem carrega a lista porque quem lê o 400 está montando a tela e
     // precisa saber por qual campo dá para ordenar — mesma razão do §3.
     for (const listagem of servidas(listagens).filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
-      const r = await pedir(listagem.caminho, 'sortBy=campoQueNenhumRecursoPublica')
+      const r = await sondar(listagem, 'sortBy=campoQueNenhumRecursoPublica')
       expect(r.statusCode, `${listagem.operationId}: ${r.body}`).toBe(400)
       const problema = r.json() as { type?: string; detail?: string }
       expect(problema.type).toBe('urn:cabinet:erro:ordenacao-invalida')
@@ -669,7 +734,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     for (const listagem of servidas(listagens).filter((l) => (l.ordenaveis?.length ?? 0) > 0)) {
       const alheios = universo.filter((c) => !(listagem.ordenaveis as string[]).includes(c))
       for (const campo of alheios) {
-        const r = await pedir(listagem.caminho, `sortBy=${encodeURIComponent(campo)}`)
+        const r = await sondar(listagem, `sortBy=${encodeURIComponent(campo)}`)
         expect(
           r.statusCode,
           `${listagem.operationId} ordenou por \`${campo}\`, que o contrato NÃO publica nela`,

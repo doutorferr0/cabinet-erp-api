@@ -1554,6 +1554,276 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/purchase-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os PEDIDOS DE COMPRA da empresa ativa — a necessidade de comprar, antes de virar compromisso com fornecedor.
+         *
+         *     É a primeira das duas listagens do módulo `Compras` do comparativo Softlux (vol. 03), e a tela que a consome é a de onde o comprador MONTA ordem: ela precisa das linhas em aberto, com o fornecedor de cada uma, para agrupar por fornecedor e chegar ao faturamento mínimo. Por isso `PurchaseRequestDto.items` vem na listagem, e não só no detalhe.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — semântica do contrato para toda leitura de lista.
+         *
+         *     **Não publica `filters`.** O recorte que a tela faz é por `status` e por fornecedor, e os dois são parâmetro próprio aqui: o filtro estruturado é opt-in por recurso e cobra whitelist dos dois lados, e uma lista de trabalho com dois recortes conhecidos não precisa do vocabulário inteiro. Ele entra no dia em que uma tela precisar.
+         */
+        get: operations["ListPurchaseRequests"];
+        put?: never;
+        /**
+         * @description Proposto. Cria um pedido de compra na empresa ativa.
+         *
+         *     **Permissão: `compras:editar`.** Não é `pedidos:editar` (que é o pedido de VENDA) nem `estoque:movimentar`: comprar é comprometer dinheiro da empresa com um terceiro, e é a primeira ação deste contrato que faz isso. O vendedor que fecha a venda não é necessariamente quem compra — no legado o setor COMPRAS tem 92 opções de RBAC próprias.
+         *
+         *     **400 quando uma linha tem `destination: "sale"` sem `orderId` no cabeçalho**, ou com `sourceOrderItemLine` que não existe naquele pedido de venda. Encomenda sem venda que a encomendou é reposição com outro nome.
+         *
+         *     **Sem empresa ativa na sessão é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: a empresa vem da sessão e não do cliente, então "sem empresa" é operador recém-criado, não requisição malformada. A LISTAGEM, por outro lado, responde `{rows: [], total: 0}` — lista vazia é a resposta certa para "quantos pedidos tem a empresa que você não tem".
+         */
+        post: operations["CreatePurchaseRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Um pedido de compra pelo id, com as linhas.
+         *
+         *     Existe apesar de a listagem já trazer `items`, e a razão é a mesma de `quotes` e `orders`: o documento aberto na tela é recarregado sozinho depois de cada escrita, e buscar a página inteira para achar uma linha é o que faz a tela piscar.
+         *
+         *     **Sem empresa ativa na sessão é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: a empresa vem da sessão e não do cliente, então "sem empresa" é operador recém-criado, não requisição malformada. A LISTAGEM, por outro lado, responde `{rows: [], total: 0}` — lista vazia é a resposta certa para "quantos pedidos tem a empresa que você não tem".
+         */
+        get: operations["GetPurchaseRequest"];
+        /**
+         * @description Proposto. Substitui o pedido INTEIRO, `items` incluído.
+         *
+         *     **409 quando alguma linha já foi levada por uma ordem.** O pedido em `partially_ordered` ou `ordered` não se reescreve: a ordem já disse ao fornecedor o que comprou, e mudar a origem por baixo dela deixaria o par `sourceRequestId` + `sourceLineNumber` apontando para uma linha que virou outra coisa — com o par intacto, que é o que torna o defeito invisível. Desistir de uma linha nesse estado é cancelar o pedido e abrir outro, que é o que deixa rastro.
+         */
+        put: operations["UpdatePurchaseRequest"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-requests/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Cancela o pedido de compra. Operação própria e não campo no PUT, pelo mesmo desenho de `quotes` e `orders`: cancelar é decisão de gente com rastro próprio, e um `status` aceito no corpo do PUT deixaria uma reedição distraída cancelar o documento.
+         *
+         *     **409 quando alguma linha já está em ordem.** Cancelar o pedido cuja peça já foi comprada não desfaz a compra — ele só faria a ordem apontar para um documento cancelado. Nesse estado, o que se cancela é a ORDEM.
+         */
+        post: operations["CancelPurchaseRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As ORDENS DE COMPRA da empresa ativa — o compromisso com o fornecedor.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`.**
+         *
+         *     A empresa da SESSÃO recorta a listagem; `buyingTenantId` é OUTRA coisa — é qual empresa do grupo aparece como compradora no documento, e ela é dado da ordem, não recorte de acesso. As duas coincidem no caso normal e podem divergir por decisão comercial, que é exatamente o que a multi-empresa de compra do legado faz.
+         */
+        get: operations["ListPurchaseOrders"];
+        put?: never;
+        /**
+         * @description Proposto. Cria uma ordem de compra agrupando linhas de N pedidos de compra do MESMO fornecedor.
+         *
+         *     **Permissão: `compras:editar`.**
+         *
+         *     **As três recusas de negócio desta operação, e por que cada uma é 409 e não 400:**
+         *
+         *     1. `urn:cabinet:erro:fornecedor-divergente` — alguma linha vem de um pedido cujo item é de outro fornecedor. A ordem é de UM fornecedor por definição, e o corpo pode estar perfeitamente bem formado: o que está errado é o estado do documento de origem, que o cliente não tinha como validar sozinho.
+         *     2. `urn:cabinet:erro:item-ja-em-ordem` — a linha de pedido apontada já foi levada por outra ordem. É a corrida entre dois compradores montando ordem ao mesmo tempo, e é exatamente o caso que um 400 descreveria mal.
+         *     3. `urn:cabinet:erro:faturamento-minimo-nao-atingido` — o total não alcança o mínimo do fornecedor. **É a regra que o legado carrega no cadastro e cobra na ordem**, e ela é conferida contra a soma das LINHAS com o desconto geral aplicado — e **sem o acréscimo**, que é frete e embalagem, não mercadoria: deixar o frete completar o mínimo faria uma ordem de R$ 2.900 passar por ter R$ 150 de frete, e o fornecedor recusaria o faturamento que este servidor aprovou. O desconto entra porque é percentual e uniforme, então não há rateio a arbitrar, e é contra o que o fornecedor RECEBE que o mínimo dele é medido.
+         *
+         *     São N+1 contas independentes, não uma: uma por grupo com mínimo próprio, e uma geral contra todo o resto — as linhas sem grupo e as de grupo sem mínimo próprio. **A resposta diz TODAS as contas que faltaram**, não a primeira: o comprador que corrige uma de cada vez descobre a segunda depois de refazer o trabalho. E a ordem inteiramente composta de grupos com mínimo próprio NÃO cai na conta geral contra zero. `detail` diz quanto falta e para qual grupo — a tela não tem como calcular isso, porque o mínimo é cadastro do fornecedor.
+         *
+         *     **A validação do mínimo roda na criação e no PUT, não no `send`.** Deixá-la para o envio permitiria montar e guardar uma ordem que nunca poderá sair, e o comprador descobriria no fim do trabalho em vez de no começo.
+         *
+         *     **Sem empresa ativa na sessão é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: a empresa vem da sessão e não do cliente, então "sem empresa" é operador recém-criado, não requisição malformada. A LISTAGEM, por outro lado, responde `{rows: [], total: 0}` — lista vazia é a resposta certa para "quantos pedidos tem a empresa que você não tem".
+         */
+        post: operations["CreatePurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Uma ordem de compra pelo id, com as linhas e a origem de cada uma.
+         *
+         *     **Sem empresa ativa na sessão é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: a empresa vem da sessão e não do cliente, então "sem empresa" é operador recém-criado, não requisição malformada. A LISTAGEM, por outro lado, responde `{rows: [], total: 0}` — lista vazia é a resposta certa para "quantos pedidos tem a empresa que você não tem".
+         */
+        get: operations["GetPurchaseOrder"];
+        /**
+         * @description Proposto. Substitui a ordem INTEIRA.
+         *
+         *     **409 na ordem já ENVIADA** (`urn:cabinet:erro:ordem-ja-enviada`). Depois do `send` o fornecedor tem o documento na mão; o que muda a partir dali é data, e por `POST /{id}/reschedule`. Uma ordem enviada que se reescreve é uma ordem que diverge, em silêncio, daquela que o fornecedor está atendendo.
+         *
+         *     As três recusas do POST valem aqui igualmente, e a do faturamento mínimo é a que mais importa no PUT: é editando que o comprador tira a linha que sustentava o mínimo.
+         */
+        put: operations["UpdatePurchaseOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-orders/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. ENVIA a ordem ao fornecedor: `status` vai a `sent` e `sentAt` é gravada.
+         *
+         *     É transição e não campo no PUT porque muda o que a ordem PERMITE — depois dela o documento para de ser editável. Um `status: "sent"` aceito no corpo do PUT faria essa passagem acontecer no meio de uma edição distraída, e ela não tem volta.
+         *
+         *     **409 na ordem já enviada** — reenviar não é operação: se o fornecedor não recebeu, o que se reenvia é o e-mail, não o documento. Reenviar aqui reescreveria `sentAt` e apagaria quando a ordem de fato saiu, que é a data contra a qual todo atraso é medido.
+         */
+        post: operations["SendPurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-orders/{id}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. REAGENDA a entrega: a data nova vai para `rescheduledAt` e `expectedAt` fica onde está.
+         *
+         *     **As duas datas ficam, e é o ponto inteiro desta operação.** Sobrescrever `expectedAt` faria a ordem sempre parecer no prazo — o fornecedor que atrasou três vezes teria, no fim, uma data cumprida. É a diferença entre as duas que mede o atraso, e o comparativo lista o reagendamento como campo do legado justamente por isso.
+         *
+         *     **Só ordem ENVIADA se reagenda** (409 na `draft`): antes do envio não há promessa a quebrar — o que se muda é `expectedAt`, pelo PUT.
+         *
+         *     Reagendar de novo sobrescreve `rescheduledAt`, e isso é aceito: o que a ordem guarda é a promessa ORIGINAL e a VIGENTE. O histórico completo de reagendamentos é do log de auditoria, que grava cada chamada desta operação — não de mais uma coluna aqui.
+         */
+        post: operations["ReschedulePurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchase-orders/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Cancela a ordem de compra e DEVOLVE as linhas de pedido que ela levava ao estado `open`.
+         *
+         *     **A devolução é a razão de esta operação existir em vez de um `status` no PUT.** A ordem cancelada que deixasse as linhas de pedido marcadas como `ordered` criaria necessidade órfã: peça que o cliente espera, que nenhuma ordem vai trazer, e que nenhuma tela mostra como pendente. Cancelar a ordem tem de reabrir o pedido, e é escrita nos dois documentos — por isso ela é uma transação só, do lado do servidor.
+         *
+         *     **Cancelar ordem ENVIADA é permitido**, e é decisão: o fornecedor cancela pedido, e um sistema que só deixasse cancelar rascunho obrigaria a operação a mentir sobre o que existe. O rastro fica no log de auditoria.
+         */
+        post: operations["CancelPurchaseOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchases/arrival-forecast": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. PREVISÃO DE CHEGADA — o que vem, quando, e para quem. É a consulta de mesmo nome no menu `Compras` do legado.
+         *
+         *     Linha a linha de ITEM, não de ordem: a pergunta que a tela responde é "quando chega a peça do cliente X". Só entram itens de ordem **enviada e não cancelada** — ordem em `draft` é intenção do comprador, e mostrá-la como peça a caminho é o que faz o vendedor prometer data ao cliente com base numa ordem que ninguém mandou.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`.**
+         */
+        get: operations["GetPurchaseArrivalForecast"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/purchases/stock-replenishment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. COMPRAS PARA ESTOQUE / RESERVA — quanto há, quanto está prometido, quanto vem a caminho, e quanto falta comprar. É a `CompraEstoque` do legado.
+         *
+         *     **Consome `stock_balances.quantity_allocated`** — a coluna de RESERVA que a migração `0035` criou e que, até este contrato, não saía por API nenhuma. Ela é a diferença entre esta consulta e uma listagem de saldo: sem a reserva, "disponível" é o saldo bruto, e o comprador repõe peça que já está prometida a um cliente que ainda não a levou.
+         *
+         *     **As parcelas vêm abertas, não somadas.** O legado define a disponibilidade futura como um número só (ordem aberta − reserva − entrada por nota), e um número só não distingue "falta comprar" de "sobra reserva" — que pedem decisões opostas. A soma continua disponível: é `qtyAvailable + qtyOnOrder`.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — e aqui a semântica importa mais do que em qualquer outra lista: saldo é POR EMPRESA, e uma consulta de reposição que ignorasse a empresa somaria o galpão de todo mundo.
+         */
+        get: operations["GetPurchaseStockReplenishment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1846,6 +2116,28 @@ export interface components {
              * @description Proposto. Data de nascimento da pessoa física (`Dt. de Nasc.`, aba `Principal`). **Não confundir com `foundedOn`**, que é a fundação da EMPRESA onde a pessoa trabalha e entrou no bloco 2: uma descreve a pessoa, a outra o vínculo de trabalho, e o mesmo cadastro pode ter as duas preenchidas. ISO no dado, exibição pt-BR na borda. **Dado pessoal (LGPD).**
              */
             birthDate?: null | string;
+            /**
+             * Format: int32
+             * @description Proposto. PRAZO DE ENTREGA do fornecedor, em dias corridos — item #2 dos cadastros do comparativo. É o que a ordem de compra usa para SUGERIR `expectedAt` a partir de `orderedAt`; a ordem guarda a data que foi acordada, não este número, porque prazo de cadastro muda e data prometida não.
+             *
+             *     Dias CORRIDOS e não úteis: é assim que o fornecedor promete ("entrega em 30 dias"), e converter para úteis exigiria calendário de feriado por UF, que este contrato não tem. `null` no fornecedor sem prazo acordado — e então a ordem não sugere data nenhuma, em vez de sugerir hoje.
+             *
+             *     Só faz sentido com `isSupplier: true`. O contrato não o recusa no cliente, pela mesma razão que já aceita `paymentTerms` em qualquer parceiro: o cadastro é UM e os papéis são flags, então campo de papel é campo opcional do cadastro inteiro.
+             */
+            deliveryDays?: number | null;
+            /**
+             * Format: int64
+             * @description Proposto. FATURAMENTO MÍNIMO GERAL do fornecedor, em centavos — quanto a ordem precisa somar para ele aceitar faturar.
+             *
+             *     É regra de NEGÓCIO do fornecedor, e por isso mora no cadastro dele e não na ordem: a ordem só ECOA o valor que valia na emissão (`PurchaseOrderDto.minimumBillingCents`), para que a recusa de ontem continue explicável depois de o fornecedor mudar o mínimo.
+             *
+             *     `null` = sem mínimo, e é diferente de `0`: zero é mínimo declarado e atendido por qualquer ordem; nulo é "o fornecedor não impõe mínimo", e a validação nem roda. Ver `groupMinimums` para a exceção por grupo de produto.
+             */
+            minimumBillingCents?: number | null;
+            /** @description Proposto. O histórico de EMPRESA COMPRADORA deste fornecedor, mais recente primeiro. Lista vazia no parceiro que não é fornecedor, ou no fornecedor comprado por qualquer empresa — ausência aqui não bloqueia ordem nenhuma. */
+            buyingCompanies?: components["schemas"]["SupplierBuyingCompanyDto"][];
+            /** @description Proposto. Os faturamentos mínimos POR GRUPO DE PRODUTO, que substituem o geral para os itens do grupo. Lista vazia = só vale `minimumBillingCents`. */
+            groupMinimums?: components["schemas"]["SupplierGroupMinimumDto"][];
         };
         PartnerLinkRequest: {
             code: null | string;
@@ -1935,6 +2227,14 @@ export interface components {
              * @description Proposto. Data de nascimento da pessoa física (`Dt. de Nasc.`, aba `Principal`). **Não confundir com `foundedOn`**, que é a fundação da EMPRESA onde a pessoa trabalha e entrou no bloco 2: uma descreve a pessoa, a outra o vínculo de trabalho, e o mesmo cadastro pode ter as duas preenchidas. ISO no dado, exibição pt-BR na borda. **Dado pessoal (LGPD).** `PUT` substitui o registro inteiro: omitir apaga.
              */
             birthDate?: null | string;
+            /** Format: int32 */
+            deliveryDays?: number | null;
+            /** Format: int64 */
+            minimumBillingCents?: number | null;
+            /** @description Proposto. SUBSTITUI o histórico inteiro — o PUT deste contrato troca o registro completo, e coleção embutida segue a mesma regra. Omitir o campo mantém o que está gravado; mandar `[]` apaga o histórico. */
+            buyingCompanies?: components["schemas"]["SupplierBuyingCompanyWriteRequest"][];
+            /** @description Proposto. SUBSTITUI as linhas de mínimo por grupo, mesma regra de `buyingCompanies`. */
+            groupMinimums?: components["schemas"]["SupplierGroupMinimumWriteRequest"][];
         };
         /**
          * @description O formato ÚNICO de erro do contrato — RFC 9457 Problem Details, servido como `application/problem+json`. Toda resposta 4xx/5xx aponta para cá: sem formato único, cada caminho inventaria o seu e a tela trataria caso a caso. **`title` e `status` são obrigatórios** — `title` é o rótulo estável do TIPO de erro (não muda com a instância) e `status` repete o da resposta, porque o corpo circula fora dela (log, fila, tela). `detail` é a frase daquele caso, e é a única informação acionável que o servidor escolheu dar: a tela mostra o que veio, nunca \"algo deu errado\".\n\nA RFC permite MEMBROS DE EXTENSÃO, e o contrato usa dois: `fields` (validação por campo) e `existingPartnerId` (no 409 de documento repetido, que é o que habilita a oferta de vincular). Extensão nova entra aqui, documentada — não solta na resposta de um caminho só.
@@ -2008,6 +2308,10 @@ export interface components {
          *     | `urn:cabinet:erro:transicao-invalida` | 409 | `Transição inválida` | o documento não pode ir para o estado pedido: concluir cancelado, cancelar concluído, repetir qualquer uma das duas, devolver demonstração que já voltou ou devolver pedido que não é demonstração. **Uma URN para toda a máquina de estados, e não uma por transição:** a saída da tela é a mesma nos cinco casos — reler o documento, porque o estado que ela mostra é passado —, e `detail` diz qual foi. URN por transição multiplicaria o vocabulário sem dar à tela uma decisão nova |
          *     | `urn:cabinet:erro:demonstracao-em-aberto` | 409 | `Demonstração em aberto` | concluir pedido de demonstração cuja peça ainda não voltou (`demoReturnedAt` nulo). **Não cabe na URN de cima** porque a saída é OUTRA e é acionável: registrar o retorno (`POST .../demo-return`) e concluir de novo. Sem o discriminador, a tela ofereceria "recarregue" para um caso que se resolve com dois cliques |
          *     | `urn:cabinet:erro:orcamento-ja-revisado` | 409 | `Orçamento já revisado` | pedir revisão de um orçamento que já tem uma. A saída é abrir a revisão existente e revisar A PARTIR dela — mesmo papel de `pedido-ja-convertido`, que é o precedente: sem a URN, o operador repete o gesto e a cadeia de versões vira árvore |
+         *     | `urn:cabinet:erro:faturamento-minimo-nao-atingido` | 409 | `Faturamento mínimo não atingido` | a ordem de compra não alcança o mínimo que o fornecedor exige — geral ou o do grupo de produto. `detail` diz quanto falta e para qual grupo, porque o mínimo é cadastro do fornecedor e a tela não tem como calculá-lo |
+         *     | `urn:cabinet:erro:item-ja-em-ordem` | 409 | `Item já está em uma ordem` | a linha de pedido de compra apontada já foi levada por outra ordem, ou o pedido que se tenta reescrever tem linha nesse estado — é a corrida entre dois compradores montando ordem ao mesmo tempo |
+         *     | `urn:cabinet:erro:ordem-ja-enviada` | 409 | `Ordem já enviada` | a ordem de compra já saiu para o fornecedor e não se reescreve nem se reenvia; o que muda a partir dali é data, por reagendamento |
+         *     | `urn:cabinet:erro:fornecedor-divergente` | 409 | `Fornecedor divergente` | alguma linha da ordem vem de um pedido cujo item é de outro fornecedor — a ordem é de UM fornecedor por definição |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
          *
@@ -2016,7 +2320,7 @@ export interface components {
          *     **Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -4033,7 +4337,7 @@ export interface components {
         CancelDocumentRequest: {
             /**
              * Format: uuid
-             * @description Motivo, da lista de apoio. O `kind` NÃO passa pelo contrato (ADR-011) — é linha no catálogo do servidor. Id que não existe, ou de outra empresa, é 400 apontando o campo.
+             * @description Motivo, da lista de apoio. O `kind` NÃO passa pelo contrato (ADR-011) — é linha no catálogo do servidor. Id que não existe **ou que é de outra LISTA** é 400 apontando o campo — quem separa motivo de marca é o `kind`, e não a empresa: `catalog_lookups` é cadastro da organização, digitado uma vez para o grupo inteiro.
              */
             reasonId?: null | string;
             /** @description Observação livre. O motivo diz a CLASSE do cancelamento; a nota diz o caso — e é ela que sobrevive à pergunta "por que este aqui?". */
@@ -5176,6 +5480,564 @@ export interface components {
              * @description Quantos não têm telefone nem e-mail — a lista serve para FALAR com eles, e o aniversariante inalcançável é a falha de cadastro que o relatório revela.
              */
             withoutContactCount: number;
+        };
+        /**
+         * @description Proposto. Uma vigência de EMPRESA COMPRADORA do fornecedor — a aba `Histórico Emp. Compradora` do cadastro de fornecedor no legado.
+         *
+         *     **Por que é lista com vigência e não um campo.** No legado a Empresa Compradora aparece em fornecedor, produto e ordem de compra, e é ela que decide se a compra sai pela Vertz ou pela Via HF. O legado guarda o HISTÓRICO dela numa aba própria justamente porque a resposta muda no tempo: o fornecedor que era comprado pela Via em 2023 é comprado pela Vertz hoje, e a ordem emitida naquele ano tem de continuar dizendo a verdade sobre quem comprou. Um campo único reescreveria o passado a cada troca.
+         *
+         *     **A ordem de compra NÃO lê esta lista para congelar a empresa** — ela guarda a sua própria `buyingTenantId`, copiada na emissão. Esta lista é o PADRÃO que a tela sugere, não a fonte do que já foi emitido.
+         *
+         *     A empresa é um TENANT (`AuthTenantDto.tenantId`), não um cadastro à parte: multi-empresa neste produto é multi-tenant, e o legado confirma o modelo — 99,91% do volume dele está na empresa 1, e a multi-empresa que ele de fato opera é a de COMPRA.
+         */
+        SupplierBuyingCompanyDto: {
+            /**
+             * Format: uuid
+             * @description A empresa compradora — `AuthTenantDto.tenantId`.
+             */
+            tenantId: string;
+            /** @description Nome da empresa, ecoado para a tela não ter de resolver o id. */
+            tenantName: string;
+            /**
+             * Format: date
+             * @description Início da vigência. Data, não instante: a troca de empresa compradora é decisão comercial com data, e hora aqui seria precisão inventada.
+             */
+            validFrom: string;
+            /**
+             * Format: date
+             * @description Fim da vigência, ou `null` na linha VIGENTE. Só uma linha por fornecedor pode ter `validTo` nulo — duas empresas comprando ao mesmo tempo do mesmo fornecedor não é estado, é cadastro por terminar.
+             */
+            validTo?: string | null;
+        };
+        /** @description Proposto. Uma linha de vigência de empresa compradora, na escrita do parceiro. `tenantName` não entra: ele é ecoado na leitura, e aceitá-lo aqui deixaria o cliente renomear a empresa de outra pessoa pelo cadastro do fornecedor. */
+        SupplierBuyingCompanyWriteRequest: {
+            /** Format: uuid */
+            tenantId: string;
+            /** Format: date */
+            validFrom: string;
+            /** Format: date */
+            validTo?: string | null;
+        };
+        /**
+         * @description Proposto. O FATURAMENTO MÍNIMO do fornecedor para um GRUPO DE PRODUTO — a exceção à regra geral de `minimumBillingCents`.
+         *
+         *     **Por que por grupo, e por que só agora.** O fornecedor que exige R$ 3.000 por ordem costuma exigir outra coisa para a linha de perfil ou para a de LED, e o legado carrega isso: `Forma_PagamentoGrupProd` já pendura desconto e acréscimo por grupo de produto. O `PaymentTermDto` deste contrato declarou essa mesma dívida por escrito e disse que ela só entraria quando o grupo de produto tivesse id — "casar por texto faria PENDENTES e Pendentes renderem descontos diferentes no mesmo documento". **O id existe desde `QuoteItemDto.productGroupId`** (kind `GRUPO_PRODUTO` de `catalog-lookups`), e é nele que esta linha pendura. A dívida do `PaymentTermDto` continua aberta — ela é sobre desconto na CONDIÇÃO DE PAGAMENTO, não sobre mínimo do fornecedor —, mas o argumento que a bloqueava não vale mais.
+         *
+         *     **Como as duas se combinam:** o mínimo por grupo SUBSTITUI o geral para os itens daquele grupo, não soma com ele. Uma ordem com itens de dois grupos com mínimo próprio tem de atender os dois; os itens de grupo sem linha aqui somam contra `minimumBillingCents`. Somar tudo num total só deixaria o fornecedor que exige R$ 3.000 de LED aceitar uma ordem de R$ 3.000 de perfil.
+         */
+        SupplierGroupMinimumDto: {
+            /**
+             * Format: uuid
+             * @description O grupo — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. O mesmo id que a linha do documento carrega em `productGroupId`.
+             */
+            productGroupId: string;
+            /** @description Nome do grupo, ecoado. NÃO é chave: ver a descrição de `QuoteItemDto.productGroupId`. */
+            productGroupName: string;
+            /**
+             * Format: int64
+             * @description O mínimo em CENTAVOS para este grupo. Inteiro, como todo dinheiro deste contrato.
+             */
+            minimumBillingCents: number;
+        };
+        /** @description Proposto. Uma linha de faturamento mínimo por grupo, na escrita do parceiro. */
+        SupplierGroupMinimumWriteRequest: {
+            /** Format: uuid */
+            productGroupId: string;
+            /** Format: int64 */
+            minimumBillingCents: number;
+        };
+        /**
+         * @description Proposto. Uma linha do PEDIDO DE COMPRA — o que se quer comprar, de quem, e para quê.
+         *
+         *     A linha carrega o FORNECEDOR porque o pedido tem N deles: no legado a compra nasce da necessidade (o pedido de venda fechado, ou o saldo abaixo do mínimo), e a necessidade não chega separada por fornecedor. Quem separa é a ORDEM, que é por fornecedor — e é por isso que um pedido vira várias ordens, e uma ordem agrupa vários pedidos.
+         */
+        PurchaseRequestItemDto: {
+            /**
+             * Format: int32
+             * @description A ordem da linha DENTRO do pedido, 1-based. É por ela que a ordem de compra rastreia a origem (`PurchaseOrderItemDto.sourceLineNumber`) — o id da linha não sai daqui, e o par (pedido, número) já a identifica.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description A variante do catálogo, quando a linha aponta para uma. `null` no item que o operador digitou à mão — o "Pré Produto" do legado, que existe justamente para comprar o que ainda não está cadastrado.
+             */
+            variantId?: string | null;
+            /** @description A descrição CONGELADA na emissão. Não é lida da variante em tempo de leitura, pelo mesmo motivo que a linha do orçamento congela a sua: renomear o produto não pode reescrever o que foi pedido. */
+            description: string;
+            /** @description Acabamento. Junto de `size`, é a variante em texto — o legado compra por acabamento e tamanho, e a tela de compras é a mesma do orçamento nesse ponto. */
+            finish?: string | null;
+            /** @description Tamanho. */
+            size?: string | null;
+            /** @description Unidade de COMPRA, que pode não ser a de venda: o legado tem unidade de entrada ≠ unidade de saída com fator de conversão, e este campo é a de entrada. */
+            unit?: string | null;
+            /**
+             * Format: double
+             * @description Quantidade pedida. Fracionária — metro de fita de LED é a unidade normal deste negócio.
+             */
+            quantity: number;
+            /**
+             * @description O DESTINO da peça: `stock` repõe o galpão, `sale` é encomenda de um cliente. É o eixo que separa as duas metades do módulo de compras do legado — os botões "Produtos Estoque" e "Produtos Pedidos" da ordem de compra —, e por isso é campo da LINHA e não do documento: a mesma ordem mistura reposição e encomenda, e é exatamente essa mistura que faz o fornecedor atingir o faturamento mínimo.
+             *
+             *     **`sale` sem `orderId` no pedido é recusado** (400): encomenda sem venda que a encomendou é reposição com outro nome, e é ela que faria a previsão de chegada mostrar cliente vazio.
+             * @enum {string}
+             */
+            destination: "stock" | "sale";
+            /**
+             * Format: uuid
+             * @description De QUEM se quer comprar esta linha — `PartnerDto.id` com `isSupplier`.
+             */
+            supplierId: string;
+            /** @description Nome do fornecedor, ecoado. */
+            supplierName: string;
+            /**
+             * Format: int32
+             * @description A linha do PEDIDO DE VENDA que originou esta — `OrderItemDto.lineNumber` dentro do `orderId` do cabeçalho. `null` quando `destination` é `stock`, e obrigatório quando é `sale`: é este par que faz a previsão de chegada dizer para QUAL cliente a peça está vindo.
+             */
+            sourceOrderItemLine?: number | null;
+            /**
+             * Format: uuid
+             * @description A ORDEM que já levou esta linha, ou `null` enquanto ela está aberta. Derivado — quem escreve é a criação da ordem, nunca o PUT do pedido.
+             */
+            purchaseOrderId?: string | null;
+            /** @description Número da ordem que levou a linha, ecoado. */
+            purchaseOrderNumber?: string | null;
+            /**
+             * @description Estado da LINHA, que não é o do pedido: um pedido com metade das linhas em ordem fica `partially_ordered`, e é a linha que diz qual metade. `cancelled` é linha desistida sem cancelar o pedido inteiro.
+             * @enum {string}
+             */
+            status: "open" | "ordered" | "cancelled";
+            /** @description Observação da linha — onde vai o recado ao comprador que não cabe em campo nenhum. */
+            notes?: string | null;
+        };
+        /**
+         * @description Proposto. Um PEDIDO DE COMPRA — a NECESSIDADE de comprar, antes de ela virar compromisso com fornecedor. É o menu `Compras → Pedido` do legado, e o primeiro elo da cadeia real que o comparativo levantou: **Pedido de Venda → Pedido de Compra → Ordem de Compra por fornecedor → envio → recebimento**.
+         *
+         *     **Por que pedido e ordem são DOIS documentos e não um com status.** Eles têm cardinalidade diferente em relação ao fornecedor: o pedido tem N (a necessidade vem misturada), a ordem tem 1 (o compromisso é com um fornecedor só). Um documento único obrigaria a escolher — ou quebrar a necessidade em N documentos na hora errada (antes de saber se dá para agrupar com a de outro pedido e atingir o faturamento mínimo), ou deixar a ordem com N fornecedores, que é o que o faturamento mínimo, a transportadora e a condição de pagamento não admitem.
+         *
+         *     **A relação com a ordem é N↔N, rastreada POR ITEM.** Um pedido vira várias ordens (uma por fornecedor) e uma ordem agrupa vários pedidos (para atingir o mínimo). Guardar o elo no cabeçalho não representaria nem um caso nem o outro; ele mora em `PurchaseOrderItemDto.sourceRequestId` + `sourceLineNumber`.
+         *
+         *     **`status` é DERIVADO das linhas** e não escrito à mão: `open` enquanto nenhuma linha entrou em ordem, `partially_ordered` com algumas, `ordered` com todas. Só `cancelled` é decisão de gente, e é por isso que ele tem operação própria (`POST /{id}/cancel`) em vez de campo no PUT — o mesmo desenho de `quotes` e `orders`.
+         */
+        PurchaseRequestDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description O número do documento na empresa. Texto e não inteiro, pelo mesmo motivo de `OrderDto.number`: o legado traz numeração com prefixo e série. */
+            number: string;
+            /**
+             * @description Derivado das linhas, exceto `cancelled`. Ver a descrição do schema.
+             * @enum {string}
+             */
+            status: "open" | "partially_ordered" | "ordered" | "cancelled";
+            /**
+             * Format: date
+             * @description Data de emissão do pedido.
+             */
+            issuedAt: string;
+            /**
+             * Format: uuid
+             * @description O PEDIDO DE VENDA que originou este pedido de compra, quando ele nasceu de uma venda. `null` no pedido de REPOSIÇÃO, que nasce do saldo e não de cliente nenhum.
+             *
+             *     O elo é do CABEÇALHO e não da linha porque o legado o descreve assim ("Pedido de Compra: vinculado a Ped. Venda"), e porque um pedido de compra que misturasse duas vendas não teria a quem mostrar a previsão de chegada. As LINHAS apontam para as linhas daquela venda, em `sourceOrderItemLine`.
+             */
+            orderId?: string | null;
+            /** @description Número do pedido de venda de origem, ecoado. */
+            orderNumber?: string | null;
+            /**
+             * Format: uuid
+             * @description Cliente do pedido de venda de origem, ecoado — a previsão de chegada precisa dele e não vai buscar a venda inteira para ter um nome.
+             */
+            customerId?: string | null;
+            /** @description Nome do cliente, ecoado. */
+            customerName?: string | null;
+            /**
+             * Format: int32
+             * @description Quantas linhas o pedido tem. Existe para a LISTAGEM: contar itens na tela exigiria trazer as linhas de todos os pedidos da página.
+             */
+            itemCount: number;
+            /** @description As linhas. Vêm na listagem TAMBÉM, e é decisão: o pedido de compra é documento curto (o legado tem 34.863 linhas em `Pedido_compra_det` para o histórico inteiro), e a tela de compras precisa do fornecedor de cada linha para agrupar em ordem sem uma requisição por pedido. */
+            items: components["schemas"]["PurchaseRequestItemDto"][];
+            /** @description Observação do documento. */
+            notes?: string | null;
+        };
+        /** @description Proposto. Uma linha na escrita do pedido de compra. Os campos DERIVADOS não entram — `status`, `purchaseOrderId` e `purchaseOrderNumber` são escritos pela criação da ordem, e aceitá-los aqui deixaria o cliente declarar que a linha já foi comprada. */
+        PurchaseRequestItemWriteRequest: {
+            /** Format: int32 */
+            lineNumber: number;
+            /** Format: uuid */
+            variantId?: string | null;
+            description: string;
+            finish?: string | null;
+            size?: string | null;
+            unit?: string | null;
+            /** Format: double */
+            quantity: number;
+            /** @enum {string} */
+            destination: "stock" | "sale";
+            /** Format: uuid */
+            supplierId: string;
+            /** Format: int32 */
+            sourceOrderItemLine?: number | null;
+            notes?: string | null;
+        };
+        /**
+         * @description Proposto. Cria ou SUBSTITUI um pedido de compra inteiro — PUT troca o registro completo, `items` incluído.
+         *
+         *     **O PUT recusa (409) o pedido que já tem linha em ordem.** Reescrever a linha que virou compromisso com fornecedor mudaria o que a ordem diz ter comprado, e a ordem já saiu. Nesse estado o caminho é cancelar a linha e abrir outra, que é o que deixa rastro.
+         */
+        PurchaseRequestWriteRequest: {
+            /** Format: date */
+            issuedAt: string;
+            /** Format: uuid */
+            orderId?: string | null;
+            items: components["schemas"]["PurchaseRequestItemWriteRequest"][];
+            notes?: string | null;
+        };
+        PagedResultOfPurchaseRequestDto: {
+            rows: components["schemas"]["PurchaseRequestDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Uma linha da ORDEM DE COMPRA, com a ORIGEM rastreada.
+         *
+         *     **`sourceRequestId` + `sourceLineNumber` são o que faz o agrupamento reversível.** A ordem agrupa itens de N pedidos; sem o par, "de qual pedido veio esta peça" só se responderia casando descrição e quantidade — que é adivinhação assim que dois pedidos pedem a mesma peça do mesmo fornecedor, que é o caso NORMAL num negócio de reposição.
+         */
+        PurchaseOrderItemDto: {
+            /**
+             * Format: int32
+             * @description A ordem da linha DENTRO da ordem de compra, 1-based.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description O PEDIDO DE COMPRA de onde esta linha veio.
+             */
+            sourceRequestId: string;
+            /** @description Número do pedido de origem, ecoado — a tela mostra "veio do pedido 1234" sem resolver o id. */
+            sourceRequestNumber: string;
+            /**
+             * Format: int32
+             * @description A linha DAQUELE pedido — `PurchaseRequestItemDto.lineNumber`.
+             */
+            sourceLineNumber: number;
+            /** Format: uuid */
+            variantId?: string | null;
+            /** @description Descrição congelada na emissão da ordem. */
+            description: string;
+            finish?: string | null;
+            size?: string | null;
+            unit?: string | null;
+            /**
+             * Format: double
+             * @description Quantidade desta linha na ordem. **Pode ser menor que a da linha do pedido**: o fornecedor atende parcialmente, e o resto continua aberto no pedido para entrar noutra ordem.
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Custo unitário NEGOCIADO, em centavos. É o preço de COMPRA — não tem relação com o de venda, que sai do índice por fornecedor.
+             */
+            unitCostCents: number;
+            /**
+             * Format: int64
+             * @description Total da linha em centavos. Vem calculado do servidor: `quantity × unitCostCents` arredondado uma vez, e não N vezes na tela.
+             */
+            totalCents: number;
+            /**
+             * @description O DESTINO da peça: `stock` repõe o galpão, `sale` é encomenda de um cliente. É o eixo que separa as duas metades do módulo de compras do legado — os botões "Produtos Estoque" e "Produtos Pedidos" da ordem de compra —, e por isso é campo da LINHA e não do documento: a mesma ordem mistura reposição e encomenda, e é exatamente essa mistura que faz o fornecedor atingir o faturamento mínimo.
+             *
+             *     **`sale` sem `orderId` no pedido é recusado** (400): encomenda sem venda que a encomendou é reposição com outro nome, e é ela que faria a previsão de chegada mostrar cliente vazio.
+             * @enum {string}
+             */
+            destination: "stock" | "sale";
+            /**
+             * Format: uuid
+             * @description Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra na conta do faturamento mínimo POR GRUPO do fornecedor.
+             */
+            productGroupId?: string | null;
+            /** @description Nome do grupo, ecoado. */
+            productGroupName?: string | null;
+        };
+        /**
+         * @description Proposto. Uma ORDEM DE COMPRA — o compromisso com UM fornecedor. Menu `Compras → Ordem` do legado.
+         *
+         *     **Um fornecedor, N pedidos.** É a inversão de cardinalidade que justifica o segundo documento: só com um fornecedor só fazem sentido o faturamento mínimo, a transportadora, a condição de pagamento e a data prometida. E é agrupando pedidos de dias diferentes que o comprador chega ao mínimo — o que o legado apoia com os botões "Produtos Estoque" e "Produtos Pedidos", que enchem a mesma ordem com reposição e encomenda.
+         *
+         *     **As quatro datas são quatro fatos diferentes, e nenhuma deriva da outra:** `orderedAt` é quando a ordem foi montada, `sentAt` é quando ela foi de fato mandada ao fornecedor (e é o que a transição `send` grava), `expectedAt` é a data PROMETIDA e `rescheduledAt` é a data reprometida depois de o fornecedor furar a primeira. Guardar só a última destruiria a medição que o negócio mais quer — de quanto o fornecedor atrasa —, porque a promessa original teria sido sobrescrita pela desculpa.
+         *
+         *     **Não há DELETE**, como em todo o contrato: ordem some é ordem que o fornecedor recebeu e o sistema esqueceu. Desistir é `POST /{id}/cancel`.
+         */
+        PurchaseOrderDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description O número da ordem na empresa. */
+            number: string;
+            /**
+             * @description `draft` enquanto a ordem está sendo montada, `sent` depois de `POST /{id}/send`, `cancelled` na desistência.
+             *
+             *     **Reagendar NÃO é status.** `POST /{id}/reschedule` move `expectedAt` para `rescheduledAt` e a ordem continua `sent` — uma ordem reagendada é uma ordem enviada cuja data mudou, e um status próprio faria a listagem de "enviadas" perder exatamente as que mais interessam ao comprador.
+             * @enum {string}
+             */
+            status: "draft" | "sent" | "cancelled";
+            /**
+             * Format: uuid
+             * @description O ÚNICO fornecedor da ordem.
+             */
+            supplierId: string;
+            supplierName: string;
+            /**
+             * Format: uuid
+             * @description A EMPRESA COMPRADORA — qual empresa do grupo está comprando. Copiada na emissão a partir da vigência do fornecedor (`SupplierBuyingCompanyDto`), e congelada aqui: trocar a empresa compradora do cadastro amanhã não pode reescrever quem comprou ontem.
+             */
+            buyingTenantId: string;
+            buyingTenantName: string;
+            /**
+             * Format: date
+             * @description Data em que a ordem foi montada.
+             */
+            orderedAt: string;
+            /**
+             * Format: date
+             * @description Data em que a ordem foi ENVIADA ao fornecedor. `null` enquanto `draft`.
+             */
+            sentAt?: string | null;
+            /**
+             * Format: date
+             * @description Data PROMETIDA na emissão. Sugerida a partir de `PartnerDto.deliveryDays`, mas guardada como data acordada — ver a descrição daquele campo.
+             */
+            expectedAt?: string | null;
+            /**
+             * Format: date
+             * @description A data REPROMETIDA, quando houve reagendamento. `null` na ordem nunca reagendada. A previsão de chegada usa esta quando existe, e `expectedAt` quando não — mas as duas ficam, e é a diferença entre elas que mede o atraso do fornecedor.
+             */
+            rescheduledAt?: string | null;
+            /** @description O motivo do último reagendamento, como o comprador o registrou. */
+            rescheduleReason?: string | null;
+            /**
+             * Format: int64
+             * @description O faturamento mínimo do fornecedor ECOADO na emissão — cópia de `PartnerDto.minimumBillingCents` no momento em que a ordem foi criada.
+             *
+             *     Ecoado e não lido em tempo de leitura porque a validação de ontem tem de continuar explicável: o fornecedor sobe o mínimo, e a ordem antiga passaria a parecer irregular sem que nada nela tivesse mudado.
+             */
+            minimumBillingCents?: number | null;
+            /**
+             * Format: uuid
+             * @description A TRANSPORTADORA — `PartnerDto.id`. Transportadora é parceiro como qualquer outro no cadastro do legado (item próprio do menu Cadastros), e não ganha entidade nova.
+             */
+            carrierId?: string | null;
+            carrierName?: string | null;
+            /**
+             * Format: uuid
+             * @description A CONDIÇÃO DE PAGAMENTO da ordem — `PaymentTermDto.id`, o cadastro que já existe. A aba Pagamento da ordem de compra REUSA o que a venda usa: parcelamento é parcelamento, e duplicar o cadastro faria a mesma condição existir com dois ids.
+             */
+            paymentTermId?: string | null;
+            paymentTermName?: string | null;
+            /**
+             * Format: int32
+             * @description Desconto GERAL da ordem, em pontos percentuais inteiros. Inteiro porque é assim que se negocia com fornecedor ("cinco por cento") — e porque percentual fracionário faria dois arredondamentos empilhados no total.
+             */
+            discountPercent?: number;
+            /**
+             * Format: int64
+             * @description ACRÉSCIMO em centavos — frete cobrado à parte, embalagem, taxa. Valor e não percentual: o que o fornecedor acrescenta chega em reais.
+             */
+            surchargeCents?: number;
+            /**
+             * Format: int64
+             * @description Soma das linhas, antes de desconto e acréscimo.
+             */
+            subtotalCents: number;
+            /**
+             * Format: int64
+             * @description O total da ordem: `subtotalCents` menos o desconto, mais o acréscimo. É contra ELE que o faturamento mínimo é conferido.
+             */
+            totalCents: number;
+            items: components["schemas"]["PurchaseOrderItemDto"][];
+            notes?: string | null;
+        };
+        /** @description Proposto. Uma linha na escrita da ordem. `totalCents` não entra — quem multiplica é o servidor, e aceitar o total do cliente deixaria a soma da tela virar o valor gravado. */
+        PurchaseOrderItemWriteRequest: {
+            /** Format: int32 */
+            lineNumber: number;
+            /** Format: uuid */
+            sourceRequestId: string;
+            /** Format: int32 */
+            sourceLineNumber: number;
+            /** Format: double */
+            quantity: number;
+            /** Format: int64 */
+            unitCostCents: number;
+            /** Format: uuid */
+            productGroupId?: string | null;
+        };
+        /**
+         * @description Proposto. Cria ou SUBSTITUI a ordem inteira.
+         *
+         *     **A linha traz só o par de origem e o que foi negociado.** Descrição, acabamento, tamanho, unidade, variante e destino NÃO vêm do cliente: eles são COPIADOS da linha do pedido que `sourceRequestId` + `sourceLineNumber` apontam. Aceitá-los aqui deixaria a ordem dizer que comprou uma peça e o pedido dizer que pediu outra, com o par intacto entre as duas.
+         *
+         *     **O PUT recusa (409) a ordem já enviada.** Depois do `send` o fornecedor tem a ordem na mão, e o que muda é data (por `reschedule`) ou nada.
+         */
+        PurchaseOrderWriteRequest: {
+            /** Format: uuid */
+            supplierId: string;
+            /** Format: uuid */
+            buyingTenantId: string;
+            /** Format: date */
+            orderedAt: string;
+            /** Format: date */
+            expectedAt?: string | null;
+            /** Format: uuid */
+            carrierId?: string | null;
+            /** Format: uuid */
+            paymentTermId?: string | null;
+            /** Format: int32 */
+            discountPercent: number;
+            /** Format: int64 */
+            surchargeCents: number;
+            items: components["schemas"]["PurchaseOrderItemWriteRequest"][];
+            notes?: string | null;
+        };
+        /** @description Proposto. O corpo do envio. `sentAt` é opcional porque o caso normal é "mandei agora" — omitido, o servidor grava a data de hoje. Ele existe para o lançamento retroativo, que num ERP de operação real é rotina, não exceção. */
+        PurchaseOrderSendRequest: {
+            /** Format: date */
+            sentAt?: string | null;
+        };
+        /**
+         * @description Proposto. O corpo do reagendamento — a data nova e por quê.
+         *
+         *     `reason` é obrigatório e é decisão: reagendamento sem motivo registrado transforma a medição de atraso do fornecedor numa lista de datas que mudaram sozinhas. O legado tem o campo, e a razão de ele existir é a conversa com o fornecedor no mês seguinte.
+         */
+        PurchaseOrderRescheduleRequest: {
+            /**
+             * Format: date
+             * @description A data REPROMETIDA. Vai para `rescheduledAt`; a promessa original fica onde está.
+             */
+            expectedAt: string;
+            /** @description Por que a data mudou. */
+            reason: string;
+        };
+        PagedResultOfPurchaseOrderDto: {
+            rows: components["schemas"]["PurchaseOrderDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Uma linha da PREVISÃO DE CHEGADA — uma peça em ordem enviada, com a data em que ela é esperada e o cliente que a espera.
+         *
+         *     **É linha de ITEM e não de ordem**, e é o que a consulta existe para responder: a pergunta do operador é "quando chega a peça do cliente X", não "quando chega a ordem 4711". Uma ordem agrupa reposição e encomenda de clientes diferentes; agregada por ordem, a consulta devolveria uma data e nenhum cliente.
+         *
+         *     **`expectedAt` aqui é a data VÁLIDA** — `rescheduledAt` quando existe, `expectedAt` da ordem quando não. As duas cruas continuam disponíveis no `PurchaseOrderDto`; esta consulta é para a tela que pergunta "quando", e obrigá-la a escolher entre dois campos é o tipo de regra que se implementa diferente em duas telas.
+         */
+        PurchaseArrivalRowDto: {
+            /** Format: uuid */
+            purchaseOrderId: string;
+            purchaseOrderNumber: string;
+            /** Format: uuid */
+            supplierId: string;
+            supplierName: string;
+            /**
+             * Format: date
+             * @description Quando a ordem foi enviada.
+             */
+            sentAt?: string | null;
+            /**
+             * Format: date
+             * @description A data válida — reagendada quando houve reagendamento. `null` na ordem enviada sem data prometida, e a tela mostra isso em vez de inventar uma.
+             */
+            expectedAt?: string | null;
+            /**
+             * Format: date
+             * @description A promessa ORIGINAL, quando houve reagendamento. `null` quando `expectedAt` já é a original — a tela só destaca a linha reagendada.
+             */
+            originalExpectedAt?: string | null;
+            /**
+             * Format: int32
+             * @description Dias de atraso contra a data válida, quando ela já passou. `null` na linha que ainda não venceu. Calculado no servidor porque "hoje" na tela é o relógio do navegador, e num ERP multiusuário isso já bastou para duas pessoas verem atrasos diferentes.
+             */
+            daysLate?: number | null;
+            /** Format: uuid */
+            variantId?: string | null;
+            description: string;
+            finish?: string | null;
+            size?: string | null;
+            /** Format: double */
+            quantity: number;
+            /**
+             * @description Para que a peça vem. `sale` traz cliente; `stock` não tem cliente e é isso que a tela mostra.
+             * @enum {string}
+             */
+            destination: "stock" | "sale";
+            /**
+             * Format: uuid
+             * @description O pedido de VENDA que espera a peça, quando `destination` é `sale`.
+             */
+            orderId?: string | null;
+            orderNumber?: string | null;
+            /** Format: uuid */
+            customerId?: string | null;
+            /** @description Quem está esperando. `null` na linha de reposição, e a tela mostra "estoque" — não vazio. */
+            customerName?: string | null;
+        };
+        PagedResultOfPurchaseArrivalRowDto: {
+            rows: components["schemas"]["PurchaseArrivalRowDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Uma linha da consulta COMPRAS PARA ESTOQUE / RESERVA — quanto de cada variante há, quanto está PROMETIDO a alguém, e quanto já vem a caminho.
+         *
+         *     É a `CompraEstoque` do legado, cuja definição o levantamento decifrou como **disponibilidade futura = ordem aberta − reserva − entrada por nota**. Aqui ela aparece aberta em parcelas, e não como um número só: um saldo futuro negativo não diz se falta comprar ou se sobra reserva, e são decisões opostas.
+         *
+         *     **`qtyAllocated` é a reserva de verdade** — `stock_balances.quantity_allocated`, a coluna que a migração `0035` criou e que até aqui não saía por API nenhuma. Sem ela, "disponível" era o saldo bruto, e o comprador repunha peça que já estava prometida a um cliente.
+         */
+        PurchaseReplenishmentRowDto: {
+            /** Format: uuid */
+            variantId: string;
+            description: string;
+            finish?: string | null;
+            size?: string | null;
+            /**
+             * Format: double
+             * @description Saldo FÍSICO somado nos depósitos da empresa ativa. Pode ser negativo, e o contrato não o esconde: a venda sai antes de a nota entrar, e esse é o estado normal desta operação por alguns dias.
+             */
+            qtyOnHand: number;
+            /**
+             * Format: double
+             * @description Quanto do saldo já está RESERVADO para venda — `stock_balances.quantity_allocated`. Nunca negativo.
+             */
+            qtyAllocated: number;
+            /**
+             * Format: double
+             * @description `qtyOnHand − qtyAllocated`. É o que dá para prometer a um cliente novo hoje, e pode ser negativo quando se prometeu mais do que há.
+             */
+            qtyAvailable: number;
+            /**
+             * Format: double
+             * @description Quanto já vem em ORDEM ENVIADA e ainda não recebida. Ordem `draft` não entra: intenção do comprador não é peça a caminho, e contá-la faria a sugestão zerar por causa de uma ordem que ninguém mandou.
+             */
+            qtyOnOrder: number;
+            /**
+             * Format: double
+             * @description A sugestão de compra: quanto falta para `qtyAvailable + qtyOnOrder` alcançar o mínimo de estoque da variante. `0` quando não falta nada.
+             *
+             *     É SUGESTÃO e o nome diz isso — quem decide comprar é o comprador. O legado tem `EstoqueMinimo` com trigger, e a alteração da quantidade sugerida é permissão especial no RBAC dele (uma das 287 opções): a sugestão nunca foi tratada como ordem.
+             */
+            qtySuggested: number;
+            /**
+             * Format: double
+             * @description O estoque mínimo cadastrado da variante, quando existe. `null` na variante sem mínimo — e então `qtySuggested` é `0`, porque não há alvo contra o qual faltar.
+             */
+            minimumQty?: number | null;
+            /**
+             * Format: uuid
+             * @description O fornecedor PADRÃO da variante, para a tela já saber a quem pedir. `null` na variante sem fornecedor padrão.
+             */
+            supplierId?: string | null;
+            supplierName?: string | null;
+        };
+        PagedResultOfPurchaseReplenishmentRowDto: {
+            rows: components["schemas"]["PurchaseReplenishmentRowDto"][];
+            /** Format: int32 */
+            total: number;
         };
     };
     responses: {
@@ -8713,11 +9575,11 @@ export interface operations {
                 /**
                  * @description Proposto. Filtro estruturado do pedido, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio.
                  *
-                 *     **Whitelist deste recurso: `number`, `issuedAt`, `customerName`, `projectName`, `workName`, `workId`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta "os documentos desta obra", do mesmo jeito que `customerId` responde "as obras deste cliente" em `/api/works`. Campo fora da whitelist é 400.
+                 *     **Whitelist deste recurso: `number`, `issuedAt`, `customerName`, `projectName`, `workName`, `workId`, `status`, `type`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta "os documentos desta obra", do mesmo jeito que `customerId` responde "as obras deste cliente" em `/api/works`. Campo fora da whitelist é 400.
                  *
                  *     Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` em percentual escalado por 10.000 não têm variante que converta na borda — quem digitasse `10` pediria 0,001%.
                  *
-                 *     **`status` e `type` entram na whitelist com o ciclo de vida (G13), e é o que torna os dois estados úteis:** sem eles a tela não tem como perguntar "o que ainda está em aberto" nem "quais demonstrações estão na rua" — teria de puxar a lista inteira e contar no cliente, que é a conta que mente na página 2. Os dois são de VOCABULÁRIO FECHADO, então `eq`/`ne`/`inArray` bastam; valor fora do enum é 400, e não lista vazia: filtro que não casa nada e filtro que não existe são indistinguíveis para quem lê a tela.
+                 *     **`status` e `type` entram com o ciclo de vida (G13), e é o que torna os dois estados úteis:** sem eles a tela não tem como perguntar "o que ainda está em aberto" nem "quais demonstrações estão na rua" — teria de puxar a lista inteira e contar no cliente, que é a conta que mente na página 2. Os dois são de VOCABULÁRIO FECHADO, então `eq`/`ne`/`inArray` bastam; valor fora do enum é 400, e não lista vazia: filtro que não casa nada e filtro que não existe são indistinguíveis para quem lê a tela.
                  */
                 filters?: string;
                 /** @description Proposto. Como as condições de `filters` se somam. Padrão `and`. */
@@ -10221,6 +11083,678 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BirthdaysReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListPurchaseRequests: {
+        parameters: {
+            query?: {
+                q?: string;
+                /**
+                 * @description Whitelist: `number`, `issuedAt`, `status`, `itemCount`. Campo fora dela é 400.
+                 *
+                 *     `orderNumber` fica de fora e é decisão: ele é ECOADO do pedido de venda, e ordenar por coluna de outra tabela num recurso paginado é o que transforma listagem em junção obrigatória. Quem procura pelo pedido de venda usa `q`.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Recorta por estado do pedido. Omitido, traz todos — inclusive `cancelled`, que a tela esconde por padrão mas o relatório quer. */
+                status?: string;
+                /** @description Só os pedidos com ao menos uma LINHA deste fornecedor. Recorta por linha e não por cabeçalho, porque o pedido não tem fornecedor — as linhas têm, e podem ser de vários. Este é o parâmetro que a tela de montar ordem usa. */
+                supplierId?: string;
+                /** @description Só os pedidos com linha ainda não levada por ordem nenhuma. É o recorte de trabalho do comprador: o pedido totalmente atendido não some, mas também não atrapalha a tela em que se monta ordem. */
+                onlyOpenItems?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPurchaseRequestDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreatePurchaseRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseRequestWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão, ou `orderId` que não é pedido de venda desta empresa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPurchaseRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdatePurchaseRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseRequestWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — pedido com linha já em ordem (`urn:cabinet:erro:item-ja-em-ordem`), pedido cancelado, ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelPurchaseRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseRequestDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — pedido já cancelado, com linha em ordem (`urn:cabinet:erro:item-ja-em-ordem`), ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListPurchaseOrders: {
+        parameters: {
+            query?: {
+                q?: string;
+                /**
+                 * @description Whitelist: `number`, `orderedAt`, `sentAt`, `expectedAt`, `status`, `totalCents`. Campo fora dela é 400.
+                 *
+                 *     `supplierName` fica de fora pelo motivo de sempre — é eco de outra tabela. `rescheduledAt` também, e por um motivo próprio: ele é nulo na maioria das linhas, e ordenar por coluna majoritariamente nula agrupa o irrelevante numa ponta e parece defeito. Quem quer as reagendadas usa a previsão de chegada, que já as marca.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Recorta por estado da ordem. */
+                status?: string;
+                /** @description Só as ordens deste fornecedor. */
+                supplierId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPurchaseOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreatePurchaseOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — fornecedor divergente entre linhas e pedidos de origem (`urn:cabinet:erro:fornecedor-divergente`), linha de pedido já levada por outra ordem (`urn:cabinet:erro:item-ja-em-ordem`), faturamento mínimo do fornecedor não atingido (`urn:cabinet:erro:faturamento-minimo-nao-atingido`), ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdatePurchaseOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — ordem já enviada (`urn:cabinet:erro:ordem-ja-enviada`) ou cancelada, fornecedor divergente (`urn:cabinet:erro:fornecedor-divergente`), linha já em outra ordem (`urn:cabinet:erro:item-ja-em-ordem`), faturamento mínimo não atingido (`urn:cabinet:erro:faturamento-minimo-nao-atingido`), ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SendPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderSendRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — ordem já enviada (`urn:cabinet:erro:ordem-ja-enviada`), cancelada, ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReschedulePurchaseOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrderRescheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — ordem ainda em `draft` ou já cancelada, ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelPurchaseOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrderDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — ordem já cancelada, ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPurchaseArrivalForecast: {
+        parameters: {
+            query?: {
+                q?: string;
+                /**
+                 * @description Whitelist: `expectedAt`, `sentAt`, `purchaseOrderNumber`, `daysLate`. Campo fora dela é 400.
+                 *
+                 *     O padrão é `expectedAt` crescente — a tela de previsão abre no que chega primeiro, e uma previsão ordenada por outra coisa obriga o operador a ordená-la toda vez.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Só o que vem deste fornecedor. */
+                supplierId?: string;
+                /** @description Só o que está prometido a este cliente. Recorta os itens `sale`; linha de reposição não tem cliente e some deste recorte, que é o comportamento certo. */
+                customerId?: string;
+                /** @description Recorta por destino: `stock` (reposição) ou `sale` (encomenda). É a separação que o legado faz com dois botões. */
+                destination?: string;
+                /** @description Só as linhas cuja data válida já passou. É o recorte de cobrança do comprador. */
+                lateOnly?: boolean;
+                /** @description Piso da data válida (inclusive). */
+                from?: string;
+                /** @description Teto da data válida (inclusive). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPurchaseArrivalRowDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetPurchaseStockReplenishment: {
+        parameters: {
+            query?: {
+                q?: string;
+                /**
+                 * @description Whitelist: `description`, `qtyOnHand`, `qtyAllocated`, `qtyAvailable`, `qtyOnOrder`, `qtySuggested`. Campo fora dela é 400.
+                 *
+                 *     O padrão é `qtySuggested` decrescente: a tela abre no que mais falta, que é a única ordem em que uma lista de reposição é útil sem ninguém tocá-la.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Só as variantes cujo fornecedor padrão é este — o recorte de quem vai montar uma ordem. */
+                supplierId?: string;
+                /** @description Recorta o saldo a UM depósito. Omitido, soma os depósitos da empresa ativa: reposição é decisão da empresa, e o galpão de onde a peça sai é decisão da separação. */
+                locationId?: string;
+                /** @description Só as variantes em que `qtySuggested > 0`. É o recorte de trabalho; omitido, a consulta traz o quadro inteiro, que é o que o relatório quer. */
+                belowMinimumOnly?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPurchaseReplenishmentRowDto"];
                 };
             };
             /** @description Bad Request */

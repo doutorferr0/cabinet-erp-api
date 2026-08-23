@@ -1,0 +1,88 @@
+-- Índice para os RELATÓRIOS de gestão — um, e só um.
+--
+-- Nasceu como `0037` (número reservado na issue #111) e virou `0049` no rebase:
+-- a `main` andou até a `0048` enquanto este trilho media. O migrador aplicaria a
+-- `0037` mesmo assim — ele pula por VERSÃO, não por ordem —, e o índice é sobre
+-- uma tabela da `0016`, então funcionaria em qualquer posição. Renumerado porque
+-- um índice que se lê "aplicado antes do pagamento" e que foi escrito depois
+-- dele é uma linha do tempo que mente para quem for ler a pasta.
+--
+-- Medido em 2026-08-22 num Testcontainers inflado a 40.000 pedidos, 120.000
+-- linhas de item, 30.000 parceiros e 4.000 produtos numa empresa só, com o
+-- `EXPLAIN (ANALYZE, BUFFERS)` colhido pelo papel de RUNTIME, dentro de
+-- `comEmpresa` — transação aberta, GUC declarado, políticas valendo. SQL rodado
+-- por outro papel, sem RLS, mede outra coisa; é a armadilha nº2 da `0033`.
+--
+-- Duas rodadas independentes do mesmo cenário, porque uma rodada só não
+-- distingue ganho de ruído — foi o critério que a `0033` já tinha pago.
+--
+-- ============================================================================
+-- O que ENTROU
+-- ============================================================================
+--
+--   movimentação por fornecedor, com `supplierId`:
+--     rodada 1:  138,9 ms -> 98,0 ms     Seq Scan em order_items -> Bitmap Heap Scan
+--     rodada 2:  175,1 ms -> 147,5 ms    idem
+--
+-- A mudança é ESTRUTURAL e repetiu nas duas: o plano deixa de varrer as 120.000
+-- linhas para achar as ~2.400 de um fornecedor. É o único relatório dos dez que
+-- recorta a tabela GRANDE por um valor, e por isso o único em que um índice tem
+-- o que podar.
+--
+-- fonte: propria — medição dos dez relatórios de `/api/reports/*` (web#310, api#111)
+-- tomado: nenhum
+-- divergido: nenhum
+CREATE INDEX ix_order_items_tenant_supplier ON order_items (tenant_id, supplier_id)
+  WHERE supplier_id IS NOT NULL;
+
+-- ============================================================================
+-- O que NÃO entrou, e por quê — a parte que a medição serviu para decidir
+-- ============================================================================
+--
+-- 1. NADA AJUDA A CURVA ABC, E NÃO É POR FALTA DE ÍNDICE. Ela agrega TODAS as
+--    linhas do período pedido; quando o período é grande, ler a tabela inteira é
+--    o plano certo, e o planner está certo em varrer:
+--
+--      ABC, 3 anos:   952 ms -> 1007 ms   Seq Scan nos dois (rodada 2)
+--      ABC, 3 anos:   971 ms ->  769 ms   Seq Scan nos dois (rodada 1)
+--
+--    As duas rodadas discordam do SINAL da diferença, que é a definição de
+--    ruído. O que muda o custo aqui é o RECORTE, não o schema: a mesma curva num
+--    mês só cai para ~220-310 ms, e ali o `ix_orders_tenant_issued_at` da `0033`
+--    já é adotado (`Bitmap Heap Scan on orders`). Um índice novo em `orders`
+--    seria cópia do que já existe.
+--
+-- 2. DIAS SEM VENDA NÃO TEM O QUE INDEXAR. Ela cruza o saldo de hoje com o
+--    HISTÓRICO INTEIRO de vendas para achar a última venda de cada variante —
+--    não há recorte a podar, porque a pergunta é sobre todo o passado:
+--
+--      460 ms -> 680 ms (rodada 2)   ·   548 ms -> 487 ms (rodada 1)
+--
+--    Seq Scan em todas as seis tabelas, antes e depois, nas duas rodadas. Quem
+--    quiser essa página mais rápida mexe na PERGUNTA — um `last_sale_at`
+--    mantido por gatilho, por exemplo —, não no schema de índice.
+--
+-- 3. O ÍNDICE DE ANIVERSÁRIO É ADOTADO E NÃO PAGA. Este é o caso interessante,
+--    porque a regra da `0033` diz que índice de expressão sob RLS não vira
+--    `Index Cond` — e aqui ele VIRA: `partners` é tabela da ORGANIZAÇÃO, sem
+--    `tenant_id` e sem política, exatamente a metade da divisória em que
+--    `ix_partners_document_sem_acento` funciona. O plano muda:
+--
+--      Seq Scan on partners -> Bitmap Heap Scan on partners
+--
+--    E o tempo não acompanha: 52,8 ms -> 37,3 ms numa rodada, 47,7 ms -> 55,7 ms
+--    na outra. Um mês é 1/12 de 30.000 parceiros; ler 2.500 linhas por bitmap
+--    custa o mesmo que varrer. Índice que o planner adota e que não paga é peso
+--    de escrita cobrado em troca de ruído — e o `partners` é escrito em todo
+--    cadastro.
+--
+-- ============================================================================
+-- Por que este arquivo não cria tabela
+-- ============================================================================
+--
+-- O módulo `reports` é SÓ LEITURA: ele não tem tabela, não tem escrita e não
+-- muda o pacote de isolamento de ninguém. Os dez relatórios leem `orders`,
+-- `order_items`, `quotes`, `quote_items`, `product_tenant` e `partners` — todas
+-- já existentes, e as por empresa já sob `FORCE ROW LEVEL SECURITY`. Nenhuma
+-- linha nova em `src/core/tenancy/tabelas.ts`, e o piso da prova negativa não se
+-- move por causa deste passo.

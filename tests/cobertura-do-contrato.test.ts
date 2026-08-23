@@ -73,6 +73,7 @@ import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
+import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
 import { rotasDeTarefas } from '../src/modules/tarefas/rotas.ts'
 import { rotasDeVendas } from '../src/modules/vendas/rotas.ts'
@@ -110,23 +111,6 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'ListServices',
   'CreateService',
   'UpdateService',
-  // Os dez RELATÓRIOS DE GESTÃO, herdados do mesmo `sync:contract` e também não
-  // deste trilho — a `web#314` os publicou enquanto esta PR estava aberta. Dono:
-  // **issue #111**, que lista os quatro achados que quem pegar vai encontrar.
-  //
-  // Repare que são todos GET: a família não escreve, então não há linha de
-  // ESCRITA a decidir na matriz, e a de `classificacao.ts` nasce fechada só
-  // porque a guarda exige uma.
-  'GetAbcCurveReport',
-  'GetBirthdaysReport',
-  'GetProductsSoldReport',
-  'GetProfessionalRankingReport',
-  'GetQuoteVsStockReport',
-  'GetSalesComparisonReport',
-  'GetSalespersonReport',
-  'GetStockAgingReport',
-  'GetStockValuationReport',
-  'GetSupplierMovementReport',
   // O CICLO DO DOCUMENTO, terceira leva herdada nesta MESMA PR — a `main` do web
   // andou três vezes enquanto ela estava aberta. Concluir pedido, devolver
   // demonstração, transferir o profissional e revisar orçamento. Sem trilho no
@@ -136,6 +120,32 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'TransferOrderProfessional',
   'ListOrderProfessionalHistory',
   'ReviseQuote',
+  // COMPRAS (G2) — herdadas do `sync:contract` deste PR, e de outro trilho.
+  //
+  // A `web#316` publicou a família inteira de compra (pedido de compra, ordem de
+  // compra, previsão de chegada, reposição) e **a main deste repo ficou VERMELHA
+  // em `check:contract` desde então**, sem ninguém ter tocado nela: o contrato
+  // mora no outro repositório e anda sozinho. Sincronizar era o que destravava, e
+  // quem sincroniza herda o que os outros trilhos publicaram.
+  //
+  // O servidor de compras não existe: `git grep` por `purchase` em `src/` devolve
+  // zero fora do contrato gerado. A issue do api ainda não foi aberta — a mais
+  // próxima é a #122 (recebimento, G3), que diz por escrito que as rotas dela
+  // "esperam o contrato". Saem daqui em FAMÍLIA, quando o módulo nascer.
+  'CancelPurchaseOrder',
+  'CancelPurchaseRequest',
+  'CreatePurchaseOrder',
+  'CreatePurchaseRequest',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseOrder',
+  'GetPurchaseRequest',
+  'GetPurchaseStockReplenishment',
+  'ListPurchaseOrders',
+  'ListPurchaseRequests',
+  'ReschedulePurchaseOrder',
+  'SendPurchaseOrder',
+  'UpdatePurchaseOrder',
+  'UpdatePurchaseRequest',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -206,6 +216,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
   return new Set(
     Object.keys({
       ...rotasDeSaude(pool),
+      ...rotasDeRelatorios(),
       ...rotasDePagamento(),
       ...rotasDeAutenticacao(pool),
       ...rotasDeCatalogo(),
