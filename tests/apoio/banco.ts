@@ -116,6 +116,35 @@ export type FinanceiroSemeado = {
   parcelas: string[]
 }
 
+/**
+ * A operação fiscal (`catalog_lookups`, kind `OPERACAO_FISCAL`) e a regra de
+ * cada empresa (`tax_rules`, `0073`).
+ *
+ * **Fora do cenário base de propósito, e a razão é uma regressão medida.**
+ * `tax_rules.operation_id` aponta para `catalog_lookups`, então semear a regra
+ * obriga a semear um lookup — e `tests/lookups.test.ts` conta TODAS as linhas da
+ * tabela (`total` de `/api/catalog-lookups` sem filtro). Com isto no cenário
+ * base, dois casos de lá reprovavam esperando 4 e recebendo 5, sem nada de
+ * errado com eles. Quem precisa do fiscal chama `semearFiscal` no seu próprio
+ * `beforeAll`; quem não precisa não paga por ele.
+ *
+ * O par existe pelo mesmo motivo do preço do serviço: a operação é da
+ * ORGANIZAÇÃO e é compartilhada de propósito, a regra é da EMPRESA e não pode
+ * atravessar. É o que permite provar as duas metades numa consulta só.
+ *
+ * **As alíquotas são de MENTIRA e é importante que sejam.** Nenhuma regra fiscal
+ * validada entra em lugar nenhum deste repositório enquanto não houver contador
+ * (pergunta #5 do hub). Aqui os números existem para o recorte ter o que
+ * recortar, e são propositalmente redondos e distintos entre as empresas —
+ * 18% × 12% — para que uma linha vazando apareça pelo VALOR, e não só pela
+ * contagem.
+ */
+export type CenarioFiscal = {
+  operacaoFiscal: string
+  regraAbacaxi: string
+  regraUva: string
+}
+
 export type Banco = {
   container: StartedPostgreSqlContainer
   /** Pool com a identidade que a aplicação usaria. É o que os testes exercitam. */
@@ -285,6 +314,12 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   // O financeiro de cada empresa. Depois dos parceiros, porque o título aponta
   // para um deles — e cada empresa cobra o SEU parceiro, que é o par que permite
   // provar que o título não atravessa nem pela FK.
+  //
+  // **O FISCAL não entra aqui**, e a diferença entre os dois é o que este
+  // arquivo ensina: semear a regra fiscal no cenário BASE acrescentava um
+  // `catalog_lookups` que `lookups.test.ts` não pediu, e ele contava 5 onde
+  // esperava 4 — a falha apontava o teste inocente. Quem precisa do fiscal chama
+  // `semearFiscal` no próprio `beforeAll`; ver `CenarioFiscal`.
   const financeiroAbacaxi = await semearFinanceiro(dono, abacaxi, parceiroAbacaxi, sufixo)
   const financeiroUva = await semearFinanceiro(dono, uva, parceiroUva, sufixo)
 
@@ -375,16 +410,6 @@ async function semearServico(
 }
 
 /**
- * Os cinco cadastros de apoio da `0037` e um título de `0038` já parcelado.
- *
- * Tudo dentro de `comEmpresa` porque `FORCE` vale para o dono também — sem o GUC
- * declarado o `WITH CHECK` recusa, e essa recusa é a primeira prova de que as
- * políticas estão no lugar.
- *
- * O título é semeado por SQL cru e não por `criarTitulo`: o seed tem de subir
- * igual sob sabotagem, onde não há política nenhuma, e amarrá-lo ao módulo faria
- * um defeito do módulo virar bateria SKIPPED em vez de bateria vermelha.
- */
 /**
  * O cenário do financeiro — e a razão de ele saber NÃO existir.
  *
@@ -547,6 +572,60 @@ async function semearFinanceiro(
       parcelas: parcelas.map((linha) => linha.id),
     }
   })
+}
+
+/**
+ * O CFOP, a operação e uma regra fiscal por empresa. Chamado pelo teste que
+ * precisa, nunca pelo cenário base — ver `CenarioFiscal` para a regressão que
+ * essa separação evita.
+ *
+ * O CFOP entra com `ON CONFLICT DO NOTHING` porque é tabela NACIONAL sem
+ * `tenant_id`: dois cenários no mesmo container disputariam a mesma chave, e
+ * "5102" já existir não é erro — é o ponto da tabela.
+ *
+ * **As alíquotas são de MENTIRA e é importante que sejam.** Nenhuma regra fiscal
+ * validada entra em lugar nenhum deste repositório enquanto não houver contador
+ * (pergunta #5 do hub). Aqui os números existem para o recorte ter o que
+ * recortar, e são propositalmente redondos e distintos entre as empresas — 18% ×
+ * 12% — para que uma linha vazando apareça pelo VALOR, e não só pela contagem.
+ */
+export async function semearFiscal(
+  dono: Pool,
+  abacaxi: string,
+  uva: string,
+): Promise<CenarioFiscal> {
+  await dono.query(
+    `INSERT INTO cfop (code, description, direction, scope)
+     VALUES ('5102', 'Venda de mercadoria adquirida de terceiros', 'out', 'internal')
+     ON CONFLICT (code) DO NOTHING`,
+  )
+
+  const { rows: operacoes } = await dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name)
+     VALUES ('OPERACAO_FISCAL', $1, 'Venda')
+     RETURNING id`,
+    [`VENDA-${abacaxi.slice(0, 8)}`],
+  )
+  const operacaoFiscal = obrigatorio(operacoes[0]?.id, 'operacao fiscal')
+
+  // 18% para a abacaxi, 12% para a uva — na escala de 4 casas da casa.
+  const semear = async (empresa: string, icmsRate: number) =>
+    comEmpresa(dono, empresa, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO tax_rules
+           (tenant_id, ncm, operation_id, cfop, final_consumer, uf, icms_rate, valid_from)
+         VALUES ($1, '94051000', $2, '5102', true, 'SP', $3, DATE '2026-01-01')
+         RETURNING id`,
+        [empresa, operacaoFiscal, icmsRate],
+      )
+      return obrigatorio(rows[0]?.id, 'tax_rule')
+    })
+
+  return {
+    operacaoFiscal,
+    regraAbacaxi: await semear(abacaxi, 180_000),
+    regraUva: await semear(uva, 120_000),
+  }
 }
 
 async function semearParceiro(dono: Pool, empresa: string, nome: string): Promise<string> {

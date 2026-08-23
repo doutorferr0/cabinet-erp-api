@@ -239,6 +239,16 @@ export const TABELAS_POR_EMPRESA = [
   'financial_titles',
   'financial_installments',
   'financial_settlements',
+  // A regra fiscal (0073). Por EMPRESA porque a regra depende do REGIME de quem
+  // vende (Simples × regular) e da UF de origem, e não só da mercadoria: a
+  // mesma peça, com o mesmo NCM, é tributada de um jeito na Vertz e de outro na
+  // Via HF. Repare no que NÃO está aqui: `cfop`. O CFOP é lista NACIONAL — a
+  // mesma "5102" significa a mesma coisa em toda a federação, e copiá-la por
+  // empresa criaria N verdades para um número que tem uma só.
+  // A FK para `catalog_lookups` (a operação fiscal) é SIMPLES pelo mesmo motivo
+  // de `service_tenant` → `services`: não há `tenant_id` do outro lado para
+  // levar junto.
+  'tax_rules',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

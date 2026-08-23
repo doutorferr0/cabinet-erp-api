@@ -736,6 +736,45 @@ export const tenants = pgTable(
   ],
 )
 
+export const cfop = pgTable(
+  'cfop',
+  {
+    code: varchar({ length: 4 }).primaryKey().notNull(),
+    description: varchar({ length: 300 }).notNull(),
+    direction: varchar({ length: 3 }).notNull(),
+    scope: varchar({ length: 10 }).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_cfop_direction_scope')
+      .using(
+        'btree',
+        table.direction.asc().nullsLast().op('text_ops'),
+        table.scope.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`active`),
+    check('ck_cfop_code', sql`(code)::text ~ '^[1-7][0-9]{3}$'::text`),
+    check(
+      'ck_cfop_direction',
+      sql`(direction)::text = ANY ((ARRAY['in'::character varying, 'out'::character varying])::text[])`,
+    ),
+    check(
+      'ck_cfop_scope',
+      sql`(scope)::text = ANY ((ARRAY['internal'::character varying, 'interstate'::character varying, 'foreign'::character varying])::text[])`,
+    ),
+    check(
+      'ck_cfop_digito_bate_com_sentido',
+      sql`(("left"((code)::text, 1) = ANY (ARRAY['1'::text, '2'::text, '3'::text])) AND ((direction)::text = 'in'::text)) OR (("left"((code)::text, 1) = ANY (ARRAY['5'::text, '6'::text, '7'::text])) AND ((direction)::text = 'out'::text))`,
+    ),
+    check(
+      'ck_cfop_digito_bate_com_ambito',
+      sql`(("left"((code)::text, 1) = ANY (ARRAY['1'::text, '5'::text])) AND ((scope)::text = 'internal'::text)) OR (("left"((code)::text, 1) = ANY (ARRAY['2'::text, '6'::text])) AND ((scope)::text = 'interstate'::text)) OR (("left"((code)::text, 1) = ANY (ARRAY['3'::text, '7'::text])) AND ((scope)::text = 'foreign'::text))`,
+    ),
+  ],
+)
+
 export const org_role_permissions = pgTable(
   'org_role_permissions',
   {
@@ -1403,43 +1442,6 @@ export const order_installments = pgTable(
     pgPolicy('order_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_order_installments_numero', sql`number >= 1`),
     check('ck_order_installments_valor_positivo', sql`amount_cents > 0`),
-  ],
-)
-
-export const product_tenant = pgTable(
-  'product_tenant',
-  {
-    tenant_id: uuid().notNull(),
-    variant_id: uuid().notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    price_cents: bigint({ mode: 'number' }),
-    stock_qty: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
-    min_stock: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'product_tenant_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.variant_id],
-      foreignColumns: [product_variants.id],
-      name: 'fk_product_tenant_variant',
-    }).onDelete('cascade'),
-    primaryKey({ columns: [table.tenant_id, table.variant_id], name: 'pk_product_tenant' }),
-    pgPolicy('product_tenant_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('product_tenant_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('product_tenant_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('product_tenant_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_product_tenant_price_nao_negativo', sql`(price_cents IS NULL) OR (price_cents >= 0)`),
   ],
 )
 
@@ -2330,6 +2332,54 @@ export const goods_receipt_items = pgTable(
       'ck_goods_receipt_items_pedido',
       sql`(quantity_ordered IS NULL) OR (quantity_ordered > (0)::numeric)`,
     ),
+  ],
+)
+
+export const product_tenant = pgTable(
+  'product_tenant',
+  {
+    tenant_id: uuid().notNull(),
+    variant_id: uuid().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    price_cents: bigint({ mode: 'number' }),
+    stock_qty: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    min_stock: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    origin: smallint(),
+    ncm: varchar({ length: 8 }),
+    cest: varchar({ length: 7 }),
+  },
+  (table) => [
+    index('ix_product_tenant_ncm').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.ncm.asc().nullsLast().op('text_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'product_tenant_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'fk_product_tenant_variant',
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.tenant_id, table.variant_id], name: 'pk_product_tenant' }),
+    pgPolicy('product_tenant_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('product_tenant_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('product_tenant_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('product_tenant_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_product_tenant_price_nao_negativo', sql`(price_cents IS NULL) OR (price_cents >= 0)`),
+    check('ck_product_tenant_origin', sql`(origin IS NULL) OR ((origin >= 0) AND (origin <= 8))`),
+    check('ck_product_tenant_ncm', sql`(ncm IS NULL) OR ((ncm)::text ~ '^[0-9]{8}$'::text)`),
+    check('ck_product_tenant_cest', sql`(cest IS NULL) OR ((cest)::text ~ '^[0-9]{7}$'::text)`),
   ],
 )
 
@@ -4566,6 +4616,101 @@ export const order_items = pgTable(
     check(
       'ck_order_items_fisico_monotono',
       sql`(quantity_delivered >= (0)::numeric) AND (quantity_delivered <= quantity_picked) AND (quantity_picked <= quantity_released) AND (quantity_released <= quantity)`,
+    ),
+  ],
+)
+
+export const tax_rules = pgTable(
+  'tax_rules',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    ncm: varchar({ length: 8 }).notNull(),
+    operation_id: uuid().notNull(),
+    cfop: varchar({ length: 4 }).notNull(),
+    final_consumer: boolean().notNull(),
+    uf: char({ length: 2 }).notNull(),
+    icms_cst: varchar({ length: 3 }),
+    icms_rate: integer(),
+    icms_base_reduction: integer(),
+    icms_st_mva: integer(),
+    icms_st_rate: integer(),
+    ipi_cst: varchar({ length: 3 }),
+    ipi_rate: integer(),
+    pis_rate: integer(),
+    cofins_rate: integer(),
+    ibs_cst: varchar({ length: 3 }),
+    ibs_rate: integer(),
+    ibs_base_reduction: integer(),
+    cbs_cst: varchar({ length: 3 }),
+    cbs_rate: integer(),
+    cbs_base_reduction: integer(),
+    valid_from: date().notNull(),
+    valid_to: date(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_tax_rules_resolucao')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('bpchar_ops'),
+        table.ncm.asc().nullsLast().op('bpchar_ops'),
+        table.uf.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`active`),
+    uniqueIndex('ux_tax_rules_chave_vigente')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('bpchar_ops'),
+        table.ncm.asc().nullsLast().op('uuid_ops'),
+        table.operation_id.asc().nullsLast().op('uuid_ops'),
+        table.cfop.asc().nullsLast().op('bpchar_ops'),
+        table.final_consumer.asc().nullsLast().op('uuid_ops'),
+        table.uf.asc().nullsLast().op('date_ops'),
+        table.valid_from.asc().nullsLast().op('bpchar_ops'),
+      )
+      .where(sql`active`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'tax_rules_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.operation_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'tax_rules_operation_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.cfop],
+      foreignColumns: [cfop.code],
+      name: 'tax_rules_cfop_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_tax_rules' }),
+    pgPolicy('tax_rules_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('tax_rules_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('tax_rules_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('tax_rules_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_tax_rules_ncm', sql`(ncm)::text ~ '^[0-9]{8}$'::text`),
+    check('ck_tax_rules_uf', sql`uf ~ '^[A-Z]{2}$'::text`),
+    check('ck_tax_rules_vigencia', sql`(valid_to IS NULL) OR (valid_to >= valid_from)`),
+    check(
+      'ck_tax_rules_percentuais',
+      sql`((COALESCE(icms_rate, 0) >= 0) AND (COALESCE(icms_rate, 0) <= 1000000)) AND ((COALESCE(icms_base_reduction, 0) >= 0) AND (COALESCE(icms_base_reduction, 0) <= 1000000)) AND ((COALESCE(icms_st_rate, 0) >= 0) AND (COALESCE(icms_st_rate, 0) <= 1000000)) AND ((COALESCE(ipi_rate, 0) >= 0) AND (COALESCE(ipi_rate, 0) <= 1000000)) AND ((COALESCE(pis_rate, 0) >= 0) AND (COALESCE(pis_rate, 0) <= 1000000)) AND ((COALESCE(cofins_rate, 0) >= 0) AND (COALESCE(cofins_rate, 0) <= 1000000)) AND ((COALESCE(ibs_rate, 0) >= 0) AND (COALESCE(ibs_rate, 0) <= 1000000)) AND ((COALESCE(ibs_base_reduction, 0) >= 0) AND (COALESCE(ibs_base_reduction, 0) <= 1000000)) AND ((COALESCE(cbs_rate, 0) >= 0) AND (COALESCE(cbs_rate, 0) <= 1000000)) AND ((COALESCE(cbs_base_reduction, 0) >= 0) AND (COALESCE(cbs_base_reduction, 0) <= 1000000))`,
+    ),
+    check(
+      'ck_tax_rules_mva',
+      sql`(COALESCE(icms_st_mva, 0) >= 0) AND (COALESCE(icms_st_mva, 0) <= 10000000)`,
+    ),
+    check(
+      'ck_tax_rules_st_completa',
+      sql`((icms_st_rate IS NULL) AND (icms_st_mva IS NULL)) OR ((icms_st_rate IS NOT NULL) AND (icms_st_mva IS NOT NULL))`,
     ),
   ],
 )

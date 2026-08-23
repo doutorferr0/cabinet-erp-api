@@ -27,12 +27,21 @@ import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEmpresa, declararEmpresa } from '../src/core/tenancy/contexto.ts'
 import { TABELAS_POR_EMPRESA } from '../src/core/tenancy/tabelas.ts'
-import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
+import {
+  type Banco,
+  type CenarioFiscal,
+  semearFiscal,
+  subirBanco,
+  vincular,
+} from './apoio/banco.ts'
 
 let banco: Banco
+/** Semeado aqui, e não no cenário base — ver `CenarioFiscal` em `apoio/banco.ts`. */
+let fiscal: CenarioFiscal
 
 beforeAll(async () => {
   banco = await subirBanco()
+  fiscal = await semearFiscal(banco.dono, banco.cenario.abacaxi, banco.cenario.uva)
 })
 
 afterAll(async () => {
@@ -729,6 +738,74 @@ describe('1. recorte entre empresas', () => {
     expect(naAbacaxi.origens).not.toContain(daUva.pedido)
     expect(naUva.documentos).not.toContain(daAbacaxi.devolucao)
     expect(naUva.origens).not.toContain(daAbacaxi.pedido)
+  })
+
+  it('a REGRA FISCAL não atravessa, e o CFOP é compartilhado de propósito', async () => {
+    // O par da `0073`, e ele mede duas coisas opostas de uma vez.
+    //
+    // `tax_rules` é por empresa porque a regra depende do REGIME de quem vende:
+    // a mesma peça, com o mesmo NCM (`94051000`), sai a 18% numa e 12% na outra.
+    // Uma linha que vazasse aqui não daria erro em lugar nenhum — daria imposto
+    // errado num documento plausível, que é o defeito que só aparece na
+    // apuração do mês.
+    //
+    // `cfop` é o contrário: tabela NACIONAL, sem `tenant_id`, e as duas empresas
+    // TÊM de enxergar a mesma "5102". Provar isso junto importa porque o reflexo
+    // ao ver a bateria de isolamento é pôr `tenant_id` em tudo — e aí a mesma
+    // codificação nacional passaria a ter N verdades.
+    const { abacaxi, uva } = banco.cenario
+    const { regraAbacaxi, regraUva } = fiscal
+
+    const regrasDe = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ id: string; icms_rate: number }>(
+          'SELECT id, icms_rate FROM tax_rules',
+        )
+        return rows.map((r) => `${r.id}:${r.icms_rate}`)
+      })
+
+    // Positivo primeiro: cada uma vê a SUA, com a alíquota dela.
+    expect(await regrasDe(abacaxi)).toEqual([`${regraAbacaxi}:180000`])
+    expect(await regrasDe(uva)).toEqual([`${regraUva}:120000`])
+
+    // O CFOP atravessa, e é o desenho: as duas leem a mesma linha nacional.
+    const cfopDe = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ code: string }>(
+          "SELECT code FROM cfop WHERE code = '5102'",
+        )
+        return rows.map((r) => r.code)
+      })
+    expect(await cfopDe(abacaxi)).toEqual(['5102'])
+    expect(await cfopDe(uva)).toEqual(['5102'])
+  })
+
+  it('UPDATE não reescreve a alíquota da outra empresa', async () => {
+    // `tax_rules` tem UPDATE no GRANT — alíquota muda quando a norma muda —, e
+    // por isso o `USING` da política de UPDATE precisa de caso próprio: quem
+    // pode escrever é quem pode escrever DEMAIS. Sem ele, a abacaxi zeraria o
+    // imposto da uva e nada acusaria: `UPDATE` que alcança zero linhas e
+    // `UPDATE` que alcança a linha errada têm a mesma cara no log.
+    const { abacaxi, uva } = banco.cenario
+    const { regraUva } = fiscal
+
+    const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE tax_rules SET icms_rate = 0 WHERE tenant_id = $1 AND id = $2',
+        [uva, regraUva],
+      )
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaVale = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ icms_rate: number }>(
+        'SELECT icms_rate FROM tax_rules WHERE id = $1',
+        [regraUva],
+      )
+      return rows[0]?.icms_rate
+    })
+    expect(aindaVale).toBe(120_000)
   })
 
   it('vínculo de parceiro não atravessa empresa, e o CADASTRO é compartilhado', async () => {
