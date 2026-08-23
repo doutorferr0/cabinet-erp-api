@@ -917,6 +917,48 @@ describe('1. recorte entre empresas', () => {
     })
     expect(naUva).toBe(30_000)
   })
+
+  it('o RECEBIMENTO não atravessa — nem o cabeçalho, nem a grade conferida', async () => {
+    // A `0047` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
+    // caso próprio pela mesma razão da `0034`: entrar na prova negativa sem
+    // nunca ter ficado vermelha por si é a diferença entre estar coberto e estar
+    // na lista.
+    //
+    // O que vaza aqui, se vazar, é o preço da concorrência: quem entrega para a
+    // vizinha, com que nota e o que veio a menos. A grade é a SEGUNDA porta —
+    // uma consulta que nem cita `goods_receipts` lê quantidade e divergência da
+    // compra alheia.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await recebimentoDeTeste(abacaxi)
+    const daUva = await recebimentoDeTeste(uva)
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const cabecalhos = await cliente.query<{ id: string }>('SELECT id FROM goods_receipts')
+        const grade = await cliente.query<{ receipt_id: string }>(
+          'SELECT receipt_id FROM goods_receipt_items',
+        )
+        return {
+          notas: cabecalhos.rows.map((r) => r.id),
+          linhas: grade.rows.map((r) => r.receipt_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê a compra dela.
+    expect(naAbacaxi.notas).toContain(daAbacaxi)
+    expect(naAbacaxi.linhas).toContain(daAbacaxi)
+    expect(naUva.notas).toContain(daUva)
+    expect(naUva.linhas).toContain(daUva)
+
+    // Negativo: e só isso.
+    expect(naAbacaxi.notas).not.toContain(daUva)
+    expect(naAbacaxi.linhas).not.toContain(daUva)
+    expect(naUva.notas).not.toContain(daAbacaxi)
+    expect(naUva.linhas).not.toContain(daAbacaxi)
+  })
 })
 
 // --- 2. sem empresa declarada: zero linhas, sem erro --------------------------
@@ -1597,6 +1639,49 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_commission_closing_entries_closing')
   })
+
+  it('o recebimento NÃO descarrega no depósito de outra empresa', async () => {
+    // O cabeçalho da `0047` aponta para `stock_locations` com a chave composta.
+    // Sem ela, a uva registraria a chegada da mercadoria dela num galpão que ela
+    // não enxerga — e o lançamento que viesse depois escreveria saldo invisível,
+    // que é pior do que saldo errado.
+    const { uva, abacaxi, depositoAbacaxi, parceiroUva } = banco.cenario
+    expect(depositoAbacaxi).not.toBe(banco.cenario.depositoUva)
+    expect(abacaxi).not.toBe(uva)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO goods_receipts (tenant_id, supplier_id, location_id)
+           VALUES ($1, $2, $3)`,
+          [uva, parceiroUva, depositoAbacaxi],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_goods_receipts_location')
+  })
+
+  it('linha conferida NÃO pende do recebimento de outra empresa', async () => {
+    // E a grade, no segundo degrau: a uva pendura a linha DELA na nota da
+    // abacaxi. O RLS não pega isto — ele filtra LINHA e não valida REFERÊNCIA —,
+    // e o efeito seria uma conferência que some da tela de quem a digitou.
+    const { uva, abacaxi, varianteUva } = banco.cenario
+    const daAbacaxi = await recebimentoDeTeste(abacaxi)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO goods_receipt_items
+             (tenant_id, receipt_id, line_number, variant_id, description, quantity_received)
+           VALUES ($1, $2, 1, $3, 'linha intrusa', 1)`,
+          [uva, daAbacaxi, varianteUva],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_goods_receipt_items_receipt')
+  })
 })
 
 // --- 4. a aplicação não desliga nem burla a política --------------------------
@@ -2074,6 +2159,46 @@ async function obraDeTeste(empresa: string, cliente: string, descricao: string):
       [empresa, cliente, descricao],
     )
     return rows[0]?.id as string
+  })
+}
+
+/**
+ * Um recebimento com UMA linha conferida, semeado pelo DONO.
+ *
+ * Fornecedor, depósito e variante são os da própria empresa — o caso mede o
+ * recorte da leitura, e uma referência cruzada aqui reprovaria por FK antes de
+ * chegar ao que se quer medir. As tentativas cruzadas têm caso próprio no grupo
+ * 3.
+ */
+async function recebimentoDeTeste(empresa: string): Promise<string> {
+  const daEmpresa =
+    empresa === banco.cenario.abacaxi
+      ? {
+          fornecedor: banco.cenario.parceiroAbacaxi,
+          deposito: banco.cenario.depositoAbacaxi,
+          variante: banco.cenario.varianteAbacaxi,
+        }
+      : {
+          fornecedor: banco.cenario.parceiroUva,
+          deposito: banco.cenario.depositoUva,
+          variante: banco.cenario.varianteUva,
+        }
+
+  return comEmpresa(banco.dono, empresa, async (conexao) => {
+    const { rows } = await conexao.query<{ id: string }>(
+      `INSERT INTO goods_receipts (tenant_id, supplier_id, location_id, invoice_number)
+       VALUES ($1,$2,$3,'NF-ISOLAMENTO') RETURNING id`,
+      [empresa, daEmpresa.fornecedor, daEmpresa.deposito],
+    )
+    const id = rows[0]?.id as string
+    await conexao.query(
+      `INSERT INTO goods_receipt_items
+         (tenant_id, receipt_id, line_number, variant_id, description,
+          quantity_ordered, quantity_received, divergence_reason)
+       VALUES ($1,$2,1,$3,'Peça conferida',10,8,'faltou no caminhão')`,
+      [empresa, id, daEmpresa.variante],
+    )
+    return id
   })
 }
 

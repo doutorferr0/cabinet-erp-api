@@ -145,15 +145,26 @@ const MODOS = [
   // medem FK composta e índice único, que continuam recusando mesmo sem RLS e
   // portanto não contam como cobertura de isolamento.
   //
-  // Re-medido em 23/08/2026, com a `0060` (ciclo do documento de venda): 37 → 39
-  // e 47 → 49. **Dois casos novos, DOIS pontos em cada modo**, e desta vez os
-  // dois contam: a trilha de indicação entra com a LEITURA da vizinha e com o
-  // `UPDATE` que fecharia a vigência dela — os dois dependem do recorte, e é o
-  // recorte que a sabotagem desliga. Tabela com `UPDATE` no GRANT é o que
-  // exercita o `USING` da política de UPDATE, o eixo que as tabelas
-  // append-only (`audit_log`, fechamento de comissão) não alcançam.
-  { modo: 'rls-off', piso: 39 },
-  { modo: 'sem-force', piso: 49 },
+  // Re-medido em 23/08/2026, com a `0047` (recebimento de compra): 37 → 38 e
+  // 47 → 48. **Três casos novos, UM ponto de piso**, e a diferença é a de
+  // sempre: sobe o piso só o que depende do RECORTE — a leitura do cabeçalho e
+  // da grade conferida da vizinha. Os outros dois (recebimento apontando
+  // depósito alheio · linha conferida pendurada em recebimento alheio) medem FK
+  // COMPOSTA, e a chave estrangeira recusa com o RLS desligado do mesmo jeito.
+  //
+  // Re-medido DE NOVO no mesmo dia, com a `0060` (ciclo do documento de venda):
+  // 38 → 40 e 48 → 50. **Dois casos novos, DOIS pontos em cada modo**, e desta
+  // vez os dois contam: a trilha de indicação entra com a LEITURA da vizinha e
+  // com o `UPDATE` que fecharia a vigência dela — os dois dependem do recorte, e
+  // é o recorte que a sabotagem desliga. Tabela com `UPDATE` no GRANT é o que
+  // exercita o `USING` da política de UPDATE, o eixo que as tabelas append-only
+  // (`audit_log`, fechamento de comissão) não alcançam.
+  //
+  // **O número é MEDIDO a cada rebase, nunca somado.** Este par saiu da execução
+  // depois do merge da `main` com o recebimento — as duas contribuições cabem na
+  // mesma bateria, e conferir isso é o trabalho de quem rebaseia.
+  { modo: 'rls-off', piso: 40 },
+  { modo: 'sem-force', piso: 50 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

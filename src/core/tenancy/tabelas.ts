@@ -136,6 +136,13 @@ export const TABELAS_POR_EMPRESA = [
   // se corrige abrindo outra, e apagar a linha faria o pedido dizer que sempre
   // foi de quem é hoje.
   'order_professional_assignments',
+  // O recebimento de compra (0047). As duas por empresa porque a nota é da
+  // empresa que comprou — e a linha leva a chave COMPOSTA para o cabeçalho, como
+  // toda linha de documento desde a `0007`. Repare no que está FORA: fornecedor
+  // e transportadora são `partners`, da ORGANIZAÇÃO, e por isso a FK deles é
+  // simples; o depósito é por empresa, e por isso a dele é composta.
+  'goods_receipts',
+  'goods_receipt_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
