@@ -210,6 +210,35 @@ export const TABELAS_POR_EMPRESA = [
   'stock_adjustment_items',
   'stock_requisitions',
   'stock_requisition_items',
+  // O FINANCEIRO (0037/0038), e todas as onze são POR EMPRESA — inclusive os
+  // O FINANCEIRO (0070/0071), e todas as onze são POR EMPRESA — inclusive os
+  // cadastros de apoio. Plano de contas e centro de custo são a classificação
+  // gerencial de CADA empresa, e classificação é de quem classifica: o oposto de
+  // `products`/`partners`, onde o cadastro é do grupo porque o dado é o MESMO
+  // objeto do mundo. `chart_of_accounts` é a SEGUNDA tabela por empresa que
+  // aponta para si mesma (a primeira foi `stock_locations`), e a FK composta
+  // `(tenant_id, parent_id)` é o que impede a conta de uma empresa de pender do
+  // grupo da outra.
+  'document_types',
+  'payment_modes',
+  'chart_of_accounts',
+  // `cost_centers` também não: ela é da `0058` (lookups com estrutura própria),
+  // que chegou primeiro pelo mesmo `Centro_de_Custo` do legado. Está declarada
+  // lá em cima, com a evidência do `Emp_codigo` que a torna por empresa.
+  //
+  // `payment_terms` e `payment_term_installments` NÃO entram aqui: elas já são
+  // da `0048` (pagamento do documento), que chegou primeiro e serve o
+  // `PaymentTermDto` publicado. O financeiro as CONSOME — ver `lerCondicao` em
+  // `titulos.ts` —, e tabela consumida não vira linha nova nesta lista: a
+  // bateria descobre a tabela no catálogo do Postgres, então a segunda entrada
+  // não somaria cobertura, só faria a lista dizer que o dono é outro.
+  // Título ──< parcela ──< baixa. Os dois degraus levam `tenant_id` na FK, como
+  // orçamento e pedido. `financial_settlements` nasce append-only por GRANT (só
+  // SELECT e INSERT), pelo mesmo motivo de `stock_movements` e `audit_log`:
+  // baixa é fato consumado, e corrigir é estornar, não reescrever.
+  'financial_titles',
+  'financial_installments',
+  'financial_settlements',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

@@ -196,6 +196,126 @@ describe('1. recorte entre empresas', () => {
     expect(daUva.saldosEm).toEqual([depositoUva])
   })
 
+  it('o TÍTULO não atravessa — cabeçalho, parcela e baixa, os três degraus', async () => {
+    // A `0038` traz três tabelas de uma vez e as três precisam de caso próprio:
+    // sem ele entrariam na prova negativa sem nunca ter ficado vermelhas por si,
+    // que é a diferença entre estar coberto e estar na lista.
+    //
+    // **Dinheiro é o dado onde vazar é pior.** Enxergar o título da outra
+    // empresa é saber quanto ela fatura, de quem cobra e o que ainda não pagou.
+    const { abacaxi, uva, financeiroAbacaxi, financeiroUva } = banco.cenario
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const titulos = await cliente.query<{ id: string; total_cents: string }>(
+          'SELECT id, total_cents FROM financial_titles',
+        )
+        const parcelas = await cliente.query<{ id: string }>(
+          'SELECT id FROM financial_installments',
+        )
+        const baixas = await cliente.query<{ installment_id: string; amount_cents: string }>(
+          'SELECT installment_id, amount_cents FROM financial_settlements',
+        )
+        return {
+          titulos: titulos.rows.map((r) => r.id),
+          parcelas: parcelas.rows.map((r) => r.id).sort(),
+          baixasEm: baixas.rows.map((r) => r.installment_id),
+        }
+      })
+
+    const daAbacaxi = await vistos(abacaxi)
+    const daUva = await vistos(uva)
+
+    expect(daAbacaxi.titulos).toEqual([financeiroAbacaxi.titulo])
+    expect(daUva.titulos).toEqual([financeiroUva.titulo])
+    expect(daAbacaxi.parcelas).toEqual([...financeiroAbacaxi.parcelas].sort())
+    expect(daUva.parcelas).toEqual([...financeiroUva.parcelas].sort())
+    // A baixa é o terceiro degrau, e o que ela revela é o mais sensível: QUANDO
+    // e QUANTO a outra empresa recebeu.
+    expect(daAbacaxi.baixasEm).toEqual([financeiroAbacaxi.parcelas[0]])
+    expect(daUva.baixasEm).toEqual([financeiroUva.parcelas[0]])
+    expect(daAbacaxi.parcelas).not.toContain(financeiroUva.parcelas[0])
+  })
+
+  it('os cadastros de APOIO não atravessam — inclusive a árvore do plano de contas', async () => {
+    // Os quatro da `0070`, mais as duas da `0048` que este trilho CONSOME. O
+    // plano de contas ganha atenção extra porque é a SEGUNDA tabela por empresa
+    // que aponta para si mesma: aqui o que se prova é o recorte da árvore
+    // INTEIRA — raiz e folha —, e não só da linha.
+    const { abacaxi, uva, financeiroAbacaxi, financeiroUva } = banco.cenario
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const consulta = async (tabela: string) => {
+          const { rows } = await cliente.query<{ id: string }>(`SELECT id FROM ${tabela}`)
+          return rows.map((r) => r.id).sort()
+        }
+        // `payment_term_installments` é da `0048` e tem PK NATURAL
+        // (`tenant_id, payment_term_id, number`) — não há coluna `id` para
+        // pedir, e é isso que a distingue das outras cinco. A chave visível é o
+        // par, e é ele que serve de identidade aqui.
+        const linhasDaCondicao = async () => {
+          const { rows } = await cliente.query<{ chave: string }>(
+            `SELECT payment_term_id || ':' || number AS chave FROM payment_term_installments`,
+          )
+          return rows.map((r) => r.chave).sort()
+        }
+        return {
+          tiposDeDocumento: await consulta('document_types'),
+          modos: await consulta('payment_modes'),
+          contas: await consulta('chart_of_accounts'),
+          centros: await consulta('cost_centers'),
+          condicoes: await consulta('payment_terms'),
+          linhasDaCondicao: await linhasDaCondicao(),
+        }
+      })
+
+    const daAbacaxi = await vistos(abacaxi)
+    const daUva = await vistos(uva)
+
+    expect(daAbacaxi.tiposDeDocumento).toEqual([financeiroAbacaxi.tipoDocumento])
+    expect(daUva.tiposDeDocumento).toEqual([financeiroUva.tipoDocumento])
+    // Dois modos por empresa (o de quitar e o de uso interno), e nenhum da outra.
+    expect(daAbacaxi.modos).toEqual([financeiroAbacaxi.modo, financeiroAbacaxi.modoInterno].sort())
+    expect(daAbacaxi.modos).not.toContain(financeiroUva.modo)
+    // A árvore inteira: sintética e analítica, as duas de quem consulta.
+    expect(daAbacaxi.contas).toEqual([financeiroAbacaxi.contaPai, financeiroAbacaxi.conta].sort())
+    expect(daUva.contas).toEqual([financeiroUva.contaPai, financeiroUva.conta].sort())
+    expect(daAbacaxi.centros).toEqual([financeiroAbacaxi.centroDeCusto])
+    expect(daUva.centros).toEqual([financeiroUva.centroDeCusto])
+    expect(daAbacaxi.condicoes).toEqual([financeiroAbacaxi.condicao])
+    // Três linhas de condição por empresa, e não seis.
+    expect(daAbacaxi.linhasDaCondicao).toHaveLength(3)
+    expect(daUva.linhasDaCondicao).toHaveLength(3)
+  })
+
+  it('UPDATE não quita a parcela da outra empresa', async () => {
+    // `financial_installments` tem UPDATE no GRANT — é por ele que a baixa
+    // amortiza —, e é justamente por isso que o `USING` da política precisa de
+    // caso próprio: quem pode escrever é quem pode escrever DEMAIS. Se passasse,
+    // a abacaxi daria por paga uma cobrança da uva, e a uva pararia de cobrar.
+    const { abacaxi, uva, financeiroUva } = banco.cenario
+    const alvo = financeiroUva.parcelas[1] ?? ''
+
+    const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE financial_installments SET settled_cents = amount_cents WHERE id = $1',
+        [alvo],
+      )
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaAberta = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ status: string }>(
+        'SELECT status FROM financial_installments WHERE id = $1',
+        [alvo],
+      )
+      return rows[0]?.status
+    })
+    expect(aindaAberta).toBe('open')
+  })
+
   it('UPDATE não desativa o depósito da outra empresa', async () => {
     // `stock_locations` tem UPDATE no GRANT — depósito se desativa, não se apaga
     // —, e é justamente por isso que o `USING` da política de UPDATE precisa de
@@ -555,7 +675,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('a DEVOLUÇÃO não atravessa — cabeçalho, as duas grades e o deságio', async () => {
-    // A `0063` trouxe QUATRO tabelas por empresa de uma vez, e cada uma é uma
+    // A `0070` trouxe QUATRO tabelas por empresa de uma vez, e cada uma é uma
     // porta para o mesmo documento: quem lesse só o cabeçalho descobriria pelo
     // deságio quanto a vizinha abateu por grupo de produto, e pelos itens o que
     // voltou da venda dela.
@@ -1714,7 +1834,7 @@ describe('3. escrita não atravessa a fronteira', () => {
   })
 
   it('devolução não nasce sobre a VENDA da vizinha, e item não pende do documento dela', async () => {
-    // Os dois degraus da `0063` no mesmo caso, porque o erro que passa em
+    // Os dois degraus da `0070` no mesmo caso, porque o erro que passa em
     // revisão é UMA das duas chaves ter esquecido o `tenant_id`:
     //
     //   1. o CABEÇALHO apontando para `orders` da outra empresa — seria a uva
@@ -1817,6 +1937,133 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_stock_locations_parent')
+  })
+
+  it('parcela NÃO pende do título de outra empresa, e a baixa não pende da parcela', async () => {
+    // Os dois degraus da `0038`, e o dano de cada um é diferente:
+    //
+    //   parcela intrusa  → a uva cria uma cobrança dentro do título da abacaxi.
+    //                      O total do título deixa de bater com a soma das
+    //                      parcelas, e nenhuma das duas empresas enxerga as duas
+    //                      metades para notar.
+    //   baixa intrusa    → a uva dá por paga uma parcela da abacaxi. `settled_cents`
+    //                      é UPDATE à parte, então a parcela continuaria em aberto
+    //                      com uma baixa pendurada — e a conciliação nunca fecha.
+    const { uva, financeiroAbacaxi, financeiroUva } = banco.cenario
+
+    const daParcela = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO financial_installments (tenant_id, title_id, sequence, due_date, amount_cents)
+           VALUES ($1, $2, 9, DATE '2026-12-01', 1000)`,
+          [uva, financeiroAbacaxi.titulo],
+        )
+      }),
+    )
+    expect(daParcela.code).toBe('23503')
+    expect(daParcela.message).toContain('fk_financial_installments_title')
+
+    const daBaixa = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO financial_settlements
+             (tenant_id, installment_id, amount_cents, payment_mode_id)
+           VALUES ($1, $2, 1000, $3)`,
+          [uva, financeiroAbacaxi.parcelas[1], financeiroUva.modo],
+        )
+      }),
+    )
+    expect(daBaixa.code).toBe('23503')
+    expect(daBaixa.message).toContain('fk_financial_settlements_installment')
+  })
+
+  it('título NÃO classifica no plano de contas da outra empresa', async () => {
+    // O `WITH CHECK` aprova — a linha é legitimamente da uva. Quem recusa é a
+    // chave composta, que não acha `(uva, conta-da-abacaxi)`.
+    //
+    // Se passasse, o dano seria de LEITURA e silencioso: o gerencial da abacaxi
+    // somaria uma receita que não é dela, e a linha que a explica está numa
+    // empresa que ela não enxerga. Um relatório errado sem nenhuma linha errada
+    // à vista.
+    const { uva, financeiroAbacaxi, parceiroUva } = banco.cenario
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO financial_titles
+             (tenant_id, direction, number, partner_id, partner_name, chart_account_id, total_cents)
+           VALUES ($1, 'receivable', nextval('financial_receivable_number_seq'), $2,
+                   'Cliente intruso', $3, 1000)`,
+          [uva, parceiroUva, financeiroAbacaxi.conta],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_financial_titles_chart_account')
+  })
+
+  it('conta contábil NÃO pende do grupo de outra empresa — a árvore, de novo', async () => {
+    // O mesmo ataque de `stock_locations`, na segunda tabela por empresa que
+    // aponta para si mesma. Aqui o galho intruso faria a soma de um ramo do
+    // plano incluir conta que a empresa não enxerga.
+    const { uva, financeiroAbacaxi } = banco.cenario
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO chart_of_accounts (tenant_id, parent_id, code, name)
+           VALUES ($1, $2, '9.9-INTRUSA', 'Conta pendurada no vizinho')`,
+          [uva, financeiroAbacaxi.contaPai],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_chart_of_accounts_parent')
+  })
+
+  it('a BAIXA é append-only: o runtime não tem UPDATE nem DELETE nela', async () => {
+    // A trava aqui não é política, é GRANT — o mesmo padrão de `stock_movements`
+    // e `audit_log`. Baixa é fato consumado: corrigir é estornar, e reescrever
+    // apagaria a evidência de que o erro aconteceu.
+    //
+    // O caso é POSITIVO antes de negativo: a leitura, que é concedida, funciona.
+    const { abacaxi, financeiroAbacaxi } = banco.cenario
+
+    const leu = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ n: string }>(
+        'SELECT count(*) AS n FROM financial_settlements',
+      )
+      return Number(rows[0]?.n)
+    })
+    expect(leu).toBe(1)
+
+    const doUpdate = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(
+          'UPDATE financial_settlements SET amount_cents = 1 WHERE id IS NOT NULL',
+        )
+      }),
+    )
+    // `42501` = insufficient_privilege. É o GRANT falando, não o RLS: sob RLS a
+    // resposta seria zero linhas, em silêncio.
+    expect(doUpdate.code).toBe('42501')
+
+    const doDelete = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query('DELETE FROM financial_settlements')
+      }),
+    )
+    expect(doDelete.code).toBe('42501')
+
+    // E a linha continua lá, com o valor que tinha.
+    const intacta = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ amount_cents: string }>(
+        'SELECT amount_cents FROM financial_settlements WHERE installment_id = $1',
+        [financeiroAbacaxi.parcelas[0]],
+      )
+      return Number(rows[0]?.amount_cents)
+    })
+    expect(intacta).toBe(10_000)
   })
 
   it('saldo NÃO pende do depósito de outra empresa', async () => {

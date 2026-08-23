@@ -86,6 +86,34 @@ export type Cenario = {
    * compartilhado de propósito, preço que não atravessa.
    */
   servico: string
+  /** O financeiro de cada empresa (`0070`/`0071`) — apoio, título, parcelas. */
+  financeiroAbacaxi: FinanceiroSemeado
+  financeiroUva: FinanceiroSemeado
+}
+
+/**
+ * O que cada empresa precisa ter para o financeiro existir: os cadastros de
+ * apoio, uma condição 30/60/90 e um título a receber já parcelado.
+ *
+ * Semeado nas DUAS de propósito. O caso positivo de todo teste de isolamento é
+ * "cada uma vê o que é dela" — e ele só prova alguma coisa se as duas tiverem o
+ * seu. Com uma só, um recorte quebrado devolveria a lista da outra e passaria.
+ */
+export type FinanceiroSemeado = {
+  tipoDocumento: string
+  modo: string
+  /** Modo de USO INTERNO — não serve para quitar (`usable_in_settlement = false`). */
+  modoInterno: string
+  /** Conta sintética (raiz da árvore). */
+  contaPai: string
+  /** Conta analítica, filha da raiz — é a que recebe lançamento. */
+  conta: string
+  centroDeCusto: string
+  /** Condição 30/60/90, três linhas de 1/3 cada. */
+  condicao: string
+  /** Um título a receber de R$ 1.000,00, já com as 3 parcelas. */
+  titulo: string
+  parcelas: string[]
 }
 
 export type Banco = {
@@ -254,12 +282,20 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
     [uva, 45_000],
   ])
 
+  // O financeiro de cada empresa. Depois dos parceiros, porque o título aponta
+  // para um deles — e cada empresa cobra o SEU parceiro, que é o par que permite
+  // provar que o título não atravessa nem pela FK.
+  const financeiroAbacaxi = await semearFinanceiro(dono, abacaxi, parceiroAbacaxi, sufixo)
+  const financeiroUva = await semearFinanceiro(dono, uva, parceiroUva, sufixo)
+
   return {
     parceiroAbacaxi,
     parceiroUva,
     depositoAbacaxi,
     depositoUva,
     servico,
+    financeiroAbacaxi,
+    financeiroUva,
     abacaxi,
     uva,
     funcionario,
@@ -336,6 +372,181 @@ async function semearServico(
     })
   }
   return id
+}
+
+/**
+ * Os cinco cadastros de apoio da `0037` e um título de `0038` já parcelado.
+ *
+ * Tudo dentro de `comEmpresa` porque `FORCE` vale para o dono também — sem o GUC
+ * declarado o `WITH CHECK` recusa, e essa recusa é a primeira prova de que as
+ * políticas estão no lugar.
+ *
+ * O título é semeado por SQL cru e não por `criarTitulo`: o seed tem de subir
+ * igual sob sabotagem, onde não há política nenhuma, e amarrá-lo ao módulo faria
+ * um defeito do módulo virar bateria SKIPPED em vez de bateria vermelha.
+ */
+/**
+ * O cenário do financeiro — e a razão de ele saber NÃO existir.
+ *
+ * `subirBancoAte` aplica um PREFIXO das migrações: `migracao-papel-do-vinculo`
+ * sobe até a `0035` para provar que a `0054` converte o vínculo antigo. Nesse
+ * banco `financial_titles` não existe, e semear aqui derrubaria o `beforeAll`
+ * daquele teste com `42P01` — o `semear` é um só para toda a bateria.
+ *
+ * A guarda é por CATÁLOGO (`to_regclass`) e não por comparação de número de
+ * versão de propósito: o número muda a cada rebase que renumera a migração (esta
+ * já foi `0037`, `0048`, `0063` e agora `0070`), e um gate escrito como `>= '0070'` fica
+ * calado e errado no dia seguinte. A pergunta que interessa é "a tabela está
+ * aí?", e é essa que o Postgres responde.
+ *
+ * Sem financeiro, os campos voltam VAZIOS em vez de o tipo virar opcional: os
+ * 56 usos em `financeiro.test.ts` e `isolamento.test.ts` sobem o banco COMPLETO,
+ * e torná-los anuláveis pagaria em toda a bateria por um caso que nenhum deles
+ * alcança.
+ */
+const SEM_FINANCEIRO: FinanceiroSemeado = {
+  tipoDocumento: '',
+  modo: '',
+  modoInterno: '',
+  contaPai: '',
+  conta: '',
+  centroDeCusto: '',
+  condicao: '',
+  titulo: '',
+  parcelas: [],
+}
+
+async function semearFinanceiro(
+  dono: Pool,
+  empresa: string,
+  parceiro: string,
+  sufixo: string,
+): Promise<FinanceiroSemeado> {
+  const { rows } = await dono.query<{ existe: string | null }>(
+    `SELECT to_regclass('public.financial_titles')::text AS existe`,
+  )
+  if (rows[0]?.existe == null) return SEM_FINANCEIRO
+
+  return comEmpresa(dono, empresa, async (cliente) => {
+    const um = async (sql: string, valores: unknown[], nome: string): Promise<string> => {
+      const { rows } = await cliente.query<{ id: string }>(sql, valores)
+      return obrigatorio(rows[0]?.id, nome)
+    }
+
+    const tipoDocumento = await um(
+      `INSERT INTO document_types (tenant_id, code, name)
+       VALUES ($1, $2, 'Duplicata') RETURNING id`,
+      [empresa, `DUP-${sufixo}`],
+      'document_type',
+    )
+
+    const modo = await um(
+      `INSERT INTO payment_modes (tenant_id, code, name, term_days)
+       VALUES ($1, $2, 'Boleto', 1) RETURNING id`,
+      [empresa, `BOL-${sufixo}`],
+      'payment_mode',
+    )
+
+    // O pseudo-modo do legado (códigos 1000/1001), aqui como COLUNA: existe, está
+    // ativo, e mesmo assim não quita.
+    const modoInterno = await um(
+      `INSERT INTO payment_modes (tenant_id, code, name, usable_in_settlement)
+       VALUES ($1, $2, 'Acerto interno', false) RETURNING id`,
+      [empresa, `INT-${sufixo}`],
+      'payment_mode interno',
+    )
+
+    // Dois degraus da árvore: a sintética que só totaliza e a analítica que
+    // recebe lançamento.
+    const contaPai = await um(
+      `INSERT INTO chart_of_accounts (tenant_id, code, name, kind, nature)
+       VALUES ($1, $2, 'Receitas', 'synthetic', 'credit') RETURNING id`,
+      [empresa, `1-${sufixo}`],
+      'chart_of_accounts pai',
+    )
+    const conta = await um(
+      `INSERT INTO chart_of_accounts (tenant_id, parent_id, code, name, nature, in_dre)
+       VALUES ($1, $2, $3, 'Venda de mercadoria', 'credit', true) RETURNING id`,
+      [empresa, contaPai, `1.1-${sufixo}`],
+      'chart_of_accounts filha',
+    )
+
+    // `cost_centers` é da `0058` e não tem `code`: a identidade visível dela é o
+    // `name`, e é ele que leva o sufixo que separa uma empresa da outra.
+    const centroDeCusto = await um(
+      `INSERT INTO cost_centers (tenant_id, name)
+       VALUES ($1, $2) RETURNING id`,
+      [empresa, `Loja ${sufixo}`],
+      'cost_center',
+    )
+
+    // 30/60/90 em três terços. Os percentuais somam exatamente 1000000 — e a
+    // soma dos valores NÃO fecha por divisão, que é o caso interessante: o resto
+    // vai na última parcela.
+    const condicao = await um(
+      `INSERT INTO payment_terms (tenant_id, name)
+       VALUES ($1, $2) RETURNING id`,
+      [empresa, `30/60/90 ${sufixo}`],
+      'payment_term',
+    )
+    // As colunas são as da `0048` (`payment_term_id`, `number`,
+    // `days_after_issue`) — a tabela é dela, não deste trilho. Ver a nota na
+    // `0070`.
+    await cliente.query(
+      `INSERT INTO payment_term_installments
+         (tenant_id, payment_term_id, number, days_after_issue, percent)
+       VALUES ($1, $2, 1, 30, 333333), ($1, $2, 2, 60, 333333), ($1, $2, 3, 90, 333334)`,
+      [empresa, condicao],
+    )
+
+    const titulo = await um(
+      `INSERT INTO financial_titles
+         (tenant_id, direction, number, partner_id, partner_name, document_type_id,
+          chart_account_id, cost_center_id, payment_term_id, issued_at, total_cents)
+       VALUES ($1, 'receivable', nextval('financial_receivable_number_seq'), $2,
+               'Cliente de Teste', $3, $4, $5, $6, DATE '2026-08-01', 100000)
+       RETURNING id`,
+      [empresa, parceiro, tipoDocumento, conta, centroDeCusto, condicao],
+      'financial_title',
+    )
+
+    const { rows: parcelas } = await cliente.query<{ id: string }>(
+      `INSERT INTO financial_installments
+         (tenant_id, title_id, sequence, due_date, amount_cents, payment_mode_id)
+       VALUES ($1, $2, 1, DATE '2026-08-31', 33333, $3),
+              ($1, $2, 2, DATE '2026-09-30', 33333, $3),
+              ($1, $2, 3, DATE '2026-10-30', 33334, $3)
+       RETURNING id`,
+      [empresa, titulo, modo],
+    )
+
+    // Uma baixa PARCIAL na primeira parcela. Existe para o recorte de
+    // `financial_settlements` ter caso positivo — e parcial porque uma baixa
+    // integral deixaria `settled_cents == amount_cents` e o `status` gerado
+    // esconderia a diferença entre "quitada" e "sem baixa nenhuma".
+    const primeira = obrigatorio(parcelas[0]?.id, 'parcela 1')
+    await cliente.query(`UPDATE financial_installments SET settled_cents = 10000 WHERE id = $1`, [
+      primeira,
+    ])
+    await cliente.query(
+      `INSERT INTO financial_settlements
+         (tenant_id, installment_id, settled_on, amount_cents, payment_mode_id)
+       VALUES ($1, $2, DATE '2026-08-20', 10000, $3)`,
+      [empresa, primeira, modo],
+    )
+
+    return {
+      tipoDocumento,
+      modo,
+      modoInterno,
+      contaPai,
+      conta,
+      centroDeCusto,
+      condicao,
+      titulo,
+      parcelas: parcelas.map((linha) => linha.id),
+    }
+  })
 }
 
 async function semearParceiro(dono: Pool, empresa: string, nome: string): Promise<string> {

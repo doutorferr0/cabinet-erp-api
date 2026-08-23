@@ -253,8 +253,24 @@ const MODOS = [
   // contando GRANT como política. O que protege as quatro do vazamento entre
   // empresas é UM caso; o resto protege o histórico de ser reescrito, que é
   // outra coisa e cai noutro modo.
-  { modo: 'rls-off', piso: 48 },
-  { modo: 'sem-force', piso: 74 },
+  //
+  // Re-medido em 23/08/2026, com a `0070`/`0071` (financeiro): 48 → 52 e
+  // 74 → 78. **Sete casos novos, QUATRO pontos em cada modo**, e a subida igual
+  // nos dois diz de que tipo são: título, parcela, baixa e os cadastros de apoio
+  // são tabela por empresa COM política, e política cai nas duas sabotagens.
+  // Onde a subida sai desigual é quando entram FKs compostas ou `GRANT`
+  // append-only, que recusam sem RLS nenhum.
+  //
+  // **Três tabelas que este trilho trazia não entram na conta, porque não são
+  // dele:** `payment_terms` e `payment_term_installments` já eram da `0048`, e
+  // `cost_centers` da `0058`. O financeiro as consome.
+  //
+  // **O +4/+4 se repetiu em QUATRO medições desta mesma branch** (40/52, 46/64,
+  // 47/65 e agora 48/74 como ponto de partida), com o mesmo diff e `main`s
+  // diferentes — a fila mergeou seis PRs enquanto esta esperava. Isso continua
+  // não autorizando somar: o número aqui saiu de execução contra ESTA `main`.
+  { modo: 'rls-off', piso: 52 },
+  { modo: 'sem-force', piso: 78 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
