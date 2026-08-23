@@ -9,6 +9,7 @@ import { sql } from 'drizzle-orm'
 import {
   bigint,
   boolean,
+  char,
   check,
   date,
   foreignKey,
@@ -389,6 +390,45 @@ export const product_related = pgTable(
   ],
 )
 
+export const cities = pgTable(
+  'cities',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    ibge_code: varchar({ length: 7 }),
+    name: varchar({ length: 80 }).notNull(),
+    state: char({ length: 2 }).notNull(),
+    zip_start: varchar({ length: 8 }),
+    zip_end: varchar({ length: 8 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_cities_faixa_cep')
+      .using(
+        'btree',
+        table.zip_start.asc().nullsLast().op('text_ops'),
+        table.zip_end.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`(zip_start IS NOT NULL)`),
+    uniqueIndex('uq_cities_uf_nome')
+      .using('btree', sql`state`, sql`sem_acento((name)::text)`)
+      .where(sql`active`),
+    unique('cities_ibge_code_key').on(table.ibge_code),
+    check('ck_cities_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+    check('ck_cities_state', sql`state ~ '^[A-Z]{2}$'::text`),
+    check('ck_cities_ibge_code', sql`(ibge_code)::text ~ '^[0-9]{7}$'::text`),
+    check(
+      'ck_cities_zip_digitos',
+      sql`((zip_start IS NULL) OR ((zip_start)::text ~ '^[0-9]{8}$'::text)) AND ((zip_end IS NULL) OR ((zip_end)::text ~ '^[0-9]{8}$'::text))`,
+    ),
+    check(
+      'ck_cities_zip_faixa',
+      sql`(zip_start IS NULL) OR (zip_end IS NULL) OR ((zip_end)::text >= (zip_start)::text)`,
+    ),
+  ],
+)
+
 export const products = pgTable(
   'products',
   {
@@ -566,6 +606,79 @@ export const partners = pgTable(
     check(
       'ck_partners_faturamento_minimo_nao_negativo',
       sql`(minimum_billing_cents IS NULL) OR (minimum_billing_cents >= 0)`,
+    ),
+  ],
+)
+
+export const banks = pgTable(
+  'banks',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    code: varchar({ length: 8 }).notNull(),
+    name: varchar({ length: 80 }).notNull(),
+    website: varchar({ length: 120 }),
+    phone: varchar({ length: 20 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('uq_banks_code').on(table.code),
+    check('ck_banks_code_nao_vazio', sql`length(btrim((code)::text)) > 0`),
+    check('ck_banks_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
+export const units_of_measure = pgTable(
+  'units_of_measure',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    code: varchar({ length: 10 }).notNull(),
+    name: varchar({ length: 50 }).notNull(),
+    is_length: boolean().default(false).notNull(),
+    sped_code: varchar({ length: 6 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('uq_units_of_measure_code').on(table.code),
+    check('ck_units_of_measure_code_nao_vazio', sql`length(btrim((code)::text)) > 0`),
+    check('ck_units_of_measure_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
+export const finishes = pgTable(
+  'finishes',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    code: varchar({ length: 20 }).notNull(),
+    name: varchar({ length: 70 }).notNull(),
+    name_secondary: varchar({ length: 35 }),
+    application: varchar({ length: 20 }),
+    application_secondary: varchar({ length: 20 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_finishes_nome')
+      .using('btree', sql`sem_acento((name)::text)`)
+      .where(sql`active`),
+    unique('uq_finishes_code').on(table.code),
+    check('ck_finishes_code_nao_vazio', sql`length(btrim((code)::text)) > 0`),
+    check('ck_finishes_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+    check(
+      'ck_finishes_application',
+      sql`(application IS NULL) OR ((application)::text = ANY ((ARRAY['internal'::character varying, 'external'::character varying, 'both'::character varying])::text[]))`,
+    ),
+    check(
+      'ck_finishes_application_secondary',
+      sql`(application_secondary IS NULL) OR ((application_secondary)::text = ANY ((ARRAY['internal'::character varying, 'external'::character varying, 'both'::character varying])::text[]))`,
+    ),
+    check(
+      'ck_finishes_secundario_completo',
+      sql`(application_secondary IS NULL) OR (name_secondary IS NOT NULL)`,
     ),
   ],
 )
@@ -1400,6 +1513,41 @@ export const crm_pipelines = pgTable(
     pgPolicy('crm_pipelines_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('crm_pipelines_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_crm_pipelines_nome_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
+export const cost_centers = pgTable(
+  'cost_centers',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    name: varchar({ length: 60 }).notNull(),
+    nickname: varchar({ length: 15 }),
+    notes: text(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_cost_centers_nome')
+      .using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`)
+      .where(sql`active`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'cost_centers_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_cost_centers' }),
+    pgPolicy('cost_centers_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('cost_centers_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('cost_centers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('cost_centers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_cost_centers_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
   ],
 )
 
@@ -2607,14 +2755,14 @@ export const order_fulfillments = pgTable(
     pgPolicy('order_fulfillments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('order_fulfillments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check(
-      'ck_order_fulfillments_entrega_tem_romaneio',
-      sql`((kind)::text = 'deliver'::text) = (delivery_id IS NOT NULL)`,
-    ),
-    check(
       'ck_order_fulfillments_kind',
       sql`(kind)::text = ANY ((ARRAY['release'::character varying, 'pick'::character varying, 'deliver'::character varying])::text[])`,
     ),
     check('ck_order_fulfillments_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check(
+      'ck_order_fulfillments_entrega_tem_romaneio',
+      sql`((kind)::text = 'deliver'::text) = (delivery_id IS NOT NULL)`,
+    ),
     check(
       'ck_order_fulfillments_baixa_e_da_separacao',
       sql`(stock_movement_id IS NULL) OR ((kind)::text = 'pick'::text)`,
