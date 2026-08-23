@@ -74,6 +74,20 @@ import {
   conferirEspeciais,
   type VendaParaConferir,
 } from '../orcamento/especiais.ts'
+// A aba Serviços é do ORÇAMENTO e o pedido a importa, pela mesma razão do
+// cálculo: os sub-DTOs do contrato são idênticos e a herança do percentual do
+// eletricista é a mesma regra. Ver o cabeçalho de `../orcamento/servicos.ts`.
+import {
+  apagarServicos,
+  conferirServicos,
+  gravarServicos,
+  paraDtoDeServico,
+  percentuaisDoCadastro,
+  resolverServicos,
+  type ServicoDoCorpo,
+  type ServicoParaGravar,
+  servicosDe,
+} from '../orcamento/servicos.ts'
 import {
   apagarPlano,
   type BlocoResolvido,
@@ -142,7 +156,11 @@ type CorpoDeEscrita = {
   paymentTermId?: string | null
   environments?: AmbienteDoCorpo[]
   items?: ItemDoCorpo[]
-  serviceItems?: unknown[]
+  /**
+   * A aba Serviços. **OPCIONAL, e ausente é VAZIO — nunca "preserva"**, pela
+   * mesma razão do orçamento: o `PUT` substitui o documento inteiro.
+   */
+  serviceItems?: ServicoDoCorpo[]
 }
 
 /** O documento já validado e com tudo que o servidor decidiu, pronto para gravar. */
@@ -164,6 +182,7 @@ type Documento = {
   totalCents: bigint
   ambientes: Array<{ code: string; name: string; order: number }>
   itens: Array<{ bruto: ItemDoCorpo; totalCents: bigint }>
+  servicos: ServicoParaGravar[]
 }
 
 export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
@@ -261,6 +280,10 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
       // substitui itens e ambientes junto, e casamento parcial ressuscitaria a
       // linha que o operador apagou na tela.
       await cliente.query('DELETE FROM order_items WHERE order_id = $1', [id])
+      // A aba Serviços some ANTES dos ambientes: a FK do ambiente é
+      // `ON DELETE SET NULL`, e a outra ordem desligaria em silêncio o vínculo
+      // de linhas que estão prestes a sumir de qualquer jeito.
+      await apagarServicos(cliente, 'order', id)
       await cliente.query('DELETE FROM order_environments WHERE order_id = $1', [id])
       await apagarPlano(cliente, 'order', id)
       await gravarCorpo(cliente, empresa, id, documento)
@@ -569,6 +592,31 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
           ],
         )
       }
+
+      // A aba SERVIÇOS viaja junto, e o `INSERT ... SELECT` é o mesmo padrão das
+      // parcelas: uma escrita só, com o RLS recortando os dois lados dentro da
+      // mesma transação — o `SELECT` não enxerga orçamento de outra empresa,
+      // então não há como copiar linha alheia nem por engano.
+      //
+      // **`electrician_percent` e `electrician_amount_cents` são COPIADOS, não
+      // reresolvidos**, pelo mesmo motivo do preço e do total: converter é
+      // congelar o que o cliente aprovou. Reresolver a herança contra o cadastro
+      // de hoje faria o instalador receber outro valor porque alguém mexeu no
+      // percentual do serviço entre o orçamento e a conversão.
+      //
+      // Depois dos ambientes, porque a linha aponta para o ambiente do documento
+      // — e os códigos são os MESMOS do orçamento, já copiados acima.
+      await cliente.query(
+        `INSERT INTO order_service_items
+           (tenant_id, order_id, line_number, environment_code, service_id, description,
+            quantity, unit, unit_price_cents, discount_percent,
+            electrician_percent, electrician_amount_cents, total_cents)
+         SELECT $1, $2, line_number, environment_code, service_id, description,
+                quantity, unit, unit_price_cents, discount_percent,
+                electrician_percent, electrician_amount_cents, total_cents
+           FROM quote_service_items WHERE quote_id = $3`,
+        [empresa, id, quoteId],
+      )
       // `convert` e não `create`, e o orçamento de origem no rastro: a pergunta
       // que este log responde é "de onde veio este pedido", e ela não tem
       // resposta se o registro disser só que um pedido nasceu. `quoteId` é
@@ -596,12 +644,16 @@ function comoVenda(documento: Documento): VendaParaConferir {
 async function documentoInteiro(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
   const cabecalho = await porId(cliente, id)
   if (cabecalho === undefined) throw naoEncontrado('Pedido não encontrado.')
-  const [ambientes, itens, plano] = await Promise.all([
+  const [ambientes, itens, servicos, plano] = await Promise.all([
     ambientesDe(cliente, id),
     itensDe(cliente, id),
+    servicosDe(cliente, 'order', id),
     planoDe(cliente, 'order', id),
   ])
-  return { ...paraDtoDoDocumento(cabecalho, ambientes, itens), ...blocoNoDto(cabecalho, plano) }
+  return {
+    ...paraDtoDoDocumento(cabecalho, ambientes, itens, servicos),
+    ...blocoNoDto(cabecalho, plano),
+  }
 }
 
 /**
@@ -638,10 +690,6 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   if (corpo.discountMode === 'group' || (corpo.groupDiscounts?.length ?? 0) > 0) {
     throw naoImplementado('desconto por grupo')
   }
-  if ((corpo.serviceItems?.length ?? 0) > 0) {
-    throw naoImplementado('linhas de serviço no pedido')
-  }
-
   const erros: ErroDeCampo[] = []
   // Ausente é `sale`, que é o que todo pedido de hoje é. O contrato declara o
   // campo nulável por isso — e não porque exista um terceiro tipo.
@@ -679,8 +727,11 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   }
 
   const ambientes = conferirAmbientes(corpo.environments ?? [], erros)
-  const itens = conferirItens(corpo.items ?? [], modo, new Set(ambientes.map((a) => a.code)), erros)
+  const codigos = new Set(ambientes.map((a) => a.code))
+  const itens = conferirItens(corpo.items ?? [], modo, codigos, erros)
+  const servicos = conferirServicos(corpo.serviceItems ?? [], modo, codigos, erros)
 
+  const doCadastro = await percentuaisDoCadastro(cliente, servicos.brutos, erros)
   const nomeDoCliente = await conferirCliente(cliente, corpo.customerId, erros)
   await conferirObra(cliente, corpo.workId ?? null, corpo.customerId, erros, 'pedido')
   await conferirConsultor(cliente, corpo.salespersonId ?? null, erros)
@@ -688,7 +739,15 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
 
   if (erros.length > 0) throw camposInvalidos(erros)
 
-  const totais = calcularTotais(itens.paraCalculo, modo, descontoGeral)
+  // As duas coleções na MESMA conta — ver `calcularTotais` e o cabeçalho de
+  // `../orcamento/servicos.ts`: no modo `general` o desconto incide uma vez sobre
+  // a soma, e somar dois blocos arredondados daria um total que não fecha.
+  const totais = calcularTotais(
+    [...itens.paraCalculo, ...servicos.paraCalculo],
+    modo,
+    descontoGeral,
+  )
+  const totaisDeServico = totais.itensCents.slice(itens.paraCalculo.length)
   return {
     tipo,
     demoDueDate: prazo,
@@ -713,6 +772,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
       bruto,
       totalCents: totais.itensCents[i] as bigint,
     })),
+    servicos: resolverServicos(servicos.brutos, totaisDeServico, doCadastro),
   }
 }
 
@@ -1005,6 +1065,8 @@ async function gravarCorpo(
       ],
     )
   }
+  // A aba Serviços por ÚLTIMO: a linha aponta para o ambiente deste documento.
+  await gravarServicos(cliente, 'order', empresa, orderId, doc.servicos)
 }
 
 // --- saída --------------------------------------------------------------------
@@ -1040,6 +1102,7 @@ function paraDtoDoDocumento(
   cabecalho: LinhaDoDocumento,
   ambientes: LinhaDeAmbiente[],
   itens: LinhaDeItem[],
+  servicos: Awaited<ReturnType<typeof servicosDe>>,
 ): Record<string, unknown> {
   return {
     ...paraDtoDaGrade(cabecalho),
@@ -1060,16 +1123,9 @@ function paraDtoDoDocumento(
     professionalName: cabecalho.professional_name,
     discountMode: cabecalho.discount_mode,
     discountPercent: cabecalho.discount_percent,
-    // **Dívida HERDADA, e não deste trilho.** O contrato declara `serviceItems`
-    // como OBRIGATÓRIO no detalhe do documento, e o serializador do Fastify
-    // derruba a resposta inteira (500) quando um obrigatório não vem — foi
-    // exatamente o que aconteceu no primeiro `sync:contract` deste PR.
-    //
-    // A `0034` já criou `quote_service_items`/`order_service_items`; o que falta é
-    // a camada que lê e grava, e ela é da **issue #101**. Lista vazia é o valor
-    // HONESTO enquanto isso: nenhum documento tem serviço, porque nada os grava.
-    // Quem fechar a #101 troca esta linha pela consulta de verdade.
-    serviceItems: [],
+    // A aba Serviços, obrigatória no detalhe: vem sempre, vazia quando o
+    // documento não tem linha nenhuma. Era `[]` fixo até a issue #101 fechar.
+    serviceItems: servicos.map(paraDtoDeServico),
     environments: ambientes.map((a) => ({ code: a.code, name: a.name, order: a.sort_order })),
     items: itens.map((item) => ({
       lineNumber: item.line_number,

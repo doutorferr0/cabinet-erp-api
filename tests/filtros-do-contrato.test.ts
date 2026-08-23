@@ -350,23 +350,14 @@ async function sondar(listagem: Listagem, consulta: string) {
  *
  * Quem tem handler continua sendo cobrado por tudo. Esta lista é a mesma dívida
  * que `cobertura-do-contrato.test.ts` e `inventario-de-501.test.ts` já nomeiam,
- * com os mesmos donos — **issue #101** (serviço, web#308) e o trilho de COMPRAS
- * (web#316), este último sem issue aberta no api ainda.
+ * com o mesmo dono: o trilho de COMPRAS (web#316), sem issue aberta no api ainda.
+ * **As três de SERVIÇO estavam aqui e saíram** — a api#101 lhes deu handler, e o
+ * caso 7 é quem cobrou a remoção da linha.
  *
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
-  'CreateService',
-  'ListServices',
   // COMPRAS (web#316/api#129): fundação presente, handlers ainda em 501.
-  'ListPurchaseRequests',
-  'ListPurchaseOrders',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
-  'UpdateService',
-  // O bloco de COMPRAS (G2, web#316), herdado pelo `sync:contract` deste PR —
-  // quem sincroniza herda tudo o que o front publicou desde a última cópia.
-  // `git grep purchase` em `src/` devolve zero: não há módulo, tabela nem rota.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
@@ -715,6 +706,12 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     }
   })
 
+  // **Timeout próprio, e o número tem motivo.** Este caso é QUADRÁTICO: uma sonda
+  // para cada par (listagem servida × campo que as outras publicam). Ele levava
+  // 58s contra o teto global de 60s, e a listagem de SERVIÇO — uma só, +4 campos
+  // no universo — o empurrou por cima. Não é lentidão nova: é a conta crescendo
+  // com o contrato, e a próxima listagem faria o mesmo. A folga é declarada aqui,
+  // no caso, em vez de subir o teto global — que existe para pegar teste travado.
   it('o servidor não serve NADA ALÉM do que o contrato declara', async () => {
     // O espelho do §3, e o lado que morde mais: servir a mais é o defeito que a
     // #62 achou no `filters` (seis listagens recortavam por campo que o contrato
@@ -731,7 +728,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
         ).toBe(400)
       }
     }
-  })
+  }, 180_000)
 
   it('7. as allowlists não envelhecem caladas', async () => {
     // Duas formas de virarem cobertura de mentira, e as duas são silenciosas.

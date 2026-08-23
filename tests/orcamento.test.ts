@@ -104,6 +104,8 @@ type Documento = {
   discountPercent: number
   environments: Array<{ code: string; name: string; order: number }>
   items: Item[]
+  /** A aba Serviços (api#101). A regra dela mora em `tests/servicos.test.ts`. */
+  serviceItems: Array<{ lineNumber: number; totalCents: number }>
 }
 
 async function criarObra(customerId: string, description: string): Promise<{ id: string }> {
@@ -297,8 +299,15 @@ describe('1b. campos publicados antes da implementação não somem em silêncio
     )
   })
 
-  it('recusa linhas de serviço até a api#101 existir', async () => {
-    await esperarNaoImplementado(
+  it('linha de serviço NÃO é mais 501 — a api#101 fechou, e ela GRAVA', async () => {
+    // Este caso media o 501 enquanto a aba de serviço não existia, e o inverso
+    // dele é o que impede a dívida de ser dada como paga sem prova: se um dia o
+    // handler voltar a recusar `serviceItems`, o documento perde a grade inteira
+    // e responde 201 como se nada faltasse.
+    //
+    // A regra da aba mora em `tests/servicos.test.ts`, com os 25 casos; aqui
+    // basta o sinal grosso de que ela passa pela mesma porta dos itens.
+    const doc = await criar(
       corpo({
         serviceItems: [
           {
@@ -314,6 +323,9 @@ describe('1b. campos publicados antes da implementação não somem em silêncio
         ],
       }),
     )
+    expect(doc.serviceItems).toHaveLength(1)
+    // Produto (2 × 5000) mais serviço (1 × 20_000): o total soma as DUAS.
+    expect(doc.totalCents).toBe(30_000)
   })
 })
 

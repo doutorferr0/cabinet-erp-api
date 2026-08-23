@@ -80,12 +80,16 @@ export type Cenario = {
   depositoAbacaxi: string
   depositoUva: string
   /**
-   * O serviço no catálogo da ORGANIZAÇÃO (`0034`) — um só, compartilhado, como
-   * `products`. Quem varia entre as empresas é o PREÇO, em `service_tenant`, e é
-   * esse par que permite provar as duas metades ao mesmo tempo: catálogo
-   * compartilhado de propósito, preço que não atravessa.
+   * O serviço de CADA empresa (`0034`, corrigida pela `0075`).
+   *
+   * Eram um só, compartilhado pelo grupo, enquanto o cadastro era da organização
+   * — a `0075` o pôs por empresa, com o preço dentro. Dois de propósito, e com o
+   * MESMO `code`: a única é `(tenant_id, code)`, então duas empresas do grupo
+   * cobrando "Instalação" com o mesmo código é caso legítimo, e é o que prova
+   * que a unicidade não atravessa.
    */
-  servico: string
+  servicoAbacaxi: string
+  servicoUva: string
   /** O financeiro de cada empresa (`0070`/`0071`) — apoio, título, parcelas. */
   financeiroAbacaxi: FinanceiroSemeado
   financeiroUva: FinanceiroSemeado
@@ -303,13 +307,20 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   const depositoAbacaxi = await semearDeposito(dono, abacaxi)
   const depositoUva = await semearDeposito(dono, uva)
 
-  // Serviço tem os MESMOS dois níveis de produto e parceiro: cadastro no grupo,
-  // preço na empresa. A mesma instalação sai por R$ 300 numa e R$ 450 na outra —
-  // é para isso que `service_tenant` existe, e é o par que o recorte precisa.
-  const servico = await semearServico(dono, `SRV-${sufixo}`, [
-    [abacaxi, 30_000],
-    [uva, 45_000],
-  ])
+  // Serviço é POR EMPRESA desde a `0075`, com o preço dentro: a mesma instalação
+  // sai por R$ 300 numa e R$ 450 na outra, e o código é o MESMO nas duas — é o
+  // par que o recorte precisa, e ele só existe se a unicidade for por empresa.
+  //
+  // **A forma da tabela é DESCOBERTA, e não presumida**, porque `subirBancoAte`
+  // existe: `migracao-papel-do-vinculo.test.ts` para na `0035` para provar a
+  // `0054` sobre dados antigos, e ali `services` ainda é a da `0034` — do grupo,
+  // com `name`/`unit` e sem `tenant_id`. Semear na forma nova naquele corte
+  // derruba o banco no `beforeAll`, e o erro aponta o helper, nunca a migração.
+  const porEmpresa = await servicoTemEmpresa(dono)
+  const servicoAbacaxi = await semearServico(dono, abacaxi, `SRV-${sufixo}`, 30_000, porEmpresa)
+  const servicoUva = porEmpresa
+    ? await semearServico(dono, uva, `SRV-${sufixo}`, 45_000, porEmpresa)
+    : servicoAbacaxi
 
   // O financeiro de cada empresa. Depois dos parceiros, porque o título aponta
   // para um deles — e cada empresa cobra o SEU parceiro, que é o par que permite
@@ -328,7 +339,8 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
     parceiroUva,
     depositoAbacaxi,
     depositoUva,
-    servico,
+    servicoAbacaxi,
+    servicoUva,
     financeiroAbacaxi,
     financeiroUva,
     abacaxi,
@@ -381,32 +393,48 @@ async function semearDeposito(dono: Pool, empresa: string): Promise<string> {
 }
 
 /**
- * O serviço do catálogo da ORGANIZAÇÃO, mais uma linha de preço por empresa.
+ * O serviço de UMA empresa, com o preço e o percentual do eletricista dentro.
  *
- * O `INSERT` em `services` roda FORA de `comEmpresa` — a tabela não tem
- * `tenant_id` e não há empresa a declarar. Se um dia ela ganhar RLS, este insert
- * quebra na hora, que é o aviso certo. Já o preço roda DENTRO, porque `FORCE`
- * vale para o dono e sem o GUC o `WITH CHECK` recusaria.
+ * Roda DENTRO de `comEmpresa` desde a `0075`: a tabela ganhou `tenant_id`, `FORCE
+ * ROW LEVEL SECURITY` vale para o dono, e sem o GUC declarado o `WITH CHECK`
+ * recusaria o `INSERT`. Enquanto o cadastro era da organização, este mesmo insert
+ * rodava fora — a troca é o aviso de que a tabela mudou de natureza.
  */
 async function semearServico(
   dono: Pool,
+  empresa: string,
   codigo: string,
-  precos: Array<[empresa: string, centavos: number]>,
+  centavos: number,
+  porEmpresa: boolean,
 ): Promise<string> {
-  const { rows } = await dono.query<{ id: string }>(
-    `INSERT INTO services (code, name, unit) VALUES ($1, 'Instalação', 'HORA') RETURNING id`,
-    [codigo],
-  )
-  const id = obrigatorio(rows[0]?.id, 'service')
-  for (const [empresa, centavos] of precos) {
-    await comEmpresa(dono, empresa, async (cliente) => {
-      await cliente.query(
-        'INSERT INTO service_tenant (tenant_id, service_id, price_cents) VALUES ($1, $2, $3)',
-        [empresa, id, centavos],
-      )
-    })
+  // A forma da `0034`: cadastro do GRUPO, sem `tenant_id` e sem RLS, com o preço
+  // na extinta `service_tenant`. Só alcançável por `subirBancoAte` — ver o
+  // comentário na chamada. Roda FORA de `comEmpresa` porque não há empresa a
+  // declarar, e o preço nem é semeado: nenhum teste de corte parcial o lê.
+  if (!porEmpresa) {
+    const { rows } = await dono.query<{ id: string }>(
+      `INSERT INTO services (code, name, unit) VALUES ($1, 'Instalação', 'HORA') RETURNING id`,
+      [codigo],
+    )
+    return obrigatorio(rows[0]?.id, 'service')
   }
-  return id
+  return await comEmpresa(dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO services (tenant_id, code, description, price_cents, electrician_percent)
+       VALUES ($1, $2, 'Instalação', $3, 100000) RETURNING id`,
+      [empresa, codigo, centavos],
+    )
+    return obrigatorio(rows[0]?.id, 'service')
+  })
+}
+
+/** A `services` deste banco já é a da `0075` (por empresa) ou ainda a da `0034`? */
+async function servicoTemEmpresa(dono: Pool): Promise<boolean> {
+  const { rowCount } = await dono.query(
+    `SELECT 1 FROM information_schema.columns
+      WHERE table_name = 'services' AND column_name = 'tenant_id'`,
+  )
+  return rowCount === 1
 }
 
 /**

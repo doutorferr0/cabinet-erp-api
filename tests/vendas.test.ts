@@ -354,21 +354,33 @@ describe('1b. campos publicados antes da implementação não somem em silêncio
     })
   })
 
-  it('recusa linhas de serviço até a api#101 existir', async () => {
-    await esperarNaoImplementado({
-      serviceItems: [
-        {
-          lineNumber: 1,
-          environmentCode: SALA,
-          serviceId: null,
-          description: 'Instalação',
-          quantity: 1,
-          unitPriceCents: 20_000,
-          discountPercent: 0,
-          electricianPercent: 0,
-        },
-      ],
-    })
+  it('linha de serviço NÃO é mais 501 — a api#101 fechou, e ela GRAVA', async () => {
+    // O inverso do que este caso media enquanto a aba não existia. Se o handler
+    // voltar a recusar `serviceItems`, o pedido perde a grade inteira e responde
+    // 201 como se nada faltasse — a regra completa está em `tests/servicos.test.ts`.
+    const r = await chamar(
+      'POST',
+      '/api/orders',
+      corpo({
+        serviceItems: [
+          {
+            lineNumber: 1,
+            environmentCode: SALA,
+            serviceId: null,
+            description: 'Instalação',
+            quantity: 1,
+            unitPriceCents: 20_000,
+            discountPercent: 0,
+            electricianPercent: 0,
+          },
+        ],
+      }),
+    )
+    expect(r.statusCode, r.body).toBe(201)
+    const pedido = r.json() as { serviceItems: unknown[]; totalCents: number }
+    expect(pedido.serviceItems).toHaveLength(1)
+    // Produto (2 × 49.900) mais serviço (20.000): o total soma as DUAS coleções.
+    expect(pedido.totalCents).toBe(119_800)
   })
 })
 

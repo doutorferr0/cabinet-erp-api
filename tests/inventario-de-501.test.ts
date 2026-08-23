@@ -103,12 +103,6 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
-  ListServices:
-    'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
-  CreateService:
-    'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
-  UpdateService:
-    'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   CreatePurchaseRequest:
@@ -144,9 +138,10 @@ const PENDENTES: Readonly<Record<string, string>> = {
  *
  * `PENDENTES` cobre operação sem handler nenhum. Estas seis TÊM handler: elas
  * gravam o documento inteiro, menos os campos que este servidor ainda não sabe
- * escrever (`discountMode: 'group'` e `groupDiscounts`, `serviceItems`, e a
- * configuração de compras do fornecedor). Corpo que os CARREGA recebe 501 em vez
- * de gravar metade.
+ * escrever (`discountMode: 'group'` e `groupDiscounts`, e a configuração de
+ * compras do fornecedor). Corpo que os CARREGA recebe 501 em vez de gravar
+ * metade. **`serviceItems` estava nesta lista e saiu** — a aba de serviço grava
+ * desde a api#101; o que sobrou nos quatro documentos é o desconto por grupo.
  *
  * A sonda deste arquivo não as enxerga, e não é defeito dela: ela monta o corpo
  * com as propriedades `required` do contrato, e nenhum desses campos é
@@ -160,13 +155,13 @@ const CONDICIONAIS: Readonly<Record<string, string>> = {
   UpdatePartner:
     'idem CreatePartner, mais o parceiro que JA tem configuracao gravada: o PUT prometeria substitui-la e este servidor nao sabe. Dono: api#129.',
   CreateQuote:
-    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
   UpdateQuote:
-    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
   CreateOrder:
-    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
   UpdateOrder:
-    'discountMode group, groupDiscounts ou serviceItems no corpo — desconto por grupo e linha de servico ainda nao sao gravados. Dono: issue #101.',
+    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
 }
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */

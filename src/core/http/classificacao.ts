@@ -162,17 +162,23 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // dia em que existir escrita aqui (permissão criada em runtime), a conta é de
   // quem a criar abrir a linha de propósito. A LEITURA não passa por esta coluna
   // em momento nenhum: quem tem vínculo lê.
-  // SERVIÇO — herdado do `sync:contract` da api#103, e NÃO deste trilho. O
-  // contrato publicou `/api/services` (web#308) e o handler ainda não existe: as
-  // três operações respondem 501, e estão nomeadas em `AINDA_SEM_HANDLER` com a
-  // **issue #101** como dona.
+  // SERVIÇO. Nasceu FECHADA no `sync:contract` da api#103 porque não havia
+  // decisão de produto sobre quem escreve — e a linha dizia, por escrito, que
+  // `produtos:editar` era "o palpite óbvio, e palpite não é decisão".
   //
-  // Nasce FECHADA porque não há decisão de produto sobre quem escreve: o
-  // catálogo de serviço é da ORGANIZAÇÃO (a `0034` o desenhou como `products`),
-  // então `produtos:editar` é o palpite óbvio — e palpite não é decisão. Quem
-  // fechar a #101 abre a linha de propósito, que é a metade que a #66 mostrou
-  // faltar quando `catalog-lookups` ficou em `admin` por herança.
-  ['/api/services', PERMISSAO_RESERVADA],
+  // A decisão CHEGOU, e é do contrato: `CreateService` declara "**Papel:
+  // `operator-full` ou superior**, a mesma linha de corte de `products` e
+  // `catalog-lookups`". Então a linha abre com a permissão que JÁ desenha essa
+  // linha de corte, em vez de uma `servicos:editar` nova que nenhum template de
+  // fábrica concederia — permissão nova com o mesmo corte da velha não separa
+  // poder nenhum, só cria um segundo lugar onde esquecer de conceder.
+  //
+  // Que serviço não SEJA produto (decisão 1 da web#308) é afirmação sobre a
+  // MODELAGEM — sem variante, sem saldo, fora do kardex, e por isso tabela
+  // própria na `0075`. Não é afirmação sobre quem pode mexer: os dois são
+  // cadastro que os documentos de todo mundo congelam, e é esse o critério desta
+  // coluna.
+  ['/api/services', 'produtos:editar'],
   // RELATÓRIOS de gestão (web#314), herdados pelo mesmo sync. Dono: issue #111.
   // Fechada custa pouco aqui: as dez operações são GET, e esta coluna só governa
   // ESCRITA — nenhuma delas passa por ela. A LEITURA continua sendo "quem tem

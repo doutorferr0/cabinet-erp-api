@@ -202,11 +202,12 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/installment-policy',
   '/api/payment-terms',
   '/api/permissions',
-  // As duas HERDADAS pelo `sync:contract` da api#103, e não por este trilho:
-  // `/api/reports` (web#314, dez operações, issue #111) e `/api/services`
-  // (web#308, issue #101). As duas nascem FECHADAS porque não há decisão de
-  // produto sobre quem escreve — e em `/api/reports` isso custa nada, porque as
+  // `/api/reports` (web#314, dez operações, issue #111) nasceu FECHADA porque não
+  // há decisão de produto sobre quem escreve — e ali isso custa nada, porque as
   // dez são GET e esta coluna só governa escrita.
+  //
+  // `/api/services` (web#308, api#101) também nasceu fechada, e ABRIU: ver
+  // `ABERTAS_A_TEMPLATE`, logo abaixo.
   '/api/reports',
   '/api/roles',
   '/api/services',
@@ -220,6 +221,29 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/purchase-requests',
   '/api/purchases',
 ]
+
+/**
+ * As nascidas depois que um template de FÁBRICA alcança, e a permissão que abre.
+ *
+ * Subconjunto de `NASCIDAS_DEPOIS`, e existe porque a lista de cima presumia uma
+ * coisa que deixou de ser verdade: que toda família nova nasce fora do alcance de
+ * todo template. Nasce, sim — o padrão do repo é fechar, para que caminho
+ * esquecido pare de funcionar em vez de funcionar calado. O que não vale é ficar
+ * fechada por inércia depois que a decisão chega.
+ *
+ * `/api/services` é a primeira a sair de lá. A decisão é do contrato, e está
+ * escrita em `CreateService`: "**Papel: `operator-full` ou superior**, a mesma
+ * linha de corte de `products` e `catalog-lookups`". Por isso a linha da matriz é
+ * `produtos:editar`, que é exatamente a permissão que já desenha essa linha —
+ * uma `servicos:editar` nova com o mesmo corte não separaria poder nenhum, só
+ * criaria um segundo lugar onde esquecer de conceder.
+ *
+ * Entrar aqui é declaração, e o caso abaixo a mede nos dois sentidos: o template
+ * nomeado TEM de alcançar, e os que não estão nomeados NÃO podem alcançar.
+ */
+const ABERTAS_A_TEMPLATE: Readonly<Record<string, readonly string[]>> = {
+  '/api/services': ['operator-full'],
+}
 
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([
   'admin@/api/projects',
@@ -260,7 +284,7 @@ describe('1. compat — a conversão não mexeu no que os cinco papéis escrevem
     )
   })
 
-  it('as famílias nascidas depois: só papel de SISTEMA escreve nelas', () => {
+  it('as famílias nascidas depois: só papel de SISTEMA escreve nelas — salvo as declaradas', () => {
     // `/api/roles` e `/api/permissions` chegaram com a `web#292`. As duas ficam
     // fora do alcance de todo template de fábrica, e isso é decisão, não
     // acidente: quem monta papel monta PODER, e um Vendedor que pudesse criar
@@ -270,14 +294,27 @@ describe('1. compat — a conversão não mexeu no que os cinco papéis escrevem
     // caminho: `depositos:gerenciar` existe no catálogo e nenhum template de
     // fábrica a concede — nem `Operação completa`, que movimenta estoque. Mexer
     // no galpão não é o mesmo poder que lançar entrada e saída nele.
+    // `/api/services` é a exceção DECLARADA, e o mesmo laço a cobra: onde
+    // `ABERTAS_A_TEMPLATE` nomeia um template, ele tem de alcançar; onde não
+    // nomeia, o de fábrica continua de fora. Sem isto, abrir uma família por
+    // engano passaria como "template alcança, ora essa".
     for (const prefixo of NASCIDAS_DEPOIS) {
+      const abertaPara = ABERTAS_A_TEMPLATE[prefixo] ?? []
       for (const papel of PAPEIS) {
         const poder = poderDoTemplate(papel)
         const escreve = poderPermite(poder, exigidaHoje(prefixo))
         const ehDeSistema = TEMPLATES.find((t) => t.slug === papel)?.tudo === true
-        expect(escreve, `${papel} em ${prefixo}`).toBe(ehDeSistema)
+        expect(escreve, `${papel} em ${prefixo}`).toBe(ehDeSistema || abertaPara.includes(papel))
       }
     }
+  })
+
+  it('toda família de `ABERTAS_A_TEMPLATE` está entre as nascidas depois', () => {
+    // A lista de exceções não pode nomear família que a de cima não conhece —
+    // seria exceção a uma regra que não a alcança, e ela envelheceria muda.
+    const declaradas = new Set(NASCIDAS_DEPOIS)
+    const soltas = Object.keys(ABERTAS_A_TEMPLATE).filter((p) => !declaradas.has(p))
+    expect(soltas, 'exceção declarada para família que não está em NASCIDAS_DEPOIS').toEqual([])
   })
 
   it('cada um dos 5 × cada uma das 14 famílias responde igual ao que respondia', () => {

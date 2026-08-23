@@ -146,7 +146,9 @@ describe('1. o dinheiro da devolução', () => {
 
 describe('2. gravar a devolução', () => {
   it('grava cabeçalho, as duas grades e o deságio do grupo', async () => {
-    const { abacaxi, varianteAbacaxi, parceiroAbacaxi, servico } = banco.cenario
+    // `servicoAbacaxi` e não `servico`: o cadastro é POR EMPRESA desde a `0075`,
+    // e a devolução é da abacaxi.
+    const { abacaxi, varianteAbacaxi, parceiroAbacaxi, servicoAbacaxi } = banco.cenario
     const pedido = await pedidoDeTeste(abacaxi, 5)
 
     const gravada = await comoRuntime(abacaxi, (b) =>
@@ -166,7 +168,12 @@ describe('2. gravar a devolução', () => {
           },
         ],
         servicos: [
-          { serviceId: servico, description: 'Instalação', quantity: 1, unitPriceCents: 3_000 },
+          {
+            serviceId: servicoAbacaxi,
+            description: 'Instalação',
+            quantity: 1,
+            unitPriceCents: 3_000,
+          },
         ],
         desagio: { modo: 'percent', porGrupo: { LUMINARIA: 100_000 } },
       }),

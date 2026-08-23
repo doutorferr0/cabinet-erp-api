@@ -61,6 +61,7 @@ import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
+import { CAMPOS_DO_SERVICO as SERVICOS } from '../src/modules/servicos/rotas.ts'
 import { CAMPOS as PEDIDOS } from '../src/modules/vendas/consulta.ts'
 import { CAMPOS_DA_TRILHA as TRILHA } from '../src/modules/vendas/indicacao.ts'
 
@@ -87,6 +88,7 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListProducts: PRODUTOS,
   ListQuotes: ORCAMENTOS,
   ListRoles: PAPEIS_CRUD,
+  ListServices: SERVICOS,
   ListStockBalances: SALDOS,
   ListStockLocations: DEPOSITOS,
   ListStockMovements: MOVIMENTOS,
@@ -124,8 +126,6 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
  * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
  */
 const AINDA_SEM_WHITELIST: readonly string[] = [
-  // `ListServices` (web#308, issue #101) — mesma dívida, outro trilho.
-  'ListServices',
   // Compras (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
