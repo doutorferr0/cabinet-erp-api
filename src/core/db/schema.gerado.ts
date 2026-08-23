@@ -1765,6 +1765,13 @@ export const order_items = pgTable(
     created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   },
   (table) => [
+    index('ix_order_items_tenant_supplier')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.supplier_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(supplier_id IS NOT NULL)`),
     index('ix_order_items_tenant_variant')
       .using(
         'btree',
