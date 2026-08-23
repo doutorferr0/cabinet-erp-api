@@ -27,10 +27,16 @@
  * comercial, e um não espera o outro. A `0030` estendeu a mesma regra ao
  * depósito (ver `deposito.ts`).
  *
- * **A ordem das escritas é fixa, e é o que evita deadlock:** `product_tenant` →
- * depósito → `stock_balances` → `product_tenant` (delta) → `stock_movements`.
- * Dois movimentos simultâneos na mesma variante pegam as mesmas travas na mesma
- * ordem, e serializam em vez de se enroscarem.
+ * **A ordem das escritas é fixa, e é o que evita deadlock:** depósito →
+ * `product_tenant` → `stock_balances` → `product_tenant` (delta) →
+ * `stock_movements`. Dois movimentos simultâneos na mesma variante pegam as
+ * mesmas travas na mesma ordem, e serializam em vez de se enroscarem.
+ *
+ * **Os quatro últimos passos moram em `movimentar.ts` desde a `0062`**, porque a
+ * separação de venda é o SEGUNDO caminho que move estoque — e a ordem das
+ * escritas em duas cópias é um deadlock que só aparece sob concorrência. O que
+ * esta rota guarda para si é a POLÍTICA: resolver o depósito pedido (404/409) e
+ * recusar saldo negativo, que a separação não recusa.
  *
  * **O DTO ganhou `locationId` quando o contrato passou a declará-lo** (web#300,
  * a que fechou a web#291). Antes dela o campo saía daqui e o serializador do
@@ -74,7 +80,7 @@
  * antes, e o blocker está registrado na api#100.
  */
 
-import { eq, sql } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
@@ -90,7 +96,8 @@ import type { MapaDeCampos } from '../../core/listagem/campos.ts'
 import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 import { depositoPadrao } from './deposito.ts'
 import { lerDeposito } from './depositos.ts'
-import { colunasDaOrigem, ORIGEM_MANUAL } from './origem.ts'
+import { movimentarEstoque } from './movimentar.ts'
+import { ORIGEM_MANUAL } from './origem.ts'
 
 /**
  * A whitelist de ordenação — `occurredAt` é a ordem do kardex e o padrão. Sem
@@ -160,103 +167,57 @@ export function rotasDeEstoque(): Record<string, RouteHandlerMethod> {
       conferirMovimento(corpo)
       const delta = corpo.delta as number
 
-      // 1. A linha da empresa nasce aqui se ainda não nasceu — preço e mínimo
-      //    seguem nos defaults até alguém decidir precificar.
-      await banco
-        .insert(esquema.product_tenant)
-        .values({ tenant_id: empresa, variant_id: variantId })
-        .onConflictDoNothing()
-
-      // 2. Onde. Sem `locationId`, o padrão — criado sob demanda se a empresa
+      // 1. Onde. Sem `locationId`, o padrão — criado sob demanda se a empresa
       //    ainda não tem depósito nenhum. Com ele, o depósito TEM de ser da
       //    empresa (404, como o do `customerId` da obra: do ponto de vista de
       //    quem pergunta, não está lá) e TEM de estar ativo (409).
       const local = await ondeMovimentar(banco, empresa, corpo.locationId ?? null)
 
-      // 3. O saldo DAQUELE depósito, por delta e com lock de linha: o `ON
-      //    CONFLICT DO UPDATE` trava a linha existente, e o `RETURNING` devolve
-      //    o valor que DE FATO ficou. É este número que vira `balance_after` —
-      //    nunca um saldo lido numa segunda consulta, que é a janela por onde
-      //    kardex e saldo divergem.
-      const saldoDoLocal = await banco
-        .insert(esquema.stock_balances)
-        .values({
-          tenant_id: empresa,
-          location_id: local,
-          variant_id: variantId,
-          qty: String(delta),
-        })
-        .onConflictDoUpdate({
-          target: [
-            esquema.stock_balances.tenant_id,
-            esquema.stock_balances.location_id,
-            esquema.stock_balances.variant_id,
-          ],
-          set: {
-            qty: sql`${esquema.stock_balances.qty} + ${String(delta)}::numeric`,
-            updated_at: sql`now()`,
-          },
-        })
-        .returning({ qty: esquema.stock_balances.qty })
-
-      // 3b. A recusa que o contrato declara: o saldo do DEPÓSITO não fica
-      //     negativo por movimento. O `UPSERT` acima já travou a linha e
-      //     devolveu o número que ficaria, então conferir aqui não tem corrida —
-      //     e o `ROLLBACK` da borda desfaz a escrita junto com o 409.
-      if (Number(saldoDoLocal[0]?.qty ?? 0) < 0) {
-        throw conflito('O movimento deixaria o saldo do depósito negativo.')
-      }
-
-      // 4. E o total da empresa, que é o que `ProductVariantDto` carrega. O
-      //    mesmo delta, na mesma transação: a soma dos depósitos e este número
-      //    andam juntos ou não andam.
-      await banco
-        .update(esquema.product_tenant)
-        .set({
-          stock_qty: sql`${esquema.product_tenant.stock_qty} + ${String(delta)}::numeric`,
-          updated_at: sql`now()`,
-        })
-        .where(eq(esquema.product_tenant.variant_id, variantId))
-
-      // 5. O kardex, por último, com o "onde", o saldo do local e o "de onde".
+      // 2. Os quatro passos restantes do kardex, na ordem fixa que evita
+      //    deadlock. Desde a `0062` eles moram em `movimentar.ts`, porque a
+      //    separação de venda é o segundo caminho que os percorre — e a ordem
+      //    das escritas em duas cópias é um deadlock que só aparece sob
+      //    concorrência.
+      //
       //    `ORIGEM_MANUAL` é o que esta rota lança e o único que ela PODE
       //    lançar: o corpo não tem campo de origem — o contrato não o declara —,
       //    e aceitar origem vinda do cliente seria deixar a tela afirmar que uma
       //    baixa saiu de uma venda que ninguém conferiu. Origem com documento
       //    nasce de quem tem o documento na mão (a venda, a compra), chamando
-      //    daqui de dentro. Ver `origem.ts`.
-      const movimento = await banco
-        .insert(esquema.stock_movements)
-        .values({
-          tenant_id: empresa,
-          variant_id: variantId,
-          location_id: local,
-          delta: String(delta),
-          balance_after: saldoDoLocal[0]?.qty as string,
-          reason: corpo.reason?.trim() as string,
-          employee_id: req.session.employeeId,
-          ...colunasDaOrigem(ORIGEM_MANUAL),
-        })
-        .returning({
-          id: esquema.stock_movements.id,
-          variant_id: esquema.stock_movements.variant_id,
-          location_id: esquema.stock_movements.location_id,
-          delta: esquema.stock_movements.delta,
-          balance_after: esquema.stock_movements.balance_after,
-          reason: esquema.stock_movements.reason,
-          occurred_at: esquema.stock_movements.occurred_at,
-          employee_id: esquema.stock_movements.employee_id,
-        })
+      //    `movimentarEstoque` de dentro. Ver `origem.ts`.
+      const movimento = await movimentarEstoque(banco, {
+        empresa,
+        variantId,
+        locationId: local,
+        delta,
+        reason: corpo.reason?.trim() as string,
+        employeeId: req.session.employeeId,
+        origem: ORIGEM_MANUAL,
+      })
+
+      // 3. A recusa que o contrato declara, e ela é DESTE caminho e não do
+      //    núcleo: o saldo do DEPÓSITO não fica negativo por lançamento de tela.
+      //    Quem digita 40 numa saída de 10 errou o número. A SEPARAÇÃO de venda
+      //    não passa por aqui de propósito — peça vendida sai antes de a nota de
+      //    entrada ser lançada, e recusar pararia a loja por causa da papelada
+      //    do fornecedor (ver o cabeçalho de `movimentar.ts`).
+      //
+      //    Conferir DEPOIS de gravar não tem corrida: o `UPSERT` já travou a
+      //    linha e devolveu o saldo que de fato ficou, e o `ROLLBACK` da borda
+      //    desfaz a escrita junto com o 409.
+      if (Number(movimento.balance_after) < 0) {
+        throw conflito('O movimento deixaria o saldo do depósito negativo.')
+      }
 
       // O `delta` entra no rastro, e ele é a exceção que confirma a regra do
       // `payload`: não é conteúdo de cadastro, é a MEDIDA da operação. Estoque é
       // onde a pergunta "quem tirou 40 peças" precisa de resposta sem depender
       // do kardex — que é a própria tabela sob suspeita quando alguém pergunta.
       auditar(req, {
-        linhaId: movimento[0]?.id ?? null,
+        linhaId: movimento.id,
         detalhe: { variantId, locationId: local, delta },
       })
-      return reply.code(201).send(paraDto(gravado(movimento[0])))
+      return reply.code(201).send(paraDto(movimento))
     },
 
     ListStockMovements: async (req, reply) => {
@@ -346,15 +307,6 @@ function conferirMovimento(corpo: CorpoDeMovimento): void {
 function exigirEmpresa(db: PoolClient | undefined): PoolClient {
   if (db === undefined) throw semEmpresaAtiva()
   return db
-}
-
-/**
- * O `RETURNING` de um INSERT de uma linha só. Vazio aqui não é "nada a fazer": é
- * a política tendo recusado a gravação, e devolver 201 sobre isso mentiria.
- */
-function gravado(linha: LinhaDeMovimento | undefined): LinhaDeMovimento {
-  if (linha === undefined) throw new Error('INSERT do movimento não devolveu linha')
-  return linha
 }
 
 /**

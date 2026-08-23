@@ -103,6 +103,12 @@ import { join } from 'node:path'
  * de aparecer no CI, não numa revisão. Subiu a cobertura? O CI fica vermelho até
  * o número novo entrar AQUI, no mesmo commit — a mensagem diz qual é.
  *
+ * A `0062` (separação e entrega) subiu 28→30 e 38→42. A assimetria é a de sempre
+ * e é informação: os casos de RECORTE caem nos dois modos, e os de FK composta
+ * caem só em `sem-force`, o modo em que a app conecta como dono do schema —
+ * quem recusa ali é a chave estrangeira, não a política. Somar os dois e conferir
+ * o total acertaria por sorte.
+ *
  * Histórico: a memória do projeto guardava 10 (`rls-off`) e 17 (`sem-force`),
  * medidos ANTES da fila de migrações `0016`–`0020` entrar. Os casos novos de
  * pedido, ambiente, item, atividade, movimento de estoque e oportunidade

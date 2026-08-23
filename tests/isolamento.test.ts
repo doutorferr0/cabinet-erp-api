@@ -473,6 +473,68 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.itens).not.toContain(daAbacaxi.pedido)
   })
 
+  it('a ENTREGA não atravessa — o romaneio e o FATO físico, os dois', async () => {
+    // A `0062` acrescentou duas tabelas por empresa, e as duas contam coisa que
+    // a vizinha não pode ver por razões diferentes: `deliveries` diz o ENDEREÇO
+    // da obra e quem assinou; `order_fulfillments` diz o RITMO da loja — quanto
+    // ela separa por dia, e quanto está atrasado. Recortar uma e esquecer a
+    // outra deixaria o ritmo legível por uma consulta que nem cita o romaneio.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await entregaDeTeste(abacaxi, 'Obra da Abacaxi')
+    const daUva = await entregaDeTeste(uva, 'Obra da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const romaneios = await cliente.query<{ id: string }>('SELECT id FROM deliveries')
+        const fatos = await cliente.query<{ id: string }>('SELECT id FROM order_fulfillments')
+        return {
+          romaneios: romaneios.rows.map((r) => r.id),
+          fatos: fatos.rows.map((r) => r.id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê o seu, nas duas tabelas.
+    expect(naAbacaxi.romaneios).toContain(daAbacaxi.entrega)
+    expect(naAbacaxi.fatos).toContain(daAbacaxi.fato)
+    expect(naUva.romaneios).toContain(daUva.entrega)
+
+    // Negativo: e só isso.
+    expect(naAbacaxi.romaneios).not.toContain(daUva.entrega)
+    expect(naAbacaxi.fatos).not.toContain(daUva.fato)
+    expect(naUva.romaneios).not.toContain(daAbacaxi.entrega)
+    expect(naUva.fatos).not.toContain(daAbacaxi.fato)
+  })
+
+  it('UPDATE não fecha o romaneio da outra empresa', async () => {
+    // Fechar entrega alheia não é só ver dado alheio: é AFIRMAR que o cliente da
+    // vizinha recebeu. A política de UPDATE é o que recusa, e ela recusa em
+    // silêncio — zero linhas afetadas, sem erro.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await entregaDeTeste(uva, 'Obra da Uva')
+
+    const afetadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        `UPDATE deliveries SET status = 'closed', closed_at = now(),
+                delivered_at = now(), received_by = 'invasor' WHERE id = $1`,
+        [daUva.entrega],
+      )
+      return r.rowCount
+    })
+    expect(afetadas).toBe(0)
+
+    const continua = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ status: string }>(
+        'SELECT status FROM deliveries WHERE id = $1',
+        [daUva.entrega],
+      )
+      return rows[0]?.status
+    })
+    expect(continua).toBe('open')
+  })
+
   it('o DOCUMENTO não atravessa — cabeçalho, ambiente e item, os três', async () => {
     // Orçamento é o primeiro agregado do schema, e por isso o caso confere as
     // TRÊS tabelas. Recortar só o cabeçalho deixaria a grade de itens de uma
@@ -1280,6 +1342,43 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.message).toContain('fk_stock_locations_parent')
   })
 
+  it('romaneio NÃO pende do pedido de outra empresa — a FK composta', async () => {
+    // O RLS filtra LINHA e não valida REFERÊNCIA: sem `tenant_id` na chave, o
+    // romaneio da Abacaxi poderia apontar para a venda da Uva, e a tela mostraria
+    // "entrega do pedido 42" sobre um pedido que a empresa não tem.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await pedidoDeTeste(uva, 'Venda da Uva')
+
+    const erro = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      return await capturar(() =>
+        cliente.query('INSERT INTO deliveries (tenant_id, order_id) VALUES ($1, $2)', [
+          abacaxi,
+          daUva.pedido,
+        ]),
+      )
+    })
+    expect(erro.message.toLowerCase()).toContain('fk_deliveries_order')
+  })
+
+  it('fato físico NÃO pende do item de outra empresa — a FK de TRÊS colunas', async () => {
+    // Três e não duas: o fato pende da LINHA daquele pedido. Sem `line_number` na
+    // chave, o fato da linha 3 sobreviveria à renumeração da grade apontando para
+    // a linha errada — e a peça separada mudaria de item sozinha.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await pedidoDeTeste(uva, 'Venda da Uva')
+
+    const erro = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      return await capturar(() =>
+        cliente.query(
+          `INSERT INTO order_fulfillments (tenant_id, order_id, line_number, kind, quantity)
+           VALUES ($1, $2, 1, 'release', 1)`,
+          [abacaxi, daUva.pedido],
+        ),
+      )
+    })
+    expect(erro.message.toLowerCase()).toContain('fk_order_fulfillments_item')
+  })
+
   it('saldo NÃO pende do depósito de outra empresa', async () => {
     // O mesmo ataque em `stock_balances`: a uva declara o saldo DELA dentro do
     // depósito da abacaxi. Se passasse, a soma por variante da abacaxi
@@ -1574,6 +1673,17 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
     // o histórico) é contornável por quem tem a credencial que a executa.
     // Privilégio ausente não se contorna, e é isto que a asserção mede.
     "UPDATE stock_movements SET source_type = 'sale'",
+    // A `0062` traz a terceira tabela append-only, e pela mesma razão das duas de
+    // cima: `order_fulfillments` é o que responde "quem separou as 6 peças que
+    // faltam", e ele só responde se ninguém puder reescrevê-lo. Corrigir fato
+    // errado é lançar o estorno, não editar o passado.
+    //
+    // As duas linhas medem coisas diferentes: `UPDATE` é a tentação de "ajustar
+    // a quantidade que digitei errado", e `DELETE` é a de "apagar a separação que
+    // não devia ter acontecido" — a segunda deixaria o cache de `order_items`
+    // apontando para um log que não a explica mais.
+    'UPDATE order_fulfillments SET quantity = 1',
+    'DELETE FROM order_fulfillments',
   ])('append-only por GRANT: %s', async (comando) => {
     // Não é promessa do código: é o `GRANT SELECT, INSERT` da migração. Nem um
     // bug de serviço, nem uma credencial de runtime vazada apaga o rastro.
@@ -1943,6 +2053,36 @@ async function participacaoDeTeste(empresa: string): Promise<{
       fechamento: fechamentoId,
       valorPago,
     }
+  })
+}
+
+/**
+ * Um romaneio ABERTO com um fato de liberação lançado — o par que a `0062` criou.
+ *
+ * Semeado pelo DONO e ainda assim sob a política: `FORCE ROW LEVEL SECURITY`
+ * recorta o próprio dono, então a semeadura passa pelo mesmo `WITH CHECK` da
+ * aplicação. É o que faz o cenário ser prova e não arranjo.
+ */
+async function entregaDeTeste(
+  empresa: string,
+  obra: string,
+): Promise<{ entrega: string; fato: string; pedido: string }> {
+  const { pedido } = await pedidoDeTeste(empresa, obra)
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const romaneio = await cliente.query<{ id: string }>(
+      `INSERT INTO deliveries (tenant_id, order_id, carrier_name, scheduled_for)
+       VALUES ($1, $2, 'Transportadora de teste', '2026-09-01') RETURNING id`,
+      [empresa, pedido],
+    )
+    const entrega = romaneio.rows[0]?.id as string
+    // `release` e não `deliver`: entrega exige romaneio E exige separação antes,
+    // e o que este cenário precisa provar é o RECORTE, não a escada.
+    const fatos = await cliente.query<{ id: string }>(
+      `INSERT INTO order_fulfillments (tenant_id, order_id, line_number, kind, quantity)
+       VALUES ($1, $2, 1, 'release', 1) RETURNING id`,
+      [empresa, pedido],
+    )
+    return { entrega, fato: fatos.rows[0]?.id as string, pedido }
   })
 }
 
