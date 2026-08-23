@@ -23,6 +23,7 @@
 
 import { and, eq } from 'drizzle-orm'
 import { type BancoTipado, esquema } from '../../core/db/tipado.ts'
+import { conflito, naoEncontrado } from '../../core/http/problema.ts'
 
 /** Nome tomado do legado (`EstoqueTipo`: PRINCIPAL, SHOWROOM, …). */
 const CODIGO_PADRAO = 'PRINCIPAL'
@@ -53,6 +54,43 @@ export async function depositoPadrao(banco: BancoTipado, empresa: string): Promi
     throw new Error('não foi possível resolver o depósito padrão da empresa')
   }
   return depois
+}
+
+/**
+ * As duas recusas de um depósito PEDIDO, num lugar só.
+ *
+ * **404 para depósito que a empresa não tem.** A política some com a linha antes
+ * de o módulo a ver, então o galpão da vizinha é indistinguível de um que não
+ * existe — e é assim que se quer: distinguir contaria que ele existe. Mesma
+ * decisão do `customerId` da obra.
+ *
+ * **409 para depósito inativo.** Cadastro fora de uso não é engano de digitação,
+ * e a diferença de código importa para a tela: 404 manda procurar outro, 409
+ * manda reativar.
+ *
+ * Mora aqui porque os documentos de estoque da `0042` e da `0069` fazem a MESMA
+ * pergunta — quatro deles, mais a rota do kardex. Quatro cópias da mesma recusa
+ * é como uma delas deixa de recusar sem ninguém notar: o dia em que "inativo"
+ * ganhar uma exceção, ela entra em três lugares e falta no quarto.
+ *
+ * `rotulo` entra na mensagem porque a transferência tem DUAS pontas e "depósito
+ * não encontrado" não diria qual delas.
+ */
+export async function exigirDepositoUtilizavel(
+  banco: BancoTipado,
+  id: string,
+  rotulo?: string,
+): Promise<void> {
+  const linhas = await banco
+    .select({ active: esquema.stock_locations.active })
+    .from(esquema.stock_locations)
+    .where(eq(esquema.stock_locations.id, id))
+    .limit(1)
+
+  const deposito = linhas[0]
+  const qual = rotulo === undefined ? 'Depósito' : `Depósito de ${rotulo}`
+  if (deposito === undefined) throw naoEncontrado(`${qual} não encontrado.`)
+  if (!deposito.active) throw conflito(`${qual} está inativo.`)
 }
 
 async function lerPadrao(banco: BancoTipado): Promise<string | undefined> {

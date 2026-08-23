@@ -36,7 +36,8 @@
 
 import { eq, or } from 'drizzle-orm'
 import { type BancoTipado, esquema } from '../../core/db/tipado.ts'
-import { conflito, naoEncontrado } from '../../core/http/problema.ts'
+import { conflito } from '../../core/http/problema.ts'
+import { exigirDepositoUtilizavel } from './deposito.ts'
 import { type LinhaDeMovimento, lancarMovimento } from './lancamento.ts'
 
 export type LinhaDaTransferencia = {
@@ -144,35 +145,6 @@ export async function transferir(
   }
 
   return { id: documento.id, number: String(documento.number), movimentos }
-}
-
-/**
- * As duas recusas do depósito, com a mesma semântica da rota do kardex: **404
- * para depósito que a empresa não tem** — "não existe" e "existe, mas não é seu"
- * são a mesma resposta de propósito, porque distinguir contaria o galpão da
- * vizinha — e **409 para depósito inativo**, que é cadastro fora de uso e não
- * engano de digitação.
- *
- * Quem recorta por empresa é a política, não um `WHERE tenant_id` daqui.
- */
-async function exigirDepositoUtilizavel(
-  banco: BancoTipado,
-  id: string,
-  lado: 'origem' | 'destino',
-): Promise<void> {
-  const linhas = await banco
-    .select({ active: esquema.stock_locations.active })
-    .from(esquema.stock_locations)
-    .where(eq(esquema.stock_locations.id, id))
-    .limit(1)
-
-  const deposito = linhas[0]
-  if (deposito === undefined) {
-    throw naoEncontrado(`Depósito de ${lado} não encontrado.`)
-  }
-  if (!deposito.active) {
-    throw conflito(`Depósito de ${lado} está inativo.`)
-  }
 }
 
 /**

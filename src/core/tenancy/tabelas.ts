@@ -200,6 +200,16 @@ export const TABELAS_POR_EMPRESA = [
   'sales_return_items',
   'sales_return_service_items',
   'sales_return_group_rebates',
+  // As outras duas saídas de estoque (0069) — ajuste em lote e requisição de
+  // consumo interno. Mesma forma dos dois de cima: cabeçalho + linhas, FK
+  // composta para `stock_locations` e para o próprio documento, e append-only
+  // por GRANT nas QUATRO tabelas (nenhuma delas tem etapa entre nascer e
+  // produzir efeito, ao contrário de `inventory_counts`, que recebe UPDATE
+  // porque a contagem é preenchida ao longo do caminho).
+  'stock_adjustments',
+  'stock_adjustment_items',
+  'stock_requisitions',
+  'stock_requisition_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
