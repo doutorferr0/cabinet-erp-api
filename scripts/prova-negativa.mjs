@@ -269,8 +269,19 @@ const MODOS = [
   // 47/65 e agora 48/74 como ponto de partida), com o mesmo diff e `main`s
   // diferentes — a fila mergeou seis PRs enquanto esta esperava. Isso continua
   // não autorizando somar: o número aqui saiu de execução contra ESTA `main`.
-  { modo: 'rls-off', piso: 52 },
-  { modo: 'sem-force', piso: 78 },
+  //
+  // Re-medido em 23/08/2026, com a `0072`/`0073` (fiscal): 52 → 54 e 78 → 80.
+  // **Três casos novos, DOIS pontos por modo**, e o que NÃO subiu é a parte
+  // interessante: `cfop` é tabela NACIONAL, sem `tenant_id` e sem política, e o
+  // caso que a cobre prova justamente que as duas empresas veem a MESMA "5102".
+  // Ausência de recorte não vira cobertura de isolamento — "consertar" o número
+  // para cima aqui seria contar como trava o que é desenho.
+  //
+  // Quem sobe são os dois de `tax_rules`: a mesma peça, com o mesmo NCM, sai a
+  // 18% numa empresa e 12% na outra, e uma linha vazando ali não daria erro em
+  // lugar nenhum — daria imposto errado num documento plausível.
+  { modo: 'rls-off', piso: 54 },
+  { modo: 'sem-force', piso: 80 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

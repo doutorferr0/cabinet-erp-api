@@ -114,25 +114,11 @@ export type FinanceiroSemeado = {
   /** Um título a receber de R$ 1.000,00, já com as 3 parcelas. */
   titulo: string
   parcelas: string[]
-  /**
-   * A operação fiscal (`catalog_lookups`, kind `OPERACAO_FISCAL`) e a regra de
-   * cada empresa (`tax_rules`, `0040`).
-   *
-   * O par existe pelo mesmo motivo do preço do serviço: a operação é da
-   * ORGANIZAÇÃO e é compartilhada de propósito, a regra é da EMPRESA e não pode
-   * atravessar. É o que permite provar as duas metades numa consulta só.
-   *
-   * **As alíquotas abaixo são de MENTIRA e é importante que sejam.** Nenhuma
-   * regra fiscal validada entra em lugar nenhum deste repositório enquanto não
-   * houver contador (pergunta #5 do hub). Aqui os números existem para o recorte
-   * ter o que recortar, e são propositalmente redondos e distintos entre as
-   * empresas — 18% × 12% — para que uma linha vazando apareça pelo VALOR, e não
-   * só pela contagem.
-   */
+}
 
 /**
  * A operação fiscal (`catalog_lookups`, kind `OPERACAO_FISCAL`) e a regra de
- * cada empresa (`tax_rules`, `0040`).
+ * cada empresa (`tax_rules`, `0073`).
  *
  * **Fora do cenário base de propósito, e a razão é uma regressão medida.**
  * `tax_rules.operation_id` aponta para `catalog_lookups`, então semear a regra
@@ -141,6 +127,17 @@ export type FinanceiroSemeado = {
  * base, dois casos de lá reprovavam esperando 4 e recebendo 5, sem nada de
  * errado com eles. Quem precisa do fiscal chama `semearFiscal` no seu próprio
  * `beforeAll`; quem não precisa não paga por ele.
+ *
+ * O par existe pelo mesmo motivo do preço do serviço: a operação é da
+ * ORGANIZAÇÃO e é compartilhada de propósito, a regra é da EMPRESA e não pode
+ * atravessar. É o que permite provar as duas metades numa consulta só.
+ *
+ * **As alíquotas são de MENTIRA e é importante que sejam.** Nenhuma regra fiscal
+ * validada entra em lugar nenhum deste repositório enquanto não houver contador
+ * (pergunta #5 do hub). Aqui os números existem para o recorte ter o que
+ * recortar, e são propositalmente redondos e distintos entre as empresas —
+ * 18% × 12% — para que uma linha vazando apareça pelo VALOR, e não só pela
+ * contagem.
  */
 export type CenarioFiscal = {
   operacaoFiscal: string

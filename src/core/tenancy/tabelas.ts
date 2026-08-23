@@ -239,7 +239,7 @@ export const TABELAS_POR_EMPRESA = [
   'financial_titles',
   'financial_installments',
   'financial_settlements',
-  // A regra fiscal (0040). Por EMPRESA porque a regra depende do REGIME de quem
+  // A regra fiscal (0073). Por EMPRESA porque a regra depende do REGIME de quem
   // vende (Simples × regular) e da UF de origem, e não só da mercadoria: a
   // mesma peça, com o mesmo NCM, é tributada de um jeito na Vertz e de outro na
   // Via HF. Repare no que NÃO está aqui: `cfop`. O CFOP é lista NACIONAL — a

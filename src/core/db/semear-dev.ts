@@ -325,7 +325,8 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
     ['DEFEITO', 'Defeito de fabricação'],
     ['ERRO_PEDIDO', 'Item divergente do pedido'],
     ['DESISTENCIA', 'Desistência do cliente'],
-  // A operação da regra fiscal (`tax_rules`, migração 0040). **Vocabulário
+  ],
+  // A operação da regra fiscal (`tax_rules`, migração 0073). **Vocabulário
   // PROVISÓRIO, e só de DEV** — a coluna `Operação` da grade do legado é combo e
   // a transcrição não enumera os valores, então estes quatro são os que o
   // sentido do CFOP torna inevitáveis, não uma lista validada. Quem decide a

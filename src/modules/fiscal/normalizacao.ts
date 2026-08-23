@@ -19,7 +19,7 @@
  * validação o caminho mais comum de preencher o campo.
  *
  * O que os dois têm em comum é o que importa: **o banco guarda só dígito**, e o
- * `CHECK` da migração `0039` recusa qualquer outra coisa que chegue por outro
+ * `CHECK` da migração `0072` recusa qualquer outra coisa que chegue por outro
  * caminho — seed, ETL ou migração.
  */
 

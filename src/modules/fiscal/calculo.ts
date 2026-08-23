@@ -247,7 +247,7 @@ function maiorQueZero(valor: bigint): bigint {
 
 /**
  * Divisão inteira arredondando meio-para-cima. Só entra valor não-negativo — os
- * `CHECK` da migração `0040` garantem alíquota entre 0 e o teto, e a base do
+ * `CHECK` da migração `0073` garantem alíquota entre 0 e o teto, e a base do
  * item vem de um total que já é não-negativo por construção.
  */
 function dividirArredondando(numerador: bigint, denominador: bigint): bigint {

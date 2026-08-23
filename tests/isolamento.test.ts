@@ -738,8 +738,10 @@ describe('1. recorte entre empresas', () => {
     expect(naAbacaxi.origens).not.toContain(daUva.pedido)
     expect(naUva.documentos).not.toContain(daAbacaxi.devolucao)
     expect(naUva.origens).not.toContain(daAbacaxi.pedido)
+  })
+
   it('a REGRA FISCAL não atravessa, e o CFOP é compartilhado de propósito', async () => {
-    // O par da `0040`, e ele mede duas coisas opostas de uma vez.
+    // O par da `0073`, e ele mede duas coisas opostas de uma vez.
     //
     // `tax_rules` é por empresa porque a regra depende do REGIME de quem vende:
     // a mesma peça, com o mesmo NCM (`94051000`), sai a 18% numa e 12% na outra.
