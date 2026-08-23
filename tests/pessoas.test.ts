@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
@@ -103,10 +103,7 @@ async function criarColaborador(empresa: string, nome: string): Promise<string> 
   )
   const id = rows[0]?.id as string
   await comEmpresa(banco.dono, empresa, async (cliente) => {
-    await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'operator-full')`,
-      [empresa, id],
-    )
+    await vincular(cliente, empresa, id, 'operator-full')
   })
   return id
 }
@@ -163,10 +160,7 @@ describe('2. `active` responde pelos DOIS níveis', () => {
   it('vínculo desligado numa empresa não desliga na outra', async () => {
     const pessoa = await criarColaborador(banco.cenario.abacaxi, 'Nos Dois Lugares')
     await comEmpresa(banco.dono, banco.cenario.uva, async (cliente) => {
-      await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
-        [banco.cenario.uva, pessoa],
-      )
+      await vincular(cliente, banco.cenario.uva, pessoa, 'viewer')
     })
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
       await cliente.query(
@@ -187,10 +181,7 @@ describe('2. `active` responde pelos DOIS níveis', () => {
     // não está mais na organização — e a tela o ofereceria como Consultor(a).
     const pessoa = await criarColaborador(banco.cenario.abacaxi, 'Saiu do Grupo')
     await comEmpresa(banco.dono, banco.cenario.uva, async (cliente) => {
-      await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
-        [banco.cenario.uva, pessoa],
-      )
+      await vincular(cliente, banco.cenario.uva, pessoa, 'viewer')
     })
     await banco.dono.query('UPDATE employees SET active = false WHERE id = $1', [pessoa])
 
@@ -328,6 +319,8 @@ type Ficha = {
   photoUrl: string | null
   active: boolean
   role: string | null
+  roleId: string | null
+  roleName: string | null
   sectorId: string | null
   sector: string | null
   jobTitleId: string | null
@@ -336,6 +329,42 @@ type Ficha = {
   dismissedAt: string | null
   customerFacing: boolean | null
   linkActive: boolean | null
+}
+
+async function papelPorSlug(slug: string): Promise<{ id: string; name: string }> {
+  const { rows } = await banco.dono.query<{ id: string; name: string }>(
+    'SELECT id, name FROM org_roles WHERE slug = $1',
+    [slug],
+  )
+  const papel = rows[0]
+  if (!papel) throw new Error(`papel ${slug} não encontrado no cenário`)
+  return papel
+}
+
+async function criarPapelInativo(): Promise<{ id: string; name: string }> {
+  const sufixo = randomUUID().slice(0, 8)
+  const { rows } = await banco.dono.query<{ id: string; name: string }>(
+    `INSERT INTO org_roles (slug, name, description, kind, active)
+     VALUES ($1, $2, 'Papel inativo para provar atribuição.', 'custom', false)
+     RETURNING id, name`,
+    [`inativo-${sufixo}`, `Inativo ${sufixo}`],
+  )
+  const papel = rows[0]
+  if (!papel) throw new Error('papel inativo não foi criado')
+  return papel
+}
+
+async function criarPapelCustomizadoAtivo(): Promise<{ id: string; name: string; slug: string }> {
+  const sufixo = randomUUID().slice(0, 8)
+  const { rows } = await banco.dono.query<{ id: string; name: string; slug: string }>(
+    `INSERT INTO org_roles (slug, name, description, kind, active)
+     VALUES ($1, $2, 'Papel customizado para provar a entrada do vínculo.', 'custom', true)
+     RETURNING id, name, slug`,
+    [`custom-${sufixo}`, `Custom ${sufixo}`],
+  )
+  const papel = rows[0]
+  if (!papel) throw new Error('papel customizado ativo não foi criado')
+  return papel
 }
 
 /**
@@ -394,13 +423,14 @@ describe('4. `POST /api/employees` — a pessoa e o vínculo, no mesmo passo', (
   it('cria na ORGANIZAÇÃO e vincula à empresa ATIVA, com o menor privilégio', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const ficha = await criarPelaRota({ name: 'Nasce Vinculada', document: '12345678901' })
+    const viewer = await papelPorSlug('viewer')
 
     expect(ficha.active).toBe(true)
     expect(ficha.document).toBe('12345678901')
     // O `EmployeeWriteRequest` não tem `role` e a coluna é NOT NULL: alguém tem
     // de escolher, e a escolha é `viewer`. Herdar `operator-full` daria escrita a
     // quem só foi cadastrado, e ninguém revisa a permissão que já veio por padrão.
-    expect(ficha.role).toBe('viewer')
+    expect(ficha).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
     expect(ficha.linkActive).toBe(true)
     expect(ficha.customerFacing).toBe(false)
   })
@@ -502,6 +532,8 @@ describe('5. `GET /api/employees/{id}` — a ficha, com o vínculo da empresa at
     expect(ficha.active).toBe(true)
     for (const campo of [
       ficha.role,
+      ficha.roleId,
+      ficha.roleName,
       ficha.sectorId,
       ficha.sector,
       ficha.jobTitleId,
@@ -584,9 +616,14 @@ describe('6. `PUT /api/employees/{id}` — substitui a ORGANIZAÇÃO, não o ví
 
     await trocarPara(banco.cenario.uva)
     const naUva = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
+    const operacaoCompleta = await papelPorSlug('operator-full')
     expect(naUva.name).toBe('Dois Cargos Renomeada')
     expect(naUva.jobTitle).toBe('Gerente da Uva')
-    expect(naUva.role).toBe('operator-full')
+    expect(naUva).toMatchObject({
+      role: null,
+      roleId: operacaoCompleta.id,
+      roleName: operacaoCompleta.name,
+    })
   })
 
   it('e-mail de OUTRA pessoa é 409; o próprio e-mail passa', async () => {
@@ -626,6 +663,92 @@ describe('6. `PUT /api/employees/{id}` — substitui a ORGANIZAÇÃO, não o ví
 // --- 7. LinkEmployee / UpdateEmployeeLink ------------------------------------
 
 describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
+  it('aceita `roleId` e devolve a identidade e o nome do papel, nunca o slug legado', async () => {
+    const vendedor = await papelPorSlug('operator-sales')
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Papel por Identidade' })
+
+    const r = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: undefined, roleId: vendedor.id }),
+    )
+
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json()).toMatchObject({ role: null, roleId: vendedor.id, roleName: vendedor.name })
+  })
+
+  it('sem `roleId` e sem `role` é 400 no campo `roleId`', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Sem Papel no Corpo' })
+
+    const r = await chamar('PUT', `/api/employees/${criada.id}/link`, { active: true })
+
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json()).toMatchObject({
+      type: 'urn:cabinet:erro:campos-invalidos',
+      fields: [{ path: 'roleId' }],
+    })
+  })
+
+  it.each([
+    ['inexistente', async () => randomUUID()],
+    ['inativo', async () => (await criarPapelInativo()).id],
+  ])('`roleId` %s é 400 `papel-invalido`', async (_caso, roleId) => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: `Papel ${_caso}` })
+
+    const r = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: undefined, roleId: await roleId() }),
+    )
+
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
+  })
+
+  it('`roleId` vence quando os dois identificadores chegam juntos', async () => {
+    const viewer = await papelPorSlug('viewer')
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Prioridade do Papel' })
+
+    const r = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ roleId: viewer.id, role: 'owner' }),
+    )
+
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json()).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
+  })
+
+  it('papel customizado ativo só é atribuível por `roleId`, nunca pelo slug legado', async () => {
+    const customizado = await criarPapelCustomizadoAtivo()
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Papel Customizado por Identidade' })
+
+    const legado = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: customizado.slug }),
+    )
+    expect(legado.statusCode, legado.body).toBe(400)
+    expect(legado.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
+
+    const porId = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ role: undefined, roleId: customizado.id }),
+    )
+    expect(porId.statusCode, porId.body).toBe(200)
+    expect(porId.json()).toMatchObject({
+      role: null,
+      roleId: customizado.id,
+      roleName: customizado.name,
+    })
+  })
+
   it('`POST` cria o vínculo e resolve cargo e setor por NOME', async () => {
     const setor = await criarLookup('SETOR', 'Marcenaria')
     const cargo = await criarLookup('CARGO', 'Projetista')
@@ -646,8 +769,11 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     )
     expect(r.statusCode, r.body).toBe(201)
     const ficha = r.json() as Ficha
+    const vendedor = await papelPorSlug('operator-sales')
     expect(ficha).toMatchObject({
-      role: 'operator-sales',
+      role: null,
+      roleId: vendedor.id,
+      roleName: vendedor.name,
       sectorId: setor,
       // O par id+nome que o contrato manda junto: a tela mostra "Marcenaria" sem
       // carregar a lista de apoio inteira para resolver duas colunas.
@@ -680,7 +806,8 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
 
     // E o papel continua o que era: o 409 recusou, não gravou pela metade.
     const depois = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
-    expect(depois.role).toBe('viewer')
+    const viewer = await papelPorSlug('viewer')
+    expect(depois).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
   })
 
   it('`POST` em id que não existe na organização é 404', async () => {
@@ -728,10 +855,22 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
 
     await trocarPara(banco.cenario.abacaxi)
     const aqui = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
-    expect(aqui).toMatchObject({ role: 'operator-sales', jobTitle: 'Vendedor da Abacaxi' })
+    const vendedor = await papelPorSlug('operator-sales')
+    expect(aqui).toMatchObject({
+      role: null,
+      roleId: vendedor.id,
+      roleName: vendedor.name,
+      jobTitle: 'Vendedor da Abacaxi',
+    })
     await trocarPara(banco.cenario.uva)
     const la = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
-    expect(la).toMatchObject({ role: 'admin', jobTitle: 'Gerente na Uva' })
+    const admin = await papelPorSlug('admin')
+    expect(la).toMatchObject({
+      role: null,
+      roleId: admin.id,
+      roleName: admin.name,
+      jobTitle: 'Gerente na Uva',
+    })
   })
 
   it('`PUT` substitui o vínculo INTEIRO: omitir apaga cargo, setor e datas', async () => {
@@ -768,21 +907,16 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     expect((r.json() as Ficha).linkActive).toBe(true)
   })
 
-  it('papel fora do conjunto é 400 com `fields[]`, nunca 500 do CHECK', async () => {
+  it('slug legado inexistente é 400 `papel-invalido`, nunca 500 da FK', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const criada = await criarPelaRota({ name: 'Papel Inventado' })
-    for (const papel of ['super-admin', 'gerente', '']) {
+    for (const papel of ['super-admin', 'gerente']) {
       const r = await chamar('PUT', `/api/employees/${criada.id}/link`, {
         role: papel,
         active: true,
       })
       expect(r.statusCode, `papel "${papel}"`).toBe(400)
-      const corpo = r.json()
-      expect(corpo.type).toBe('urn:cabinet:erro:campos-invalidos')
-      expect(corpo.fields[0].path).toBe('role')
-      // A mensagem carrega os aceitos: recusar sem dizer o que vale faz o
-      // operador adivinhar.
-      expect(corpo.fields[0].message).toContain('operator-full')
+      expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
     }
   })
 

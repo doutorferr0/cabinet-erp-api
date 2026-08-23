@@ -228,7 +228,8 @@ beforeAll(async () => {
   // de família alheia sairia 403 na BORDA e mascararia o 400 que se procura.
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     await cliente.query(
-      `UPDATE employee_company SET role = 'owner' WHERE tenant_id = $1 AND employee_id = $2`,
+      `UPDATE employee_company SET role_id = (SELECT id FROM org_roles WHERE slug = 'owner')
+        WHERE tenant_id = $1 AND employee_id = $2`,
       [banco.cenario.abacaxi, pessoas.operador.id],
     )
   })
@@ -357,10 +358,7 @@ async function sondar(listagem: Listagem, consulta: string) {
 const SEM_HANDLER_AINDA: readonly string[] = [
   'CreateService',
   'ListServices',
-  // COMPRAS (G2), herdadas do `sync:contract` desta PR — a `web#316` publicou a
-  // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
-  // Sem módulo no api: `git grep` por `purchase` em `src/` devolve zero fora do
-  // contrato gerado.
+  // COMPRAS (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
@@ -386,20 +384,8 @@ const SEM_HANDLER_AINDA: readonly string[] = [
  * 400 honesto de hoje — o 400 diz que a promessa não é cumprida; o 200 mente.
  */
 const CAMPOS_NAO_SERVIDOS: readonly string[] = [
-  'ListOrders.workId',
-  'ListOrders.workName',
-  'ListQuotes.workId',
-  'ListQuotes.workName',
-  // O ciclo do documento, herdado do `sync:contract` desta PR (a `main` do web
-  // publicou compras e o ciclo juntos):
-  //
-  // - `status` TEM coluna em `orders` e é uma linha no `MapaDeCampos` — mas ligá-la
-  //   sozinha deixaria a tela oferecendo metade do painel que o contrato desenha,
-  //   e a metade que falta é a que distingue os documentos.
-  // - `type` NÃO tem coluna: pedido de venda e pedido de compra são tabelas
-  //   diferentes neste servidor, e o campo pressupõe a fusão que o trilho de
-  //   compras (`web#316`) ainda vai decidir.
-  'ListOrders.status',
+  // O ciclo do documento publicou o tipo antes de a coluna/handler chegar.
+  // Dono: o mesmo trilho de `ConcludeOrder`/`ReturnDemoOrder`.
   'ListOrders.type',
 ]
 
@@ -662,7 +648,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
       // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
-      // módulo no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
+      // handlers no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',

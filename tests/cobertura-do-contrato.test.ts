@@ -82,10 +82,10 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
 /**
  * As operações que este servidor AINDA NÃO implementa, de propósito e com dono.
  *
- * Hoje está vazia, e é assim que ela deve terminar todo dia: **encolhe, nunca
- * cresce em silêncio**. Nome só entra aqui com o porquê e o número da issue no
- * commit que o acrescenta — a lista existe para tornar a dívida NOMEADA, não
- * para calar a guarda.
+ * A lista contém apenas dívidas nomeadas de serviço, ciclo do documento e
+ * compras. Ela deve **encolher, nunca crescer em silêncio**. Nome só entra aqui
+ * com o porquê e o número da issue no commit que o acrescenta — a lista existe
+ * para tornar a dívida NOMEADA, não para calar a guarda.
  *
  * Os dois sentidos são conferidos: nome que não existe no contrato reprova
  * (lixo de renomeação), e nome JÁ implementado reprova pedindo que saia daqui.
@@ -120,32 +120,22 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'TransferOrderProfessional',
   'ListOrderProfessionalHistory',
   'ReviseQuote',
-  // COMPRAS (G2) — herdadas do `sync:contract` deste PR, e de outro trilho.
-  //
-  // A `web#316` publicou a família inteira de compra (pedido de compra, ordem de
-  // compra, previsão de chegada, reposição) e **a main deste repo ficou VERMELHA
-  // em `check:contract` desde então**, sem ninguém ter tocado nela: o contrato
-  // mora no outro repositório e anda sozinho. Sincronizar era o que destravava, e
-  // quem sincroniza herda o que os outros trilhos publicaram.
-  //
-  // O servidor de compras não existe: `git grep` por `purchase` em `src/` devolve
-  // zero fora do contrato gerado. A issue do api ainda não foi aberta — a mais
-  // próxima é a #122 (recebimento, G3), que diz por escrito que as rotas dela
-  // "esperam o contrato". Saem daqui em FAMÍLIA, quando o módulo nascer.
-  'CancelPurchaseOrder',
-  'CancelPurchaseRequest',
-  'CreatePurchaseOrder',
-  'CreatePurchaseRequest',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseOrder',
-  'GetPurchaseRequest',
-  'GetPurchaseStockReplenishment',
-  'ListPurchaseOrders',
+  // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
+  // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
   'ListPurchaseRequests',
-  'ReschedulePurchaseOrder',
-  'SendPurchaseOrder',
-  'UpdatePurchaseOrder',
+  'CreatePurchaseRequest',
+  'GetPurchaseRequest',
   'UpdatePurchaseRequest',
+  'CancelPurchaseRequest',
+  'ListPurchaseOrders',
+  'CreatePurchaseOrder',
+  'GetPurchaseOrder',
+  'UpdatePurchaseOrder',
+  'SendPurchaseOrder',
+  'ReschedulePurchaseOrder',
+  'CancelPurchaseOrder',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -258,7 +248,8 @@ beforeAll(async () => {
   // BORDA, antes do handler, e mascararia exatamente o 501 que se procura.
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     await cliente.query(
-      `UPDATE employee_company SET role = 'owner' WHERE tenant_id = $1 AND employee_id = $2`,
+      `UPDATE employee_company SET role_id = (SELECT id FROM org_roles WHERE slug = 'owner')
+        WHERE tenant_id = $1 AND employee_id = $2`,
       [banco.cenario.abacaxi, pessoas.operador.id],
     )
   })

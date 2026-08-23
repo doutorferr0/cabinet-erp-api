@@ -353,7 +353,9 @@ describe('6. quem pode mexer no depósito', () => {
   it('`operator-full` escreve estoque e NÃO escreve depósito — 403 de papel', async () => {
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
       await cliente.query(
-        `UPDATE employee_company SET role = 'operator-full' WHERE tenant_id = $1 AND employee_id = $2`,
+        `UPDATE employee_company
+            SET role_id = (SELECT id FROM org_roles WHERE slug = 'operator-full')
+          WHERE tenant_id = $1 AND employee_id = $2`,
         [banco.cenario.abacaxi, pessoas.operador.id],
       )
     })
@@ -385,7 +387,8 @@ describe('6. quem pode mexer no depósito', () => {
 
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
       await cliente.query(
-        `UPDATE employee_company SET role = 'admin' WHERE tenant_id = $1 AND employee_id = $2`,
+        `UPDATE employee_company SET role_id = (SELECT id FROM org_roles WHERE slug = 'admin')
+          WHERE tenant_id = $1 AND employee_id = $2`,
         [banco.cenario.abacaxi, pessoas.operador.id],
       )
     })

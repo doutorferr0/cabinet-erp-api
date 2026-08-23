@@ -25,6 +25,8 @@ export type CampoListavel = {
   /** Expressão SQL da coluna, já qualificada pela tabela (`p.legal_name`). */
   coluna: string
   variante: Variante
+  /** Vocabulário fechado quando o contrato publica um enum. */
+  valores?: readonly string[]
 }
 
 /** Chave = nome do campo NO DTO, que é o nome que viaja. Nunca o nome da coluna. */

@@ -72,7 +72,10 @@ export async function vinculosDe(pool: Pool, employeeId: string): Promise<Vincul
     empresas.map((e) => e.id),
     async (cliente) => {
       const { rows } = await cliente.query<{ role: string }>(
-        'SELECT role FROM employee_company WHERE employee_id = $1 AND active',
+        `SELECT r.slug AS role
+           FROM employee_company ec
+           JOIN org_roles r ON r.id = ec.role_id
+          WHERE ec.employee_id = $1 AND ec.active`,
         [employeeId],
       )
       return rows[0]?.role ?? null
@@ -111,13 +114,10 @@ export async function vinculosDe(pool: Pool, employeeId: string): Promise<Vincul
  * empresa declarada, lido sob a política. Vindo do cookie ou do corpo, seria
  * afirmação do cliente sobre o próprio poder.
  *
- * **`LEFT JOIN`, e o `null` que ele produz é deliberado.** Desde a `0031` uma FK
- * garante que todo `role` existe em `org_roles`, então a linha órfã não deveria
- * acontecer. Se acontecer — carga manual, restauração parcial, FK derrubada por
- * engano —, isto devolve `null` e o pedido morre em "sem vínculo", como já fazia
- * o papel fora da lista fechada antes desta mudança. Banco em estado que este
- * código não sabe interpretar não vira permissão: adivinhar aqui seria escolher
- * entre negar tudo e liberar algo, sem base para nenhum dos dois.
+ * **`JOIN`, e não texto solto.** Desde a `0054` a FK garante que todo `role_id`
+ * existe em `org_roles`; só uma definição de papel real resolve poder. Banco em
+ * estado que este código não sabe interpretar não vira permissão: adivinhar aqui
+ * seria escolher entre negar tudo e liberar algo, sem base para nenhum dos dois.
  *
  * **Permissão que o catálogo não conhece é DESCARTADA, não propagada.** A coluna
  * é texto livre por desenho (o catálogo mora no código), então uma linha
@@ -130,24 +130,27 @@ export async function poderNoVinculo(
 ): Promise<Poder | null> {
   const { rows } = await cliente.query<{
     role: string
-    grants_all: boolean | null
+    grants_all: boolean
+    active: boolean
     permissions: string[]
   }>(
-    `SELECT ec.role,
+    `SELECT r.slug AS role,
             r.grants_all,
+            r.active,
             coalesce(
               array_agg(rp.permission) FILTER (WHERE rp.permission IS NOT NULL),
               '{}'
             ) AS permissions
        FROM employee_company ec
-       LEFT JOIN org_roles r  ON r.slug = ec.role
+       JOIN org_roles r ON r.id = ec.role_id
        LEFT JOIN org_role_permissions rp ON rp.role_id = r.id
       WHERE ec.employee_id = $1 AND ec.active
-      GROUP BY ec.role, r.grants_all`,
+      GROUP BY r.slug, r.grants_all, r.active`,
     [employeeId],
   )
   const linha = rows[0]
-  if (linha === undefined || linha.grants_all === null) return null
+  if (linha === undefined) return null
+  if (!linha.active) return { papel: linha.role, tudo: false, permissoes: new Set() }
   return {
     papel: linha.role,
     tudo: linha.grants_all,

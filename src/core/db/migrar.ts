@@ -29,7 +29,7 @@ async function lerMigracoes(): Promise<Array<{ versao: string; sql: string; sha:
   )
 }
 
-export async function migrar(url: string): Promise<MigracaoAplicada[]> {
+export async function migrar(url: string, ateVersao?: string): Promise<MigracaoAplicada[]> {
   const cliente = new Client({ connectionString: url })
   await cliente.connect()
   try {
@@ -48,6 +48,7 @@ export async function migrar(url: string): Promise<MigracaoAplicada[]> {
 
     const resultado: MigracaoAplicada[] = []
     for (const { versao, sql, sha } of await lerMigracoes()) {
+      if (ateVersao !== undefined && versao > ateVersao) continue
       const anterior = aplicadas.get(versao)
       if (anterior !== undefined) {
         if (anterior !== sha) {

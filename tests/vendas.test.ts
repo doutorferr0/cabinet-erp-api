@@ -97,6 +97,8 @@ type Documento = {
   customerId: string
   customerName: string
   projectName: string | null
+  workId: string | null
+  workName: string | null
   totalCents: number
   discountMode: string
   discountPercent: number
@@ -104,6 +106,37 @@ type Documento = {
   quoteNumber: string | null
   environments: Array<{ code: string; name: string; order: number }>
   items: Item[]
+}
+
+async function criarObra(customerId: string, description: string): Promise<{ id: string }> {
+  const r = await chamar('POST', '/api/works', {
+    customerId,
+    description,
+    workType: null,
+    address: null,
+    active: true,
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
+}
+
+let sequenciaDeCliente = 0
+async function criarCliente(): Promise<{ id: string }> {
+  sequenciaDeCliente += 1
+  const r = await chamar('POST', '/api/partners', {
+    document: String(90_000_000_000_000 + sequenciaDeCliente),
+    legalName: `Cliente de pedido ${sequenciaDeCliente}`,
+    tradeName: null,
+    email: null,
+    isCustomer: true,
+    isSupplier: false,
+    isProfessional: false,
+    code: null,
+    paymentTerms: null,
+    active: true,
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
 }
 
 async function chamar(
@@ -154,6 +187,14 @@ async function criarOrcamento(extra: Record<string, unknown> = {}): Promise<Docu
 // --- 1. o documento -----------------------------------------------------------
 
 describe('1. `POST /api/orders` — o pedido lançado direto', () => {
+  it('persiste e resolve a obra escolhida', async () => {
+    const nome = `Obra do pedido ${randomUUID().slice(0, 6)}`
+    const obra = await criarObra(banco.cenario.parceiroAbacaxi, nome)
+    const pedido = await criarPedido({ workId: obra.id, projectName: 'Texto livre distinto' })
+
+    expect(pedido).toMatchObject({ workId: obra.id, workName: nome })
+  })
+
   it('nasce sem origem, e `quoteId` null é caso REAL, não dado faltando', async () => {
     // O contrato prevê: "null quando o pedido foi lançado direto, que o legado
     // permite". Confundir isso com dado ausente faria a tela cobrar um orçamento
@@ -221,6 +262,15 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
     expect(r.json().fields[0].path).toBe('customerId')
   })
 
+  it('obra que não pertence ao cliente do documento é 400 em `workId`', async () => {
+    const outroCliente = await criarCliente()
+    const obraDoOutro = await criarObra(outroCliente.id, 'Obra de outro cliente')
+    const r = await chamar('POST', '/api/orders', corpo({ workId: obraDoOutro.id }))
+
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json().fields.map((f: { path: string }) => f.path)).toContain('workId')
+  })
+
   it('item apontando para ambiente que não está no documento é 400', async () => {
     const r = await chamar(
       'POST',
@@ -240,6 +290,38 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
     )
     expect(r.statusCode, r.body).toBe(400)
     expect(r.json().fields[0].path).toBe('items.0.environmentCode')
+  })
+})
+
+describe('1b. campos publicados antes da implementação não somem em silêncio', () => {
+  async function esperarNaoImplementado(extra: Record<string, unknown>): Promise<void> {
+    const r = await chamar('POST', '/api/orders', corpo(extra))
+    expect(r.statusCode, r.body).toBe(501)
+    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
+  }
+
+  it('recusa desconto por grupo até o trilho próprio existir', async () => {
+    await esperarNaoImplementado({
+      discountMode: 'group',
+      groupDiscounts: [{ productGroupId: randomUUID(), discountPercent: 10_000 }],
+    })
+  })
+
+  it('recusa linhas de serviço até a api#101 existir', async () => {
+    await esperarNaoImplementado({
+      serviceItems: [
+        {
+          lineNumber: 1,
+          environmentCode: SALA,
+          serviceId: null,
+          description: 'Instalação',
+          quantity: 1,
+          unitPriceCents: 20_000,
+          discountPercent: 0,
+          electricianPercent: 0,
+        },
+      ],
+    })
   })
 })
 
@@ -367,6 +449,16 @@ describe('2. o ciclo do documento', () => {
 // --- 3. a conversão ----------------------------------------------------------
 
 describe('3. `POST /api/quotes/{id}/order` — converter é COPIAR', () => {
+  it('copia a identidade da obra do orçamento para o pedido', async () => {
+    const nome = `Obra convertida ${randomUUID().slice(0, 6)}`
+    const obra = await criarObra(banco.cenario.parceiroAbacaxi, nome)
+    const orcamento = await criarOrcamento({ workId: obra.id })
+    const r = await chamar('POST', `/api/quotes/${orcamento.id}/order`)
+
+    expect(r.statusCode, r.body).toBe(201)
+    expect(r.json()).toMatchObject({ workId: obra.id, workName: nome })
+  })
+
   it('o pedido nasce com o conteúdo do orçamento E o orçamento fica INTEIRO', async () => {
     // O caso central do arquivo. No legado a conversão trocava `Ven_Tipo` no
     // mesmo registro, e o orçamento deixava de existir — com ele, o histórico do
@@ -515,6 +607,37 @@ describe('3. `POST /api/quotes/{id}/order` — converter é COPIAR', () => {
 // --- 4. a fronteira -----------------------------------------------------------
 
 describe('4. listagem e fronteira', () => {
+  it('filtra pela obra e ordena pelo nome resolvido', async () => {
+    const nome = `Obra filtrada ${randomUUID().slice(0, 6)}`
+    const obra = await criarObra(banco.cenario.parceiroAbacaxi, nome)
+    const vinculado = await criarPedido({ workId: obra.id, projectName: 'Texto livre distinto' })
+    await criarPedido({ workId: null, projectName: nome })
+    const filters = encodeURIComponent(
+      JSON.stringify([{ field: 'workId', operator: 'eq', value: obra.id }]),
+    )
+    const r = await chamar('GET', `/api/orders?filters=${filters}&sortBy=workName&pageSize=100`)
+
+    expect(r.statusCode, r.body).toBe(200)
+    const rows = (r.json() as { rows: Documento[] }).rows
+    expect(rows.map((d) => d.id)).toEqual([vinculado.id])
+    expect(rows[0]).toMatchObject({ workId: obra.id, workName: nome })
+  })
+
+  it('status é vocabulário fechado no filtro', async () => {
+    const ativo = encodeURIComponent(
+      JSON.stringify([{ field: 'status', operator: 'eq', value: 'active' }]),
+    )
+    const valido = await chamar('GET', `/api/orders?filters=${ativo}`)
+    expect(valido.statusCode, valido.body).toBe(200)
+
+    const inventado = encodeURIComponent(
+      JSON.stringify([{ field: 'status', operator: 'eq', value: 'inventado' }]),
+    )
+    const invalido = await chamar('GET', `/api/orders?filters=${inventado}`)
+    expect(invalido.statusCode, invalido.body).toBe(400)
+    expect(invalido.json()).toMatchObject({ type: 'urn:cabinet:erro:filtro-invalido' })
+  })
+
   it('o pedido da outra empresa não aparece na lista daqui', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const daAbacaxi = await criarPedido()

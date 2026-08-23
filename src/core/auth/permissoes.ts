@@ -16,9 +16,9 @@
  *   `0031`) guardam quais permissões cada papel tem. Quem cria papel é o admin,
  *   não a migração.
  *
- *   **A atribuição é do VÍNCULO.** `employee_company.role` continua sendo o
- *   lugar onde a pessoa recebe o papel, e continua sendo POR EMPRESA — a mesma
- *   pessoa é `viewer` numa e `admin` em outra. Nada disso muda aqui.
+ *   **A atribuição é do VÍNCULO.** `employee_company.role_id` é o lugar onde a
+ *   pessoa recebe o papel, e continua sendo POR EMPRESA — a mesma pessoa é
+ *   `viewer` numa e `admin` em outra. Nada disso muda aqui.
  *
  * ## Por que não existe permissão de LEITURA nesta lista
  *
@@ -159,7 +159,7 @@ export function poderPermite(poder: Poder, permissao: Permissao): boolean {
  * linha de `employee_company` é reescrita pela `0031`.
  */
 export type Template = {
-  /** O papel antigo, virado chave. É o que `employee_company.role` já guarda. */
+  /** O papel antigo, preservado como chave humana em `org_roles.slug`. */
   slug: string
   nome: string
   /** `system` = fixo e não editável; `factory` = ponto de partida editável. */

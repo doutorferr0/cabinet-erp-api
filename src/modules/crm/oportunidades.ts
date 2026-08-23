@@ -498,6 +498,8 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
         customerId: cabecalho.customer_id,
         customerName: cabecalho.customer_name,
         projectName: cabecalho.project_name,
+        workId: null,
+        workName: null,
         status: cabecalho.status,
         totalCents: Number(cabecalho.total_cents),
         folderNumber: cabecalho.folder_number,

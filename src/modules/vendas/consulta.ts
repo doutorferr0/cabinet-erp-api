@@ -34,6 +34,17 @@ export const CAMPOS: MapaDeCampos = {
   issuedAt: { coluna: 'o.issued_at', variante: 'date' },
   customerName: { coluna: 'o.customer_name', variante: 'text' },
   projectName: { coluna: 'o.project_name', variante: 'text' },
+  workName: { coluna: 'obra.description', variante: 'text' },
+}
+
+const FILTRAVEIS: MapaDeCampos = {
+  ...CAMPOS,
+  workId: { coluna: 'o.work_id', variante: 'uuid' },
+  status: {
+    coluna: 'o.status',
+    variante: 'text',
+    valores: ['active', 'concluded', 'cancelled'],
+  },
 }
 
 /** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
@@ -42,6 +53,7 @@ const BUSCA_EM = ['o.number', 'o.customer_name', 'o.project_name'] as const
 const COLUNAS_DA_GRADE = `o.id, o.number, o.series,
        o.issued_at::text AS issued_at,
        o.customer_id, o.customer_name, o.project_name,
+       o.work_id, obra.description AS work_name,
        o.status, o.total_cents, o.quote_id`
 
 const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
@@ -64,6 +76,7 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
  */
 const DE = `FROM orders o
        LEFT JOIN quotes    orc    ON orc.id    = o.quote_id
+       LEFT JOIN works     obra   ON obra.tenant_id = o.tenant_id AND obra.id = o.work_id
        LEFT JOIN employees pessoa ON pessoa.id = o.salesperson_id
        LEFT JOIN partners  prof   ON prof.id   = o.professional_id
        LEFT JOIN payment_terms cond ON cond.id = o.payment_term_id`
@@ -76,6 +89,8 @@ export type LinhaDaGrade = {
   customer_id: string
   customer_name: string
   project_name: string | null
+  work_id: string | null
+  work_name: string | null
   status: string
   total_cents: string
   quote_id: string | null
@@ -125,10 +140,11 @@ export type LinhaDeItem = {
  * existe.
  */
 export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
-  // `/api/orders` publica `filters` com a MESMA whitelist do `sortBy`.
+  // `workId` recorta os documentos de uma obra, mas fica fora do `sortBy`:
+  // ordenar uuid não produz uma ordem legível para a tela.
   return recortar(pedido, {
     campos: CAMPOS,
-    filtraveis: CAMPOS,
+    filtraveis: FILTRAVEIS,
     buscaEm: BUSCA_EM,
     ordemPadrao: 'number',
   })
@@ -227,6 +243,7 @@ export async function orcamentoParaConverter(
         customer_id: string
         customer_name: string
         project_name: string | null
+        work_id: string | null
         folder_number: string | null
         salesperson_id: string | null
         professional_id: string | null
@@ -251,6 +268,7 @@ export async function orcamentoParaConverter(
     customer_id: string
     customer_name: string
     project_name: string | null
+    work_id: string | null
     folder_number: string | null
     salesperson_id: string | null
     professional_id: string | null
@@ -263,7 +281,7 @@ export async function orcamentoParaConverter(
     policy_max_installments: number | null
   }>(
     `SELECT status, series, issued_at::text AS issued_at, closed_at::text AS closed_at,
-            customer_id, customer_name, project_name, folder_number,
+            customer_id, customer_name, project_name, work_id, folder_number,
             salesperson_id, professional_id, discount_mode, discount_percent, total_cents,
             payment_term_id, policy_min_total_to_install_cents,
             policy_min_installment_cents, policy_max_installments

@@ -126,10 +126,7 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   // O histórico de profissional do pedido, do ciclo do documento — terceira leva
   // herdada nesta PR, sem trilho no api ainda.
   'ListOrderProfessionalHistory',
-  // COMPRAS (G2), herdadas do `sync:contract` desta PR: a `web#316` publicou a
-  // família e a `main` deste repo ficou vermelha em `check:contract` até alguém
-  // sincronizar. Não há módulo de compras — `git grep` por `purchase` em `src/`
-  // devolve zero fora do contrato gerado. Saem daqui quando o módulo nascer.
+  // Compras (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
@@ -153,7 +150,7 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
  * com as quatro entradas (`filters` além de `sortBy`), e um caso que reprova
  * quando o servidor passar a servir.
  */
-const CAMPOS_NAO_SERVIDOS: readonly string[] = ['ListOrders.workName', 'ListQuotes.workName']
+const CAMPOS_NAO_SERVIDOS: readonly string[] = []
 
 type Listagem = { operationId: string; ordenaveis: string[] }
 

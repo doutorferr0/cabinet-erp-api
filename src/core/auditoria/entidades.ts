@@ -69,6 +69,12 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/orders/:id/demo-return', 'orders'],
   ['/api/orders/:id/professional', 'orders'],
   ['/api/quotes/:id/revise', 'quotes'],
+  // Compras (web#316/api#129). Ainda são 501, mas a guarda varre o contrato e
+  // exige desde já a entidade correta de cada ação publicada.
+  ['/api/purchase-orders/:id/cancel', 'purchase_orders'],
+  ['/api/purchase-orders/:id/reschedule', 'purchase_orders'],
+  ['/api/purchase-orders/:id/send', 'purchase_orders'],
+  ['/api/purchase-requests/:id/cancel', 'purchase_requests'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],
@@ -88,11 +94,8 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],
   ['/api/products', 'products'],
-  // COMPRAS (G2): o contrato publica a mutação e as TABELAS NÃO EXISTEM — não há
-  // migração de compra neste repo. Por isso as duas famílias não entram aqui, e
-  // sim em `SEM_TABELA_AINDA`, na guarda: apontar o mapa para uma tabela
-  // inexistente trocaria uma guarda vermelha por outra que mente, e o caso "toda
-  // tabela do mapa existe no banco" reprovaria de qualquer forma.
+  ['/api/purchase-orders', 'purchase_orders'],
+  ['/api/purchase-requests', 'purchase_requests'],
   ['/api/quotes', 'quotes'],
   ['/api/roles', 'org_roles'],
   // Herdado do `sync:contract` da api#103 (pagamento), não deste trilho: a

@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
-import { Client, Pool } from 'pg'
+import { Client, Pool, type PoolClient } from 'pg'
 import { protegerSenha } from '../../src/core/auth/senha.ts'
 import { migrar } from '../../src/core/db/migrar.ts'
 import { garantirUsuarioRuntime } from '../../src/core/db/runtime.ts'
@@ -104,6 +104,18 @@ export type Banco = {
 }
 
 export async function subirBanco(sabotagem: Sabotagem = sabotagemDoAmbiente()): Promise<Banco> {
+  return subirBancoComMigracoes(sabotagem)
+}
+
+/** Banco migrado até uma versão, para provar upgrades sobre dados preexistentes. */
+export async function subirBancoAte(
+  ateVersao: string,
+  sabotagem: Sabotagem = 'nenhuma',
+): Promise<Banco> {
+  return subirBancoComMigracoes(sabotagem, ateVersao)
+}
+
+async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string): Promise<Banco> {
   const container = await new PostgreSqlContainer(IMAGEM).start()
   const host = container.getHost()
   const porta = container.getMappedPort(5432)
@@ -112,7 +124,7 @@ export async function subirBanco(sabotagem: Sabotagem = sabotagemDoAmbiente()): 
   await comoSuperusuario(container.getConnectionUri())
 
   const urlDono = `postgres://cabinet_owner:${SENHA_DONO}@${host}:${porta}/${base}`
-  await migrar(urlDono)
+  await migrar(urlDono, ateVersao)
   await garantirUsuarioRuntime(urlDono, USUARIO_RUNTIME, SENHA_RUNTIME)
 
   const dono = new Pool({ connectionString: urlDono })
@@ -126,7 +138,7 @@ export async function subirBanco(sabotagem: Sabotagem = sabotagemDoAmbiente()): 
       : `postgres://${USUARIO_RUNTIME}:${SENHA_RUNTIME}@${host}:${porta}/${base}`
   const runtime = new Pool({ connectionString: urlRuntime })
 
-  const cenario = await semear(dono)
+  const cenario = await semear(dono, ateVersao === undefined || ateVersao >= '0054')
 
   return {
     container,
@@ -181,7 +193,7 @@ async function aplicarSabotagem(dono: Pool, sabotagem: Sabotagem): Promise<void>
  * `FORCE` valendo, nem o dono escapa da política — o próprio seed é a primeira
  * prova de que `WITH CHECK` está no lugar.
  */
-async function semear(dono: Pool): Promise<Cenario> {
+async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   const sufixo = randomUUID().slice(0, 8)
   const { rows: orgs } = await dono.query<{ id: string }>('SELECT id FROM organizations')
   const organizacao = obrigatorio(orgs[0]?.id, 'organization')
@@ -211,8 +223,8 @@ async function semear(dono: Pool): Promise<Cenario> {
   const [produtoAbacaxi, varianteAbacaxi] = await semearCatalogo(dono, codigoAbacaxi)
   const [produtoUva, varianteUva] = await semearCatalogo(dono, codigoUva)
 
-  await vincularFuncionario(dono, abacaxi, funcionario)
-  await vincularFuncionario(dono, uva, funcionario)
+  await vincularFuncionario(dono, abacaxi, funcionario, usaRoleId)
+  await vincularFuncionario(dono, uva, funcionario, usaRoleId)
 
   // A MESMA variante precificada nas DUAS empresas, com valores diferentes — é o
   // par que prova o recorte agora que o catálogo deixou de ser separado. E a
@@ -367,13 +379,33 @@ async function vincularFuncionario(
   dono: Pool,
   empresa: string,
   funcionario: string,
+  usaRoleId: boolean,
 ): Promise<void> {
   await comEmpresa(dono, empresa, async (cliente) => {
+    if (usaRoleId) {
+      await vincular(cliente, empresa, funcionario, 'operator-full')
+      return
+    }
     await cliente.query(
       'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
       [empresa, funcionario, 'operator-full'],
     )
   })
+}
+
+/** Cria o vínculo usando a identidade estável do papel, resolvida pelo seu slug. */
+export async function vincular(
+  cliente: PoolClient,
+  empresa: string,
+  employeeId: string,
+  slug: string,
+): Promise<void> {
+  const resultado = await cliente.query(
+    `INSERT INTO employee_company (tenant_id, employee_id, role_id)
+     SELECT $1, $2, id FROM org_roles WHERE slug = $3`,
+    [empresa, employeeId, slug],
+  )
+  if (resultado.rowCount !== 1) throw new Error(`papel não encontrado para vínculo: ${slug}`)
 }
 
 /** Preço, estoque e mínimo — o que de fato varia entre empresas do mesmo grupo. */
@@ -442,17 +474,11 @@ export async function semearPessoas(banco: Banco): Promise<Pessoas> {
 
   for (const empresa of [banco.cenario.abacaxi, banco.cenario.uva]) {
     await comEmpresa(banco.dono, empresa, async (cliente) => {
-      await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'admin')`,
-        [empresa, operador.id],
-      )
+      await vincular(cliente, empresa, operador.id, 'admin')
     })
   }
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
-    await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,'viewer')`,
-      [banco.cenario.abacaxi, trocaSenha.id],
-    )
+    await vincular(cliente, banco.cenario.abacaxi, trocaSenha.id, 'viewer')
   })
 
   return { senha, operador, semVinculo, trocaSenha }

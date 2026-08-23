@@ -86,6 +86,14 @@ import { join } from 'node:path'
  * mesma razão pela qual os casos de FK do orçamento e do plano nunca entraram.
  *
  * A subida anterior, de 22→23 e 31→32, foi a `works` (obra do cliente, `0027`).
+ *
+ * A de 28→29 e 38→39 é COMPRAS (`0037`/`0038`), e o tamanho dela diz algo: três
+ * casos novos entraram na bateria e só UM subiu o piso. Os outros dois medem a
+ * chave composta de três colunas e o índice único de origem — trancas de
+ * INTEGRIDADE, que continuam recusando com o RLS desligado, exatamente como os
+ * casos de FK do orçamento e do plano. Piso que subisse 3 aqui estaria contando
+ * como cobertura de isolamento o que não é.
+ *
  * Nas duas vezes foi o CI que cobrou o número novo — o script reprovou com
  * "troque para N em MODOS, neste mesmo commit", que é exatamente o que ele
  * existe para fazer.
@@ -102,7 +110,8 @@ import { join } from 'node:path'
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
 const MODOS = [
-  // Medido em 22/08/2026, com a `0048` (pagamento): 28 → 34 e 38 → 44.
+  // Medido em 22/08/2026, com a `0048` (pagamento) e a fundação de compras:
+  // 28 → 35 e 38 → 45.
   //
   // As cinco tabelas por empresa do bloco de pagamento (`payment_terms`,
   // `payment_term_installments`, `installment_policy`, `quote_installments`,
@@ -118,8 +127,12 @@ const MODOS = [
   // reprovando com o RLS desligado, porque quem os recusa é a chave estrangeira,
   // não a política. Sobem o piso só os dois que dependem do recorte — a leitura
   // das quatro tabelas de dinheiro de pessoa e o UPDATE no perfil da vizinha.
-  { modo: 'rls-off', piso: 36 },
-  { modo: 'sem-force', piso: 46 },
+  //
+  // Compras acrescenta mais UMA reprovação por modo. Os outros dois casos novos
+  // medem FK composta e índice único, que continuam recusando mesmo sem RLS e
+  // portanto não contam como cobertura de isolamento.
+  { modo: 'rls-off', piso: 37 },
+  { modo: 'sem-force', piso: 47 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

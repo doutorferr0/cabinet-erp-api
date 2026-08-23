@@ -26,7 +26,6 @@
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { PAPEIS, type Papel } from '../src/core/auth/papeis.ts'
 import {
   PERMISSAO_RESERVADA,
   PERMISSOES,
@@ -40,7 +39,7 @@ import { type EntradaDaMatriz, MATRIZ } from '../src/core/http/classificacao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
@@ -87,6 +86,18 @@ describe('0. o catálogo e a matriz se cobrem', () => {
 
 // --- 1. COMPAT: os cinco papéis escrevem exatamente onde escreviam ------------
 
+/** A escala antiga, congelada junto. Era `alcanca()` em `src/core/auth/papeis.ts`. */
+const NIVEL_ANTIGO = {
+  viewer: 0,
+  'operator-sales': 1,
+  'operator-full': 2,
+  admin: 3,
+  owner: 4,
+} as const
+
+type Papel = keyof typeof NIVEL_ANTIGO
+const PAPEIS = Object.keys(NIVEL_ANTIGO) as Papel[]
+
 /**
  * A matriz ANTIGA, congelada. Estado da `main` em 2026-08-22, antes da #84 —
  * já com `/api/catalog-lookups` em `operator-full` (issue #66).
@@ -113,14 +124,6 @@ const MATRIZ_ANTIGA: ReadonlyArray<readonly [string, Papel]> = [
   ['/api/dashboard', 'owner'],
 ]
 
-/** A escala antiga, congelada junto. Era `alcanca()` em `src/core/auth/papeis.ts`. */
-const NIVEL_ANTIGO: Record<Papel, number> = {
-  viewer: 0,
-  'operator-sales': 1,
-  'operator-full': 2,
-  admin: 3,
-  owner: 4,
-}
 const alcancava = (papel: Papel, minimo: Papel): boolean =>
   NIVEL_ANTIGO[papel] >= NIVEL_ANTIGO[minimo]
 
@@ -319,10 +322,7 @@ beforeAll(async () => {
     const pessoa = rows[0]
     if (!pessoa) throw new Error(`seed não devolveu ${rotulo}`)
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
-      await cliente.query(
-        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-        [banco.cenario.abacaxi, pessoa.id, papel],
-      )
+      await vincular(cliente, banco.cenario.abacaxi, pessoa.id, papel)
     })
     const r = await app.inject({
       method: 'POST',
@@ -446,10 +446,10 @@ describe('2. a `0031` semeia exatamente os templates declarados no código', () 
   })
 })
 
-// --- 3. o vínculo não aponta mais para texto solto ----------------------------
+// --- 3. o vínculo aponta para a identidade estável do papel ------------------
 
-describe('3. a FK da `0031` fechou o buraco que o CHECK da `0014` deixava', () => {
-  it('vínculo com papel que não existe em `org_roles` é RECUSADO pelo banco', async () => {
+describe('3. a `0054` troca o texto solto pela identidade do papel', () => {
+  it('vínculo com identificador que não existe em `org_roles` é RECUSADO pelo banco', async () => {
     const { rows } = await banco.dono.query<{ id: string }>(
       `INSERT INTO employees (email, name, password_hash)
        VALUES ($1, 'Pessoa do papel inventado', 'x') RETURNING id`,
@@ -459,11 +459,11 @@ describe('3. a FK da `0031` fechou o buraco que o CHECK da `0014` deixava', () =
     await expect(
       comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
         cliente.query(
-          'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
-          [banco.cenario.abacaxi, id, 'papel-que-nao-existe'],
+          'INSERT INTO employee_company (tenant_id, employee_id, role_id) VALUES ($1, $2, $3)',
+          [banco.cenario.abacaxi, id, randomUUID()],
         ),
       ),
-    ).rejects.toThrow(/fk_employee_company_role|foreign key/i)
+    ).rejects.toThrow(/role_id_fkey|foreign key/i)
   })
 
   it('papel CUSTOM é aceito no vínculo — coisa que o CHECK dos cinco recusava', async () => {
@@ -479,6 +479,21 @@ describe('3. a FK da `0031` fechou o buraco que o CHECK da `0014` deixava', () =
 // --- 4. o enforcement é por CONJUNTO, e dá para ver ---------------------------
 
 describe('4. um papel criado por checkbox escreve numa família e não na outra', () => {
+  it('`/auth/tenants` publica o slug do papel ligado por `role_id`', async () => {
+    // Quebra se `vinculosDe` voltar a ler `ec.role`: desde a 0054 a coluna não
+    // existe, e o contrato continua publicando a chave humana do papel.
+    const r = await app.inject({
+      method: 'GET',
+      url: '/auth/tenants',
+      headers: { cookie: financeiro },
+    })
+
+    expect(r.statusCode, r.body).toBe(200)
+    expect(r.json()).toContainEqual(
+      expect.objectContaining({ tenantId: banco.cenario.abacaxi, role: 'financeiro' }),
+    )
+  })
+
   it('`Financeiro` escreve parceiro — a única ação que ele tem', async () => {
     const r = await escrever(financeiro, '/api/partners', parceiro())
     expect(r.statusCode, r.body).toBe(201)
@@ -498,6 +513,43 @@ describe('4. um papel criado por checkbox escreve numa família e não na outra'
       headers: { cookie: financeiro },
     })
     expect(r.statusCode, r.body).toBe(200)
+  })
+})
+
+describe('4.1. papel inativo mantém o vínculo, mas esvazia o poder', () => {
+  it('publica o vínculo, lê e perde escrita depois de desativado', async () => {
+    // O cenário controla seu próprio estado: se `active` for ignorado, a última
+    // escrita continua 201; se `vinculosDe` filtrar o papel, a lista perde o
+    // vínculo. A restauração impede que falha no meio contamine os outros casos.
+    try {
+      await banco.dono.query("UPDATE org_roles SET active = true WHERE slug = 'financeiro'")
+
+      const ativa = await escrever(financeiro, '/api/partners', parceiro())
+      expect(ativa.statusCode, ativa.body).toBe(201)
+
+      await banco.dono.query("UPDATE org_roles SET active = false WHERE slug = 'financeiro'")
+
+      const vinculos = await app.inject({
+        method: 'GET',
+        url: '/auth/tenants',
+        headers: { cookie: financeiro },
+      })
+      expect(vinculos.statusCode, vinculos.body).toBe(200)
+      expect(vinculos.json()).toContainEqual(
+        expect.objectContaining({ tenantId: banco.cenario.abacaxi, role: 'financeiro' }),
+      )
+
+      const leitura = await app.inject({
+        method: 'GET',
+        url: '/api/products',
+        headers: { cookie: financeiro },
+      })
+      expect(leitura.statusCode, leitura.body).toBe(200)
+
+      esperarRecusaPorPapel(await escrever(financeiro, '/api/partners', parceiro()))
+    } finally {
+      await banco.dono.query("UPDATE org_roles SET active = true WHERE slug = 'financeiro'")
+    }
   })
 })
 

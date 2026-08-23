@@ -24,6 +24,7 @@ import { type Banco, subirBanco } from './apoio/banco.ts'
 let banco: Banco
 let vertz: string
 let viahf: string
+let colaborador: string
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
@@ -35,6 +36,7 @@ beforeAll(async () => {
 
   vertz = obrigatorio(primeira.empresas.find((e) => e.code === 'VERTZ')?.id)
   viahf = obrigatorio(primeira.empresas.find((e) => e.code === 'VIAHF')?.id)
+  colaborador = primeira.colaborador.id
 }, 120_000)
 
 afterAll(async () => {
@@ -303,6 +305,34 @@ describe('as duas empresas não se enxergam', () => {
     }
     expect(await visivel(vertz)).toBe(1)
     expect(await visivel(viahf)).toBe(0)
+  })
+})
+
+describe('papel da semeadura', () => {
+  it('`operator-full` inativo falha alto e não cria vínculo', async () => {
+    for (const empresa of [vertz, viahf]) {
+      await comEmpresa(banco.dono, empresa, (cliente) =>
+        cliente.query('DELETE FROM employee_company WHERE employee_id = $1', [colaborador]),
+      )
+    }
+    await banco.dono.query("UPDATE org_roles SET active = false WHERE slug = 'operator-full'")
+
+    try {
+      await expect(semearDesenvolvimento(banco.dono)).rejects.toThrow(
+        'papel operator-full não encontrado para a semeadura',
+      )
+      for (const empresa of [vertz, viahf]) {
+        const [linha] = await na<{ n: string }>(
+          empresa,
+          'SELECT count(*)::text AS n FROM employee_company WHERE employee_id = $1',
+          [colaborador],
+        )
+        expect(Number(linha?.n)).toBe(0)
+      }
+    } finally {
+      await banco.dono.query("UPDATE org_roles SET active = true WHERE slug = 'operator-full'")
+      await semearDesenvolvimento(banco.dono)
+    }
   })
 })
 

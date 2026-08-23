@@ -197,10 +197,14 @@ async function vincular(pool: Pool, empresaId: string, colaboradorId: string): P
       [empresaId, colaboradorId],
     )
     if (rowCount) return
-    await cliente.query(
-      `INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, 'operator-full')`,
+    const vinculo = await cliente.query(
+      `INSERT INTO employee_company (tenant_id, employee_id, role_id)
+       SELECT $1, $2, id FROM org_roles WHERE slug = 'operator-full' AND active`,
       [empresaId, colaboradorId],
     )
+    if (vinculo.rowCount !== 1) {
+      throw new Error('papel operator-full não encontrado para a semeadura')
+    }
   })
 }
 

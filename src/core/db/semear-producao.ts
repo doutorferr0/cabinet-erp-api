@@ -320,8 +320,8 @@ async function colaboradorAdmin(
 /**
  * O vínculo — e é ele que carrega o PAPEL, por empresa.
  *
- * O papel é conferido contra `org_roles` antes: a FK recusaria de qualquer jeito,
- * mas com uma mensagem do Postgres sobre `fk_employee_company_role`, no meio de um
+ * O papel ativo é resolvido em `org_roles` no próprio INSERT: a FK recusaria de
+ * qualquer jeito, mas com uma mensagem do Postgres sobre `role_id`, no meio de um
  * deploy, sem dizer quais são os papéis válidos.
  */
 async function vincular(
@@ -330,10 +330,13 @@ async function vincular(
   colaboradorId: string,
   papel: string,
 ): Promise<boolean> {
-  const { rows } = await pool.query<{ slug: string }>('SELECT slug FROM org_roles ORDER BY slug')
+  const { rows } = await pool.query<{ slug: string }>(
+    'SELECT slug FROM org_roles WHERE active ORDER BY slug',
+  )
   if (!rows.some((r) => r.slug === papel)) {
     throw new Error(
-      `Papel "${papel}" não existe. Papéis do banco: ${rows.map((r) => r.slug).join(', ')}.`,
+      `Papel "${papel}" não existe ou está inativo. Papéis ativos do banco: ` +
+        `${rows.map((r) => r.slug).join(', ')}.`,
     )
   }
 
@@ -343,10 +346,14 @@ async function vincular(
       [empresaId, colaboradorId],
     )
     if (rowCount) return false
-    await cliente.query(
-      'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1, $2, $3)',
+    const vinculo = await cliente.query(
+      `INSERT INTO employee_company (tenant_id, employee_id, role_id)
+       SELECT $1, $2, id FROM org_roles WHERE slug = $3 AND active`,
       [empresaId, colaboradorId, papel],
     )
+    if (vinculo.rowCount !== 1) {
+      throw new Error(`papel ${papel} não encontrado para a semeadura de produção`)
+    }
     return true
   })
 }

@@ -36,6 +36,12 @@ export const CAMPOS: MapaDeCampos = {
   expiresAt: { coluna: 'q.expires_at', variante: 'date' },
   customerName: { coluna: 'q.customer_name', variante: 'text' },
   projectName: { coluna: 'q.project_name', variante: 'text' },
+  workName: { coluna: 'obra.description', variante: 'text' },
+}
+
+const FILTRAVEIS: MapaDeCampos = {
+  ...CAMPOS,
+  workId: { coluna: 'q.work_id', variante: 'uuid' },
 }
 
 /** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
@@ -45,6 +51,7 @@ const COLUNAS_DA_GRADE = `q.id, q.number, q.series,
        q.issued_at::text  AS issued_at,
        q.expires_at::text AS expires_at,
        q.customer_id, q.customer_name, q.project_name,
+       q.work_id, obra.description AS work_name,
        q.status, q.total_cents`
 
 const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
@@ -61,6 +68,7 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
 // resolvidos. O que É carimbado é o PLANO e a POLÍTICA — o nome é rótulo, e
 // renomear a condição não muda o que o documento cobra nem quando.
 const DE = `FROM quotes q
+       LEFT JOIN works     obra   ON obra.tenant_id = q.tenant_id AND obra.id = q.work_id
        LEFT JOIN employees pessoa ON pessoa.id = q.salesperson_id
        LEFT JOIN partners  prof   ON prof.id   = q.professional_id
        LEFT JOIN payment_terms cond ON cond.id = q.payment_term_id`
@@ -74,6 +82,8 @@ export type LinhaDaGrade = {
   customer_id: string
   customer_name: string
   project_name: string | null
+  work_id: string | null
+  work_name: string | null
   status: string
   total_cents: string
 }
@@ -121,12 +131,11 @@ export type LinhaDeItem = {
  * existe.
  */
 export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
-  // `/api/quotes` publica `filters` com a MESMA whitelist do `sortBy`. O que o
-  // contrato deixa de fora (`series`, `totalCents`, `discountPercent`) também
-  // está fora de `CAMPOS`, então aqui não há subtração a fazer.
+  // `workId` recorta os documentos de uma obra, mas fica fora do `sortBy`:
+  // ordenar uuid não produz uma ordem legível para a tela.
   return recortar(pedido, {
     campos: CAMPOS,
-    filtraveis: CAMPOS,
+    filtraveis: FILTRAVEIS,
     buscaEm: BUSCA_EM,
     ordemPadrao: 'number',
   })

@@ -57,8 +57,10 @@
  * viva, espera de decisão do front, ou sobra de renomeação. O motivo é cobrado
  * por um caso próprio — texto vazio ou de enfeite (`todo`, `wip`, `-`) reprova.
  *
- * O inventário de hoje está **VAZIO, e isso foi MEDIDO**, não presumido: as 87
- * operações foram batidas com corpo e query gerados, e nenhuma respondeu 501.
+ * O inventário atual nomeia as pendências de serviço, ciclo do documento e
+ * compras. A sonda bate todas as operações com corpo e query gerados e exige
+ * que cada 501 esteja aqui com motivo — e que cada item deixe a lista assim que
+ * ganhar handler.
  *
  * ## Os dois sentidos, que são o pedido
  *
@@ -96,8 +98,9 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  *   ListStockTransfers: 'contrato publicou em web#301; a regra de transferência
  *                        entre depósitos depende da migração 0031 — api#95',
  *
- * Vazio hoje, e medido: em 2026-08-22 as 87 operações foram batidas com corpo e
- * query gerados do contrato e nenhuma respondeu 501.
+ * As pendências atuais são as famílias de serviço, ciclo do documento e
+ * compras; cada uma permanece aqui somente enquanto responde 501 e carrega o
+ * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
   ListServices:
@@ -106,34 +109,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
   UpdateService:
     'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
-  ListPurchaseRequests:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  CreatePurchaseRequest:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  GetPurchaseRequest:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  UpdatePurchaseRequest:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  CancelPurchaseRequest:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  ListPurchaseOrders:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  CreatePurchaseOrder:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  GetPurchaseOrder:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  UpdatePurchaseOrder:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  CancelPurchaseOrder:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  SendPurchaseOrder:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  ReschedulePurchaseOrder:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  GetPurchaseArrivalForecast:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
-  GetPurchaseStockReplenishment:
-    'web#316 publicou a familia de COMPRAS (G2) e a main deste repo ficou vermelha em check:contract desde entao, sem ninguem toca-la. Sincronizar era o que destravava, e quem sincroniza herda o trilho junto. Nao existe modulo de compras: git grep por purchase em src/ devolve zero fora do contrato gerado. Issue do api ainda nao aberta; a mais proxima e a #122 (recebimento, G3), que diz que as rotas dela esperam o contrato.',
   ConcludeOrder:
     'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
   ReturnDemoOrder:
@@ -144,6 +119,34 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
   ReviseQuote:
     'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
+  ListPurchaseRequests:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  CreatePurchaseRequest:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  GetPurchaseRequest:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  UpdatePurchaseRequest:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  CancelPurchaseRequest:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  ListPurchaseOrders:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  CreatePurchaseOrder:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  GetPurchaseOrder:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  UpdatePurchaseOrder:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  SendPurchaseOrder:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  ReschedulePurchaseOrder:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  CancelPurchaseOrder:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  GetPurchaseArrivalForecast:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  GetPurchaseStockReplenishment:
+    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
 }
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
@@ -391,7 +394,9 @@ beforeAll(async () => {
   // 501 tão bem quanto 400. Mesma razão do arquivo vizinho.
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     await cliente.query(
-      `UPDATE employee_company SET role = 'owner' WHERE tenant_id = $1 AND employee_id = $2`,
+      `UPDATE employee_company
+          SET role_id = (SELECT id FROM org_roles WHERE slug = 'owner' AND active)
+        WHERE tenant_id = $1 AND employee_id = $2`,
       [banco.cenario.abacaxi, pessoas.operador.id],
     )
   })

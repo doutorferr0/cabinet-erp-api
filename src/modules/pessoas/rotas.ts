@@ -40,11 +40,13 @@
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
+import { TEMPLATES } from '../../core/auth/permissoes.ts'
 import {
   camposInvalidos,
   conflito,
   type ErroDeCampo,
   naoEncontrado,
+  pedidoInvalido,
   semEmpresaAtiva,
   TIPO,
 } from '../../core/http/problema.ts'
@@ -56,7 +58,6 @@ import {
   KIND_DO_CARGO,
   KIND_DO_SETOR,
   type LinhaDaFicha,
-  PAPEIS,
   porEmail,
 } from './consulta.ts'
 
@@ -105,14 +106,15 @@ const BUSCA_EM = ['e.name'] as const
  * Papel de quem nasce por `POST /api/employees`.
  *
  * O `EmployeeWriteRequest` **não tem `role`** — papel é do vínculo e muda por
- * `/link` —, mas `employee_company.role` é `NOT NULL` e o contrato manda criar a
+ * `/link` —, mas `employee_company.role_id` é `NOT NULL` e o contrato manda criar a
  * pessoa e o vínculo no mesmo passo. Alguém tem de escolher, e a escolha é o
  * menor privilégio: `viewer` deixa a pessoa entrar e ver, e o operador sobe o
  * papel de propósito no `/link`. Herdar `operator-full` seria conceder acesso de
  * escrita a quem só foi cadastrado, e o erro seria invisível — ninguém revisa a
  * permissão que já veio certa por padrão.
  */
-const PAPEL_INICIAL = 'viewer'
+const SLUG_DO_PAPEL_INICIAL = 'viewer'
+const SLUGS_LEGADOS = new Set(TEMPLATES.map((template) => template.slug))
 
 /**
  * Hash que NENHUMA senha satisfaz.
@@ -141,6 +143,7 @@ type CorpoDoCadastro = {
 }
 
 type CorpoDoVinculo = {
+  roleId?: string | null
   role?: string | null
   sectorId?: string | null
   jobTitleId?: string | null
@@ -255,10 +258,14 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
       // não trabalha em empresa nenhuma é estado que a tela não sabe mostrar.
       // `tenant_id` vem da SESSÃO, nunca do corpo — empresa por parâmetro seria
       // escrever no vizinho, e o `WITH CHECK` da política recusaria de todo jeito.
-      await cliente.query(
-        'INSERT INTO employee_company (tenant_id, employee_id, role) VALUES ($1,$2,$3)',
-        [empresa, id, PAPEL_INICIAL],
+      const vinculo = await cliente.query(
+        `INSERT INTO employee_company (tenant_id, employee_id, role_id)
+         SELECT $1, $2, id FROM org_roles WHERE slug = $3 AND active`,
+        [empresa, id, SLUG_DO_PAPEL_INICIAL],
       )
+      if (vinculo.rowCount !== 1) {
+        throw new Error(`papel inicial ativo não encontrado: ${SLUG_DO_PAPEL_INICIAL}`)
+      }
       return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
     },
 
@@ -317,20 +324,20 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
         // pedido isso. Quem quer mudar usa `PUT`.
         throw conflito('Este colaborador já tem vínculo com a empresa ativa.', TIPO.vinculoJaExiste)
       }
-      await conferirVinculo(cliente, corpo)
+      const papelId = await conferirVinculo(cliente, corpo)
 
       await cliente.query(
-        `INSERT INTO employee_company (tenant_id, employee_id, role, sector_id, job_title_id,
+        `INSERT INTO employee_company (tenant_id, employee_id, role_id, sector_id, job_title_id,
                                        hired_at, dismissed_at, customer_facing, active)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [empresa, id, ...valoresDoVinculo(corpo, true)],
+        [empresa, id, ...valoresDoVinculo(corpo, papelId, true)],
       )
       // O papel entra no rastro porque este é o evento mais sensível do sistema:
       // é aqui que alguém passa a poder escrever nesta empresa. "Quem deu acesso
       // a quem, e com que poder" é a pergunta que uma auditoria existe para
       // responder, e o `row_id` sozinho não a responde — o papel do vínculo pode
       // ter mudado três vezes desde então.
-      auditar(req, { acao: 'link', detalhe: { role: corpo.role ?? null } })
+      auditar(req, { acao: 'link', detalhe: { roleId: papelId } })
       return reply.code(201).send(paraDto(await exigirFicha(cliente, id)))
     },
 
@@ -346,20 +353,20 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
         // acesso a uma empresa por causa de um uuid digitado errado.
         throw naoEncontrado('Este colaborador não tem vínculo com a empresa ativa.')
       }
-      await conferirVinculo(cliente, corpo)
+      const papelId = await conferirVinculo(cliente, corpo)
 
       // Sem `WHERE tenant_id`: a política do UPDATE já recorta, e ela tem
       // `WITH CHECK` — a linha não pode nem ser movida para outra empresa.
       await cliente.query(
         `UPDATE employee_company
-            SET role = $2, sector_id = $3, job_title_id = $4,
+            SET role_id = $2, sector_id = $3, job_title_id = $4,
                 hired_at = $5, dismissed_at = $6, customer_facing = $7,
                 active = $8, updated_at = now()
           WHERE employee_id = $1`,
-        [id, ...valoresDoVinculo(corpo, false)],
+        [id, ...valoresDoVinculo(corpo, papelId, false)],
       )
       // O mesmo do `LinkEmployee`: aqui é onde alguém é promovido ou rebaixado.
-      auditar(req, { detalhe: { role: corpo.role ?? null } })
+      auditar(req, { detalhe: { roleId: papelId } })
       return reply.send(paraDto(await exigirFicha(cliente, id)))
     },
   }
@@ -423,13 +430,9 @@ function conferirCadastro(corpo: CorpoDoCadastro): void {
  * `fields[]`, ao lado do controle. O banco é a rede por baixo, para o que não
  * passa por aqui.
  */
-async function conferirVinculo(cliente: PoolClient, corpo: CorpoDoVinculo): Promise<void> {
+async function conferirVinculo(cliente: PoolClient, corpo: CorpoDoVinculo): Promise<string> {
   const erros: ErroDeCampo[] = []
-
-  const papel = texto(corpo.role)
-  if (papel === null || !(PAPEIS as readonly string[]).includes(papel)) {
-    erros.push({ path: 'role', message: `Papel inválido. Aceitos: ${PAPEIS.join(', ')}.` })
-  }
+  const papelId = await resolverPapel(cliente, corpo)
 
   const admissao = conferirData(corpo.hiredAt, 'hiredAt', erros)
   const demissao = conferirData(corpo.dismissedAt, 'dismissedAt', erros)
@@ -447,6 +450,31 @@ async function conferirVinculo(cliente: PoolClient, corpo: CorpoDoVinculo): Prom
   if (!cargoOk) erros.push({ path: 'jobTitleId', message: 'Cargo não encontrado.' })
 
   if (erros.length > 0) throw camposInvalidos(erros)
+  return papelId
+}
+
+/** `roleId` é a identidade estável; `role` permanece só como entrada de compatibilidade. */
+async function resolverPapel(cliente: PoolClient, corpo: CorpoDoVinculo): Promise<string> {
+  const roleId = texto(corpo.roleId)
+  const role = texto(corpo.role)
+  if (roleId === null && role === null) {
+    throw camposInvalidos([{ path: 'roleId', message: 'Informe o papel.' }])
+  }
+  if (roleId === null && !SLUGS_LEGADOS.has(role as string)) {
+    throw pedidoInvalido('O papel informado não existe ou está inativo.', TIPO.papelInvalido)
+  }
+
+  const coluna = roleId === null ? 'slug' : 'id'
+  const valor = roleId ?? role
+  const { rows } = await cliente.query<{ id: string }>(
+    `SELECT id FROM org_roles WHERE ${coluna} = $1 AND active`,
+    [valor],
+  )
+  const id = rows[0]?.id
+  if (!id) {
+    throw pedidoInvalido('O papel informado não existe ou está inativo.', TIPO.papelInvalido)
+  }
+  return id
 }
 
 /** `null` é ausência legítima e passa; id preenchido tem de ser do `kind` certo. */
@@ -493,9 +521,9 @@ function conferirData(
  * `criando` decide só o padrão de `active`: vínculo novo nasce ligado, e no `PUT`
  * a omissão APAGA — a mesma assimetria de `CreatePartner`/`UpdatePartner`.
  */
-function valoresDoVinculo(corpo: CorpoDoVinculo, criando: boolean): unknown[] {
+function valoresDoVinculo(corpo: CorpoDoVinculo, papelId: string, criando: boolean): unknown[] {
   return [
-    texto(corpo.role),
+    papelId,
     texto(corpo.sectorId),
     texto(corpo.jobTitleId),
     texto(corpo.hiredAt),
@@ -530,7 +558,9 @@ function paraDto(linha: LinhaDaFicha): Record<string, unknown> {
     // Daqui para baixo é o VÍNCULO com a empresa ativa. Tudo `null` junto quando
     // não há vínculo — e é resposta 200, não 404: a pessoa existe, só não
     // trabalha aqui. É o que o `EmployeeDetailDto` manda.
-    role: linha.role,
+    role: null,
+    roleId: linha.role_id,
+    roleName: linha.role_name,
     sectorId: linha.sector_id,
     sector: linha.sector_name,
     jobTitleId: linha.job_title_id,
