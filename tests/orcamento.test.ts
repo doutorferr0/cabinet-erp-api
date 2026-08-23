@@ -424,25 +424,35 @@ describe('2. o dinheiro é do servidor, em centavos inteiros', () => {
 // --- 3. o teto de desconto -----------------------------------------------------
 
 describe('3. teto de desconto ao cliente: 10%', () => {
-  it('desconto geral acima do teto é 400 com o campo apontado', async () => {
-    // `Par_LimitDescCli` = 10% no legado. 100001 é 10,0001%.
-    const campos = await recusar(
-      corpo({ discountMode: 'general', discountPercent: 100_001 }),
-      'discountPercent',
-    )
-    expect(campos.find((f) => f.path === 'discountPercent')?.message).toContain('10%')
+  /**
+   * **O teto deixou de ser 400 e virou 403 — e para o `admin` deixou de recusar.**
+   *
+   * Até a fase 1 das permissões especiais, passar de `Par_LimitDescCli` era corpo
+   * inválido para todo mundo, inclusive para o dono da empresa. Com
+   * `venda:desconto-acima-do-teto` no catálogo, a recusa passou a depender de
+   * QUEM pede: o mesmo corpo grava para quem tem a exceção e leva 403 para quem
+   * não tem. O operador destes casos é `admin` (papel de sistema, alcança tudo),
+   * então aqui o acima-do-teto PASSA — e é `tests/permissoes-especiais.test.ts`
+   * que mede as duas metades, com uma pessoa de cada lado.
+   *
+   * O que continua sendo 400 é o absurdo, que papel nenhum autoriza.
+   */
+  it('acima do teto grava para quem tem a exceção, e o total sai descontado', async () => {
+    const doc = await criar(corpo({ discountMode: 'general', discountPercent: 300_000 }))
+    expect(doc.discountPercent).toBe(300_000)
+    expect(doc.totalCents).toBe(7000) // 10000 − 30%
   })
 
-  it('desconto de ITEM acima do teto é 400 na linha certa', async () => {
+  it('desconto acima de 100% continua 400 — não é exceção, é absurdo', async () => {
     await recusar(
       corpo({
         items: [
           {
             lineNumber: 1,
-            description: 'Desconto demais',
+            description: 'Desconto impossível',
             quantity: 1,
             unitPriceCents: 1000,
-            discountPercent: 150_000,
+            discountPercent: 1_000_001,
           },
         ],
       }),
@@ -589,7 +599,10 @@ describe('4. corpo inválido é 400 com `fields[]`', () => {
             description: '',
             quantity: 0,
             unitPriceCents: 100,
-            discountPercent: 200_000,
+            // Acima de 100%, e não "acima do teto": passar do teto virou exceção
+            // autorizável (403), então não serve mais como erro de CAMPO — o que
+            // este caso mede é o `fields[]` juntando tudo de uma vez.
+            discountPercent: 1_000_001,
           },
           {
             lineNumber: 1,

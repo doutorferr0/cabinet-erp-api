@@ -75,6 +75,17 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',
   },
+  // As EXCEÇÕES da venda. O rótulo diz o que elas FURAM, e não o que liberam:
+  // "editar orçamentos" já é outra caixa, e quem marca esta está autorizando
+  // alguém a passar de um limite comercial — a frase tem de dizer isso na tela.
+  'venda:desconto-acima-do-teto': {
+    label: 'Dar desconto acima do teto',
+    descricao: 'Fura o limite de 10% ao cliente, no orçamento e no pedido. Fica registrado.',
+  },
+  'venda:alterar-valor': {
+    label: 'Alterar o valor do produto na venda',
+    descricao: 'Vender por preço diferente do de tabela da empresa. Fica registrado.',
+  },
   'colaboradores:gerenciar': {
     label: 'Gerenciar colaboradores e papéis',
     descricao: 'Quem dá acesso a quem — inclui criar e alterar papéis.',
@@ -99,6 +110,10 @@ const ROTULO_DO_MODULO: Record<string, string> = {
   produtos: 'Produtos',
   estoque: 'Estoque',
   lookups: 'Listas de apoio',
+  // Módulo próprio, e não uma caixa dentro de Orçamentos/Pedidos: as duas ações
+  // valem para os DOIS documentos, e pendurá-las num deles faria a tela sugerir
+  // que o teto do pedido é outro.
+  venda: 'Exceções da venda',
   colaboradores: 'Acesso',
   sistema: 'Sistema',
 }

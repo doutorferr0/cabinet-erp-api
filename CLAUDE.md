@@ -73,6 +73,17 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    caminho de domínio sem linha cai em `owner`: fecha, não abre. Papel é POR EMPRESA — a mesma
    pessoa é `viewer` numa e `admin` em outra. **Leitura não é filtrada por papel:** quem tem
    vínculo lê tudo da empresa em que tem vínculo, e é para isso que `viewer` existe.
+   **A borda NÃO é o último degrau: existem permissões por CORPO** (`PERMISSOES_FINAS`, as
+   exceções que o legado guardava em `SisPermissaoEspecial`). Desconto acima do teto e valor
+   diferente do de tabela são o MESMO caminho e o MESMO método — muda o corpo —, então quem as
+   confere é o handler, com o `req.poder` que a borda deixou pronto, e a recusa é **403** com a
+   URN que já existe (`papel-insuficiente`), nunca 400. Ordem: 400 do corpo primeiro, 403 da
+   exceção depois — mandar "peça autorização" a quem digitou errado faz a pessoa pedir o que não
+   resolve. Elas ficam FORA da matriz de `classificacao.ts` de propósito (linha ali fecharia a
+   família inteira para quem não as tem) e, em troca, `tests/permissoes-especiais.test.ts` cobra
+   cenário HTTP para CADA uma — entrada sem cenário reprova, nomeando. Exceção usada DECLARA rastro
+   `override` por `auditar(req, …)`, e quem grava é o ponto único da auditoria — junto com a
+   linha da própria escrita, que some se o handler declarar só as exceções.
    **Leitura de LISTA sem empresa é `{rows:[],total:0}`, não erro** — semântica do contrato, e
    a única parte desta ordem que diverge do escopo original (que previa 400 sempre). Motivo:
    aqui a empresa vem da SESSÃO, não de um cabeçalho, então "sem empresa" não é erro do
@@ -182,6 +193,10 @@ esquecer, e foi assim que a conversão passou verde gravando na tabela errada.
 `tests/auditoria.test.ts` varre o contrato e reprova as duas coisas. O `payload` carrega
 operação/método/caminho/status e IDENTIFICADORES, nunca conteúdo de campo: a tabela é
 append-only por `GRANT`, então o que entra ali não sai — nem por pedido de exclusão.
+**Handler que declara rastro EXTRA tem de declarar também o da própria escrita:** o derivado só
+entra quando a lista está vazia (`req.rastros ?? [{}]`), então declarar só o extra faz a linha
+`create`/`update` sumir — e a escrita excepcional fica com MENOS rastro que a comum. Medido nas
+permissões especiais da venda, onde o rastro extra é o `override`.
 
 **Listagem nova COMPÕE `src/core/listagem/`, não reimplementa.** Página, teto, `sortBy`, `q` e
 `filters` são regra de FRONTEIRA, e fronteira em duas cópias vira duas fronteiras: o dia em que

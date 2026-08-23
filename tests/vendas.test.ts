@@ -236,11 +236,24 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
     expect(pedido.totalCents).toBe(89_820)
   })
 
-  it('o teto de 10% vale aqui também, com `fields[]` no campo', async () => {
+  it('o teto de 10% é a MESMA regra do orçamento — e agora depende de quem pede', async () => {
+    // O operador destes casos é `admin`, papel de sistema: ele tem a exceção
+    // `venda:desconto-acima-do-teto` e passa. O 403 de quem não a tem está em
+    // `tests/permissoes-especiais.test.ts`, nos dois documentos.
     const r = await chamar(
       'POST',
       '/api/orders',
       corpo({ discountMode: 'general', discountPercent: 150_000 }),
+    )
+    expect(r.statusCode, r.body).toBe(201)
+    expect(r.json().discountPercent).toBe(150_000)
+  })
+
+  it('acima de 100% continua 400 aqui também — absurdo não é exceção', async () => {
+    const r = await chamar(
+      'POST',
+      '/api/orders',
+      corpo({ discountMode: 'general', discountPercent: 1_000_001 }),
     )
     expect(r.statusCode, r.body).toBe(400)
     expect(r.json().type).toBe('urn:cabinet:erro:campos-invalidos')
