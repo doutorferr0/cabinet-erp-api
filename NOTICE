@@ -18,6 +18,7 @@ Origem: https://github.com/apache/ofbiz-framework
         applications/datamodel/entitydef/party-entitymodel.xml
         applications/datamodel/entitydef/product-entitymodel.xml
         applications/datamodel/entitydef/workeffort-entitymodel.xml
+        applications/datamodel/entitydef/order-entitymodel.xml
         framework/security/entitydef/entitymodel.xml
 Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N papéis)
           `projects`, `plan_phases`, `plan_items` (WorkEffort — progresso e datas
@@ -29,6 +30,11 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           `services` (Product/ProductType — serviço é item VENDÁVEL de catálogo,
           com código e unidade próprios; aqui em TABELA própria e não como
           `productTypeId = SERVICE` dentro de `products`)
+          `order_participants` (OrderRole — quem participa do pedido é LINHA por
+          (pedido, papel, pessoa), e não coluna no cabeçalho, que é o que permite
+          N atendentes na mesma venda; aqui o `roleTypeId` aberto vira vocabulário
+          FECHADO de dois valores, e a linha carrega percentual e `is_principal`,
+          que o OrderRole não tem)
 
 --------------------------------------------------------------------------------
 InvenTree
@@ -60,3 +66,7 @@ Usado em: `service_tenant` (Price/PriceSet — o preço mora em LINHA própria, 
           do cadastro do item, e é o que faz o mesmo serviço valer valores
           diferentes em duas empresas do grupo sem duplicar catálogo; aqui SEM
           vigência `starts_at`/`ends_at` e sem lista de preço)
+          `commission_tiers`, `order_participant_tiers` (PriceRule — a condição é
+          LINHA com OPERADOR próprio, e quem escolhe entre várias é a comparação
+          em tempo de cálculo; aqui o valor comparado é o DESCONTO da venda e o
+          alvo é (pessoa, grupo de produto), sem o `price_set` intermediário)
