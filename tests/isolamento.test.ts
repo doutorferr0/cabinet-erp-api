@@ -1072,6 +1072,124 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(noPedido.message).toContain('fk_order_service_items_order')
   })
 
+  it('COMPRAS não atravessa — pedido e ordem, na leitura e pelo UPDATE', async () => {
+    // As duas cabeças do módulo (0037/0038) no mesmo caso, pela razão que já
+    // valeu para as linhas de serviço: elas nasceram no mesmo trilho, e uma
+    // delas ter esquecido uma das quatro políticas é o erro que passa em
+    // revisão. A guarda que varre o catálogo pega política AUSENTE; ela não pega
+    // política que existe e não recorta.
+    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
+    const daAbacaxi = await compraDeTeste(abacaxi, parceiroAbacaxi, 'PC-ABA')
+    const daUva = await compraDeTeste(uva, parceiroUva, 'PC-UVA')
+
+    const pedidosVistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ id: string }>('SELECT id FROM purchase_requests')
+        return rows.map((r) => r.id)
+      })
+    const ordensVistas = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ id: string }>('SELECT id FROM purchase_orders')
+        return rows.map((r) => r.id)
+      })
+
+    // Positivo primeiro: cada uma vê a sua. Sem isto, um recorte que esconde
+    // TUDO passaria nos negativos abaixo e o caso não mediria nada.
+    expect(await pedidosVistos(abacaxi)).toContain(daAbacaxi.pedido)
+    expect(await ordensVistas(uva)).toContain(daUva.ordem)
+    // Negativo: e nada da outra.
+    expect(await pedidosVistos(abacaxi)).not.toContain(daUva.pedido)
+    expect(await ordensVistas(uva)).not.toContain(daAbacaxi.ordem)
+
+    // O UPDATE não alcança: cancelar a ordem da vizinha afeta zero linhas, em
+    // SILÊNCIO — é o modo de falha que o `GRANT` não pega e a política pega.
+    const alcancadas = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rowCount } = await cliente.query(
+        "UPDATE purchase_orders SET status = 'cancelled' WHERE id = $1",
+        [daAbacaxi.ordem],
+      )
+      return rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    // E o `WITH CHECK` impede MOVER a ordem para a outra empresa — o modo que o
+    // `USING` sozinho não pega, porque a linha É visível para quem a move.
+    await expect(
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query('UPDATE purchase_orders SET tenant_id = $2 WHERE id = $1', [
+          daAbacaxi.ordem,
+          uva,
+        ])
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('linha de ORDEM não agrupa pedido de outra empresa — a FK de TRÊS colunas', async () => {
+    // O ataque central deste módulo, e o que a chave composta existe para
+    // recusar: a uva monta uma ordem SUA e nela agrupa uma linha do pedido da
+    // abacaxi. O `tenant_id` da linha é o DELA, então o `WITH CHECK` da política
+    // APROVA — a linha é legitimamente sua, e o RLS filtra linha, não valida
+    // referência. Quem recusa é `fk_purchase_order_items_origem`.
+    //
+    // Esta FK é a de mais colunas do repo (tenant + pedido + número da linha),
+    // e é assim porque a origem é a LINHA e não o documento: agrupar é o que
+    // este módulo faz, e agrupar pela linha errada é o defeito que ele pode ter.
+    const { abacaxi, uva, parceiroAbacaxi, parceiroUva } = banco.cenario
+    const daAbacaxi = await compraDeTeste(abacaxi, parceiroAbacaxi, 'PC-ALVO')
+    const daUva = await compraDeTeste(uva, parceiroUva, 'PC-LADRA')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, line_number,
+                                             source_request_id, source_line_number,
+                                             description, quantity, unit_cost_cents,
+                                             total_cents, destination)
+           VALUES ($1, $2, 9, $3, 1, 'Peça do vizinho', 1, 100, 100, 'stock')`,
+          [uva, daUva.ordem, daAbacaxi.pedido],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_purchase_order_items_origem')
+  })
+
+  it('a mesma linha de pedido não entra em DUAS ordens — é o índice, não o handler', async () => {
+    // `urn:cabinet:erro:item-ja-em-ordem` do contrato é uma CORRIDA: dois
+    // compradores montando ordem ao mesmo tempo, cada um lendo que a linha está
+    // aberta. Uma conferência de aplicação entre o SELECT e o INSERT não fecha
+    // essa janela; o índice único fecha, no COMMIT.
+    //
+    // Dentro da MESMA empresa de propósito: o recorte entre empresas já foi
+    // medido acima, e o que se prova aqui é a unicidade — que é a garantia que
+    // sustenta a regra de negócio, não o isolamento.
+    const { abacaxi, parceiroAbacaxi } = banco.cenario
+    const primeira = await compraDeTeste(abacaxi, parceiroAbacaxi, 'PC-UNICA')
+    const segunda = await compraDeTeste(abacaxi, parceiroAbacaxi, 'PC-SEGUNDA')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, line_number,
+                                             source_request_id, source_line_number,
+                                             description, quantity, unit_cost_cents,
+                                             total_cents, destination)
+           VALUES ($1, $2, 2, $3, 1, 'Mesma linha, outra ordem', 1, 100, 100, 'stock')`,
+          // `line_number` 2 e não 1 DE PROPÓSITO: a segunda ordem já nasce com
+          // a linha 1, e um 1 aqui bateria na PRIMARY KEY antes de chegar ao
+          // índice de origem. O caso ficaria verde medindo a restrição errada —
+          // foi o que ele acusou na segunda execução, apontando `pk_` no lugar
+          // de `uq_`.
+          [abacaxi, segunda.ordem, primeira.pedido],
+        )
+      }),
+    )
+    // 23505 = unique_violation. O código importa: é por ele que a borda
+    // distingue esta recusa das outras e responde a URN certa.
+    expect(erro.code).toBe('23505')
+    expect(erro.message).toContain('uq_purchase_order_items_origem')
+  })
+
   it('preço de serviço só existe para serviço que existe — a FK simples segue valendo', async () => {
     // `services` é da ORGANIZAÇÃO, então esta FK é SIMPLES e não composta: não há
     // empresa do outro lado para cruzar. O que ela ainda impede é preço órfão, e
@@ -1898,6 +2016,55 @@ async function oportunidadeDeTeste(
       motivo: motivo.rows[0]?.id as string,
       estagio: estagioId,
     }
+  })
+}
+
+/**
+ * Semeia um PEDIDO DE COMPRA com uma linha, e uma ORDEM que a agrupa.
+ *
+ * Pelo caminho do BANCO e não pelo do handler, como os outros auxiliares desta
+ * bateria: o módulo de compras é a Fase B do trilho e as rotas ainda respondem
+ * 501. O que se mede aqui é o schema — e o schema tem de proteger antes de
+ * existir handler, não depois.
+ */
+async function compraDeTeste(
+  empresa: string,
+  fornecedor: string,
+  prefixo: string,
+): Promise<{ pedido: string; ordem: string }> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const sufixo = Math.random().toString(36).slice(2, 8)
+    const pedido = await cliente.query<{ id: string }>(
+      `INSERT INTO purchase_requests (tenant_id, number, issued_at)
+       VALUES ($1, $2, CURRENT_DATE) RETURNING id`,
+      [empresa, `${prefixo}-${sufixo}`],
+    )
+    const pedidoId = pedido.rows[0]?.id as string
+    await cliente.query(
+      `INSERT INTO purchase_request_items (tenant_id, purchase_request_id, line_number,
+                                           description, quantity, destination, supplier_id)
+       VALUES ($1, $2, 1, 'Luminaria de teste', 2, 'stock', $3)`,
+      [empresa, pedidoId, fornecedor],
+    )
+    const ordem = await cliente.query<{ id: string }>(
+      `INSERT INTO purchase_orders (tenant_id, number, supplier_id, buying_tenant_id, ordered_at)
+       VALUES ($1, $2, $3, $1, CURRENT_DATE) RETURNING id`,
+      [empresa, `OC-${prefixo}-${sufixo}`, fornecedor],
+    )
+    const ordemId = ordem.rows[0]?.id as string
+    // A ordem AGRUPA a linha do pedido, e é isto que faz o cenário representar
+    // o estado real. Sem esta linha o pedido estaria aberto, e o caso da
+    // unicidade mediria nada — foi o que ele acusou na primeira execução: "a
+    // operação passou", porque não havia com o que colidir.
+    await cliente.query(
+      `INSERT INTO purchase_order_items (tenant_id, purchase_order_id, line_number,
+                                         source_request_id, source_line_number,
+                                         description, quantity, unit_cost_cents,
+                                         total_cents, destination)
+       VALUES ($1, $2, 1, $3, 1, 'Luminaria de teste', 2, 5000, 10000, 'stock')`,
+      [empresa, ordemId, pedidoId],
+    )
+    return { pedido: pedidoId, ordem: ordemId }
   })
 }
 

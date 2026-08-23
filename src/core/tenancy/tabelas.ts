@@ -108,6 +108,28 @@ export const TABELAS_POR_EMPRESA = [
   'technical_reserves',
   'commission_closings',
   'commission_closing_entries',
+  // COMPRAS (0037/0038). Quatro tabelas novas e SÓ ESTAS QUATRO são por empresa
+  // — repare no que ficou de fora, porque é a decisão desta migração.
+  //
+  // `partner_buying_company` e `partner_group_minimum` NÃO estão aqui: as duas
+  // penduram em `partners`, que é da ORGANIZAÇÃO desde a `0001`, e o cadastro do
+  // fornecedor é um só para o grupo. A primeira tem uma coluna que aponta para
+  // `tenants` — e ela se chama `buying_tenant_id`, não `tenant_id`, de
+  // propósito: a bateria de isolamento descobre tabela por empresa consultando
+  // `information_schema.columns` pelo nome EXATO, e um `tenant_id` ali cobraria
+  // RLS que esconderia justamente as linhas das outras empresas, que são o
+  // HISTÓRICO que se quer ler.
+  //
+  // As quatro daqui levam a chave COMPOSTA em cada FK, e a de
+  // `purchase_order_items` é de TRÊS colunas — ela aponta para a LINHA do
+  // pedido, não para o documento. É o que impede a ordem da empresa A de
+  // agrupar a linha de pedido da empresa B: o RLS filtra LINHA e não valida
+  // REFERÊNCIA, e sem `tenant_id` na FK o agrupamento atravessaria a fronteira
+  // com as duas linhas parecendo perfeitamente legítimas de cada lado.
+  'purchase_requests',
+  'purchase_request_items',
+  'purchase_orders',
+  'purchase_order_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
