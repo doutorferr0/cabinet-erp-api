@@ -151,8 +151,17 @@ const alcancava = (papel: Papel, minimo: Papel): boolean =>
  * mede isso.
  */
 const NASCIDAS_DEPOIS: readonly string[] = [
+  // `/api/services`, `/api/payment-terms` e `/api/installment-policy` chegaram
+  // com o contrato (web#307/#308/#309) e ainda não têm handler — respondem 501.
+  // Entram FECHADAS (`PERMISSAO_RESERVADA`), que é o oposto de herdar: quem
+  // implementar a rota decide a ação de propósito. Serviço NÃO é produto (é a
+  // decisão 1 da web#308), então `produtos:editar` por vizinhança seria
+  // exatamente o acidente que esta lista existe para impedir.
+  '/api/installment-policy',
+  '/api/payment-terms',
   '/api/permissions',
   '/api/roles',
+  '/api/services',
   '/api/stock-locations',
 ]
 

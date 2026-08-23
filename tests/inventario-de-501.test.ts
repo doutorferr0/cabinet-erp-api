@@ -99,7 +99,27 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * Vazio hoje, e medido: em 2026-08-22 as 87 operações foram batidas com corpo e
  * query gerados do contrato e nenhuma respondeu 501.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  // As OITO que a sincronização do contrato trouxe de uma vez (87 -> 95
+  // operações). Nenhuma delas é dívida NOVA: são dois trilhos que já existiam
+  // como issue e cujo contrato acabou de sair no front.
+  ListServices:
+    'api#101 — a `0034` criou a tabela ANTES do contrato e não tem as colunas de eletricista; falta a migração de correção.',
+  CreateService:
+    'api#101 — a `0034` criou a tabela ANTES do contrato e não tem as colunas de eletricista; falta a migração de correção.',
+  UpdateService:
+    'api#101 — a `0034` criou a tabela ANTES do contrato e não tem as colunas de eletricista; falta a migração de correção.',
+  ListPaymentTerms:
+    'api#103 — o bloco de pagamento não tem migração nem módulo; a issue está aberta e a zona, declarada.',
+  CreatePaymentTerm:
+    'api#103 — o bloco de pagamento não tem migração nem módulo; a issue está aberta e a zona, declarada.',
+  UpdatePaymentTerm:
+    'api#103 — o bloco de pagamento não tem migração nem módulo; a issue está aberta e a zona, declarada.',
+  GetInstallmentPolicy:
+    'api#103 — o bloco de pagamento não tem migração nem módulo; a issue está aberta e a zona, declarada.',
+  UpdateInstallmentPolicy:
+    'api#103 — o bloco de pagamento não tem migração nem módulo; a issue está aberta e a zona, declarada.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']

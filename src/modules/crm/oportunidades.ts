@@ -510,6 +510,18 @@ export function rotasDeOportunidades(): Record<string, RouteHandlerMethod> {
         discountPercent: cabecalho.discount_percent,
         specs: null,
         environments: [],
+        // O TERCEIRO ponto que serializa orçamento, e o que a sincronização do
+        // contrato mais fácil deixa para trás: `QuoteDetailDto` ganhou
+        // `serviceItems` e `paymentInstallments` em `required`, e faltando
+        // qualquer um deles o serializador do Fastify derruba a resposta — aqui
+        // a conversão da oportunidade responderia 500 em vez de 201, com o
+        // orçamento já gravado e desfeito pelo ROLLBACK.
+        //
+        // Documento recém-convertido não tem nem serviço nem condição de
+        // pagamento, então `[]` é o valor certo pelo mesmo motivo de
+        // `src/modules/orcamento/rotas.ts` — e não uma repetição de conveniência.
+        serviceItems: [],
+        paymentInstallments: [],
         items: [],
       })
     },

@@ -54,7 +54,53 @@ import { describe, expect, it } from 'vitest'
  * tem caminho `/api/services`, nem schema com `Service` no nome, nem
  * `serviceItems` em documento de venda.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  // O contrato de serviço saiu (web#308) e o backend não chegou nele. Os vinte
+  // rótulos abaixo são o inventário do que a api#101 ainda deve — e o motivo de
+  // cada um diz QUAL peça falta, porque são três peças diferentes: a rota, a
+  // FORMA da linha (que a `0034` errou por ter nascido antes do contrato) e o
+  // cadastro.
+  'operation:ListServices':
+    'api#101 — rota de serviço sem handler; responde 501 e está nomeada em `inventario-de-501`.',
+  'operation:CreateService':
+    'api#101 — rota de serviço sem handler; responde 501 e está nomeada em `inventario-de-501`.',
+  'operation:UpdateService':
+    'api#101 — rota de serviço sem handler; responde 501 e está nomeada em `inventario-de-501`.',
+  'path:/api/services':
+    'api#101 — rota de serviço sem handler; responde 501 e está nomeada em `inventario-de-501`.',
+  'path:/api/services/{id}':
+    'api#101 — rota de serviço sem handler; responde 501 e está nomeada em `inventario-de-501`.',
+  'prop:QuoteDetailDto.serviceItems':
+    'api#101 — o servidor emite `[]` para não derrubar o documento; ler e gravar a linha depende da migração de correção.',
+  'prop:OrderDetailDto.serviceItems':
+    'api#101 — o servidor emite `[]` para não derrubar o documento; ler e gravar a linha depende da migração de correção.',
+  'prop:QuoteWriteRequest.serviceItems':
+    'api#101 — o servidor emite `[]` para não derrubar o documento; ler e gravar a linha depende da migração de correção.',
+  'prop:OrderWriteRequest.serviceItems':
+    'api#101 — o servidor emite `[]` para não derrubar o documento; ler e gravar a linha depende da migração de correção.',
+  'prop:QuoteServiceItemDto.serviceId':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'prop:OrderServiceItemDto.serviceId':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'prop:QuoteServiceItemWriteRequest.serviceId':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'prop:OrderServiceItemWriteRequest.serviceId':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'schema:QuoteServiceItemDto':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'schema:OrderServiceItemDto':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'schema:QuoteServiceItemWriteRequest':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'schema:OrderServiceItemWriteRequest':
+    'api#101 — a forma da linha de serviço veio do contrato DEPOIS da `0034`; entra com a migração de correção.',
+  'schema:ServiceDto':
+    'api#101 — o cadastro de serviço ainda não tem módulo HTTP; o schema existe só no contrato.',
+  'schema:ServiceWriteRequest':
+    'api#101 — o cadastro de serviço ainda não tem módulo HTTP; o schema existe só no contrato.',
+  'schema:PagedResultOfServiceDto':
+    'api#101 — o cadastro de serviço ainda não tem módulo HTTP; o schema existe só no contrato.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']
