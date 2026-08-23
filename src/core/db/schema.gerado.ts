@@ -21,6 +21,7 @@ import {
   pgSequence,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -86,6 +87,22 @@ export const stock_adjustment_number_seq = pgSequence('stock_adjustment_number_s
   cycle: false,
 })
 export const stock_requisition_number_seq = pgSequence('stock_requisition_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
+export const financial_payable_number_seq = pgSequence('financial_payable_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
+export const financial_receivable_number_seq = pgSequence('financial_receivable_number_seq', {
   startWith: '1',
   increment: '1',
   minValue: '1',
@@ -1610,6 +1627,37 @@ export const sales_return_group_rebates = pgTable(
   ],
 )
 
+export const document_types = pgTable(
+  'document_types',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    code: varchar({ length: 20 }).notNull(),
+    name: varchar({ length: 120 }).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'document_types_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_document_types' }),
+    unique('uq_document_types_code').on(table.tenant_id, table.code),
+    pgPolicy('document_types_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('document_types_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('document_types_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('document_types_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+  ],
+)
+
 export const audit_log = pgTable(
   'audit_log',
   {
@@ -2899,6 +2947,47 @@ export const stock_movements = pgTable(
   ],
 )
 
+export const payment_modes = pgTable(
+  'payment_modes',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    code: varchar({ length: 20 }).notNull(),
+    name: varchar({ length: 120 }).notNull(),
+    admin_fee_percent: integer().default(0).notNull(),
+    term_days: integer().default(0).notNull(),
+    fixed_day: smallint(),
+    usable_in_settlement: boolean().default(true).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'payment_modes_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_payment_modes' }),
+    unique('uq_payment_modes_code').on(table.tenant_id, table.code),
+    pgPolicy('payment_modes_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('payment_modes_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('payment_modes_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('payment_modes_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_payment_modes_fee', sql`admin_fee_percent >= 0`),
+    check('ck_payment_modes_term', sql`term_days >= 0`),
+    check(
+      'ck_payment_modes_dia',
+      sql`(fixed_day IS NULL) OR ((fixed_day >= 1) AND (fixed_day <= 31))`,
+    ),
+  ],
+)
+
 export const activities = pgTable(
   'activities',
   {
@@ -3045,6 +3134,135 @@ export const order_fulfillments = pgTable(
     check(
       'ck_order_fulfillments_baixa_e_da_separacao',
       sql`(stock_movement_id IS NULL) OR ((kind)::text = 'pick'::text)`,
+    ),
+  ],
+)
+
+export const chart_of_accounts = pgTable(
+  'chart_of_accounts',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    parent_id: uuid(),
+    code: varchar({ length: 30 }).notNull(),
+    name: varchar({ length: 160 }).notNull(),
+    kind: varchar({ length: 10 }).default('analytical').notNull(),
+    nature: varchar({ length: 10 }).default('both').notNull(),
+    behavior: varchar({ length: 10 }),
+    in_dre: boolean().default(false).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_chart_of_accounts_pai').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.parent_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'chart_of_accounts_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.parent_id],
+      foreignColumns: [table.id, table.tenant_id],
+      name: 'fk_chart_of_accounts_parent',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_chart_of_accounts' }),
+    unique('uq_chart_of_accounts_code').on(table.tenant_id, table.code),
+    pgPolicy('chart_of_accounts_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('chart_of_accounts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('chart_of_accounts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('chart_of_accounts_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_chart_of_accounts_pai', sql`(parent_id IS NULL) OR (parent_id <> id)`),
+    check(
+      'ck_chart_of_accounts_kind',
+      sql`(kind)::text = ANY ((ARRAY['analytical'::character varying, 'synthetic'::character varying])::text[])`,
+    ),
+    check(
+      'ck_chart_of_accounts_nature',
+      sql`(nature)::text = ANY ((ARRAY['credit'::character varying, 'debit'::character varying, 'both'::character varying])::text[])`,
+    ),
+    check(
+      'ck_chart_of_accounts_behavior',
+      sql`(behavior IS NULL) OR ((behavior)::text = ANY ((ARRAY['fixed'::character varying, 'variable'::character varying])::text[]))`,
+    ),
+  ],
+)
+
+export const financial_installments = pgTable(
+  'financial_installments',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    title_id: uuid().notNull(),
+    sequence: smallint().notNull(),
+    due_date: date().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    settled_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    payment_mode_id: uuid(),
+    document_number: varchar({ length: 40 }),
+    status: varchar({ length: 10 }).generatedAlwaysAs(sql`
+CASE
+    WHEN (settled_cents >= amount_cents) THEN 'settled'::text
+    ELSE 'open'::text
+END`),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_financial_installments_titulo').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('int2_ops'),
+      table.title_id.asc().nullsLast().op('uuid_ops'),
+      table.sequence.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_financial_installments_vencimento').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.due_date.asc().nullsLast().op('date_ops'),
+      table.status.asc().nullsLast().op('date_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'financial_installments_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.title_id],
+      foreignColumns: [financial_titles.id, financial_titles.tenant_id],
+      name: 'fk_financial_installments_title',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_mode_id],
+      foreignColumns: [payment_modes.id, payment_modes.tenant_id],
+      name: 'fk_financial_installments_mode',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_financial_installments' }),
+    unique('uq_financial_installments_seq').on(table.tenant_id, table.title_id, table.sequence),
+    pgPolicy('financial_installments_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('financial_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('financial_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('financial_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_financial_installments_seq', sql`sequence >= 1`),
+    check('ck_financial_installments_valor', sql`amount_cents > 0`),
+    check(
+      'ck_financial_installments_baixado',
+      sql`(settled_cents >= 0) AND (settled_cents <= amount_cents)`,
     ),
   ],
 )
@@ -3274,6 +3492,81 @@ export const sales_return_service_items = pgTable(
     check(
       'ck_sales_return_service_items_valores_nao_negativos',
       sql`(total_cents >= 0) AND (credit_cents >= 0)`,
+    ),
+  ],
+)
+
+export const financial_settlements = pgTable(
+  'financial_settlements',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    installment_id: uuid().notNull(),
+    settled_on: date().default(sql`CURRENT_DATE`).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    interest_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    fine_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    discount_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    paid_cents: bigint({ mode: 'number' }).generatedAlwaysAs(
+      sql`(((amount_cents + interest_cents) + fine_cents) - discount_cents)`,
+    ),
+    payment_mode_id: uuid().notNull(),
+    batch_id: uuid(),
+    notes: text(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_financial_settlements_data').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.settled_on.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_financial_settlements_lote')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.batch_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(batch_id IS NOT NULL)`),
+    index('ix_financial_settlements_parcela').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.installment_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'financial_settlements_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.installment_id],
+      foreignColumns: [financial_installments.id, financial_installments.tenant_id],
+      name: 'fk_financial_settlements_installment',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_mode_id],
+      foreignColumns: [payment_modes.id, payment_modes.tenant_id],
+      name: 'fk_financial_settlements_mode',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_financial_settlements' }),
+    pgPolicy('financial_settlements_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('financial_settlements_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('financial_settlements_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('financial_settlements_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_financial_settlements_valor', sql`amount_cents > 0`),
+    check(
+      'ck_financial_settlements_encargos',
+      sql`(interest_cents >= 0) AND (fine_cents >= 0) AND (discount_cents >= 0)`,
     ),
   ],
 )
@@ -3943,6 +4236,119 @@ export const crm_opportunities = pgTable(
     check(
       'ck_crm_opportunities_valor_nao_negativo',
       sql`(expected_value_cents IS NULL) OR (expected_value_cents >= 0)`,
+    ),
+  ],
+)
+
+export const financial_titles = pgTable(
+  'financial_titles',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    direction: varchar({ length: 12 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' }).notNull(),
+    document_number: varchar({ length: 40 }),
+    partner_id: uuid().notNull(),
+    partner_name: varchar({ length: 160 }).notNull(),
+    document_type_id: uuid(),
+    chart_account_id: uuid(),
+    cost_center_id: uuid(),
+    payment_term_id: uuid(),
+    source_type: varchar({ length: 20 }).default('manual').notNull(),
+    source_id: uuid(),
+    issued_at: date().default(sql`CURRENT_DATE`).notNull(),
+    competence_month: date(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    status: varchar({ length: 12 }).default('open').notNull(),
+    notes: text(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_financial_titles_direcao').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.direction.asc().nullsLast().op('uuid_ops'),
+      table.status.asc().nullsLast().op('date_ops'),
+      table.issued_at.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_financial_titles_parceiro').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.partner_id.asc().nullsLast().op('uuid_ops'),
+      table.direction.asc().nullsLast().op('text_ops'),
+    ),
+    uniqueIndex('ux_financial_titles_origem')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('text_ops'),
+        table.source_type.asc().nullsLast().op('text_ops'),
+        table.source_id.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`((source_id IS NOT NULL) AND ((status)::text <> 'cancelled'::text))`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'financial_titles_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'financial_titles_partner_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.document_type_id],
+      foreignColumns: [document_types.id, document_types.tenant_id],
+      name: 'fk_financial_titles_document_type',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.chart_account_id],
+      foreignColumns: [chart_of_accounts.id, chart_of_accounts.tenant_id],
+      name: 'fk_financial_titles_chart_account',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.cost_center_id],
+      foreignColumns: [cost_centers.id, cost_centers.tenant_id],
+      name: 'fk_financial_titles_cost_center',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_financial_titles_payment_term',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_financial_titles' }),
+    unique('uq_financial_titles_number').on(table.direction, table.number),
+    pgPolicy('financial_titles_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('financial_titles_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('financial_titles_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('financial_titles_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_financial_titles_direction',
+      sql`(direction)::text = ANY ((ARRAY['payable'::character varying, 'receivable'::character varying])::text[])`,
+    ),
+    check(
+      'ck_financial_titles_status',
+      sql`(status)::text = ANY ((ARRAY['open'::character varying, 'settled'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check(
+      'ck_financial_titles_source_type',
+      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale_order'::character varying, 'goods_receipt'::character varying])::text[])`,
+    ),
+    check(
+      'ck_financial_titles_source_id',
+      sql`((source_type)::text = 'manual'::text) = (source_id IS NULL)`,
+    ),
+    check('ck_financial_titles_total', sql`total_cents >= 0`),
+    check(
+      'ck_financial_titles_competencia',
+      sql`(competence_month IS NULL) OR (EXTRACT(day FROM competence_month) = (1)::numeric)`,
     ),
   ],
 )
