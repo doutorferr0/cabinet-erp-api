@@ -530,8 +530,7 @@ describe('o mapa de entidades cobre o contrato', () => {
   const contrato = lerContrato()
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {
-    const semLinha = caminhosDeMutacao(contrato)
-      .filter((url) => !entidadeDoCaminho(url).declarada)
+    const semLinha = caminhosDeMutacao(contrato).filter((url) => !entidadeDoCaminho(url).declarada)
     // Reprova NOMEANDO: caminho novo sem linha aqui grava rastro com a tabela
     // marcada por `?`, que funciona e mente. Reprovar em CI é o que impede que a
     // primeira notícia disso seja uma auditoria de verdade, meses depois.
