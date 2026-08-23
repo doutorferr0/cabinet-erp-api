@@ -211,7 +211,7 @@ export const TABELAS_POR_EMPRESA = [
   'stock_requisitions',
   'stock_requisition_items',
   // O FINANCEIRO (0037/0038), e todas as onze são POR EMPRESA — inclusive os
-  // O FINANCEIRO (0063/0064), e todas as onze são POR EMPRESA — inclusive os
+  // O FINANCEIRO (0070/0071), e todas as onze são POR EMPRESA — inclusive os
   // cadastros de apoio. Plano de contas e centro de custo são a classificação
   // gerencial de CADA empresa, e classificação é de quem classifica: o oposto de
   // `products`/`partners`, onde o cadastro é do grupo porque o dado é o MESMO

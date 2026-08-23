@@ -1,6 +1,6 @@
 -- FINANCEIRO nasce: TÍTULO ──< PARCELA ──< BAIXA.
 --
--- Trilho G6, FASE B (issue #110). Depende da `0063`, que criou os cadastros de
+-- Trilho G6, FASE B (issue #110). Depende da `0070`, que criou os cadastros de
 -- apoio que o título referencia.
 --
 -- **Uma tabela para os dois lados, não duas em espelho.** O legado tem

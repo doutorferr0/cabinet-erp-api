@@ -86,7 +86,7 @@ export type Cenario = {
    * compartilhado de propósito, preço que não atravessa.
    */
   servico: string
-  /** O financeiro de cada empresa (`0063`/`0064`) — apoio, título, parcelas. */
+  /** O financeiro de cada empresa (`0070`/`0071`) — apoio, título, parcelas. */
   financeiroAbacaxi: FinanceiroSemeado
   financeiroUva: FinanceiroSemeado
 }
@@ -395,7 +395,7 @@ async function semearServico(
  *
  * A guarda é por CATÁLOGO (`to_regclass`) e não por comparação de número de
  * versão de propósito: o número muda a cada rebase que renumera a migração (esta
- * já foi `0037`, `0048` e agora `0063`), e um gate escrito como `>= '0063'` fica
+ * já foi `0037`, `0048`, `0063` e agora `0070`), e um gate escrito como `>= '0070'` fica
  * calado e errado no dia seguinte. A pergunta que interessa é "a tabela está
  * aí?", e é essa que o Postgres responde.
  *
@@ -491,7 +491,7 @@ async function semearFinanceiro(
     )
     // As colunas são as da `0048` (`payment_term_id`, `number`,
     // `days_after_issue`) — a tabela é dela, não deste trilho. Ver a nota na
-    // `0063`.
+    // `0070`.
     await cliente.query(
       `INSERT INTO payment_term_installments
          (tenant_id, payment_term_id, number, days_after_issue, percent)

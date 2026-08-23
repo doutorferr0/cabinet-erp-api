@@ -124,7 +124,7 @@ export function planejarParcelas(
 
   // Uma condição com muitas parcelas de percentual minúsculo pode zerar uma
   // delas por arredondamento. Parcela de zero centavos é recusada pelo CHECK da
-  // `0064`, e falhar aqui diz POR QUÊ — o erro do banco diria só "violates check
+  // `0071`, e falhar aqui diz POR QUÊ — o erro do banco diria só "violates check
   // constraint".
   const zerada = parcelas.find((p) => p.amountCents <= 0)
   if (zerada !== undefined) {

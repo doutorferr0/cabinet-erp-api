@@ -12,7 +12,7 @@
  *    conciliação. Zero linhas afetadas É a recusa; não há caminho em que ela
  *    escape.
  * 2. **O status da parcela não é escrito por ninguém.** É coluna GERADA na
- *    `0064`. Um caminho que esqueça de atualizá-lo não existe.
+ *    `0071`. Um caminho que esqueça de atualizá-lo não existe.
  * 3. **A baixa é append-only por GRANT.** Corrigir é estornar — linha nova —, e o
  *    estorno entra quando o contrato o declarar. `UPDATE`/`DELETE` em
  *    `financial_settlements` nem estão concedidos ao papel de runtime.

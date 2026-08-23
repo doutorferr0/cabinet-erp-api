@@ -238,7 +238,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('os cadastros de APOIO não atravessam — inclusive a árvore do plano de contas', async () => {
-    // Os quatro da `0063`, mais as duas da `0048` que este trilho CONSOME. O
+    // Os quatro da `0070`, mais as duas da `0048` que este trilho CONSOME. O
     // plano de contas ganha atenção extra porque é a SEGUNDA tabela por empresa
     // que aponta para si mesma: aqui o que se prova é o recorte da árvore
     // INTEIRA — raiz e folha —, e não só da linha.
@@ -675,7 +675,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('a DEVOLUÇÃO não atravessa — cabeçalho, as duas grades e o deságio', async () => {
-    // A `0063` trouxe QUATRO tabelas por empresa de uma vez, e cada uma é uma
+    // A `0070` trouxe QUATRO tabelas por empresa de uma vez, e cada uma é uma
     // porta para o mesmo documento: quem lesse só o cabeçalho descobriria pelo
     // deságio quanto a vizinha abateu por grupo de produto, e pelos itens o que
     // voltou da venda dela.
@@ -1834,7 +1834,7 @@ describe('3. escrita não atravessa a fronteira', () => {
   })
 
   it('devolução não nasce sobre a VENDA da vizinha, e item não pende do documento dela', async () => {
-    // Os dois degraus da `0063` no mesmo caso, porque o erro que passa em
+    // Os dois degraus da `0070` no mesmo caso, porque o erro que passa em
     // revisão é UMA das duas chaves ter esquecido o `tenant_id`:
     //
     //   1. o CABEÇALHO apontando para `orders` da outra empresa — seria a uva
