@@ -138,7 +138,7 @@ export const TABELAS_POR_EMPRESA = [
   // simples; o depósito é por empresa, e por isso a dele é composta.
   'goods_receipts',
   'goods_receipt_items',
-  // Separação e entrega (0037). `deliveries` pende de `orders` pela chave
+  // Separação e entrega (0062). `deliveries` pende de `orders` pela chave
   // COMPOSTA, e `order_fulfillments` pende de `order_items` por TRÊS colunas
   // (`tenant_id, order_id, line_number`): o fato físico é da LINHA daquele
   // pedido, e o mesmo produto aparece duas vezes no mesmo documento quando está

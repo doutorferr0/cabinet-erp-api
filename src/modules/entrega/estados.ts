@@ -11,7 +11,7 @@
  * poderia divergir das quantidades: bastava alguém gravar a quantidade e esquecer
  * o rótulo, e a grade passaria a dizer "separado" sobre peça que ninguém tirou da
  * prateleira. Aqui a incoerência não é representável: o estado é uma função das
- * três quantidades, e elas são recortadas pelo CHECK monótono da `0037`.
+ * três quantidades, e elas são recortadas pelo CHECK monótono da `0062`.
  *
  * **A regra de qual degrau exibir, e por que ela é a conservadora.** O degrau é
  * o mais avançado que cobre a linha INTEIRA:
@@ -100,7 +100,7 @@ export function situacaoDaLinha(linha: ProgressoDaLinha): SituacaoDaLinha {
 /**
  * O TETO de um ato, na linha em que ele vai ser lançado.
  *
- * É a mesma conta que o CHECK monótono da `0037` faz no banco, e a duplicação é
+ * É a mesma conta que o CHECK monótono da `0062` faz no banco, e a duplicação é
  * deliberada — as duas respondem perguntas diferentes. O CHECK garante que a
  * incoerência NUNCA entra, inclusive por script de carga que ninguém revisa;
  * esta função é o que permite dizer QUAL foi o excesso antes de tentar, e a

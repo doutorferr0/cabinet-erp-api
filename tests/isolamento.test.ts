@@ -1758,7 +1758,7 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
     // o histórico) é contornável por quem tem a credencial que a executa.
     // Privilégio ausente não se contorna, e é isto que a asserção mede.
     "UPDATE stock_movements SET source_type = 'sale'",
-    // A `0058` traz a terceira tabela append-only, e pela mesma razão das duas de
+    // A `0062` traz a terceira tabela append-only, e pela mesma razão das duas de
     // cima: `order_fulfillments` é o que responde "quem separou as 6 peças que
     // faltam", e ele só responde se ninguém puder reescrevê-lo. Corrigir fato
     // errado é lançar o estorno, não editar o passado.

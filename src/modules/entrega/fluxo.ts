@@ -18,7 +18,7 @@
  *
  *   1. **Ordem da escada.** Não se separa o que não foi liberado, não se entrega
  *      o que não foi separado, não se libera mais do que foi vendido. Garante o
- *      CHECK `ck_order_items_fisico_monotono` da `0037` — no BANCO, para toda
+ *      CHECK `ck_order_items_fisico_monotono` da `0062` — no BANCO, para toda
  *      escrita, inclusive a que não passa por aqui. `recusaDoAto` (`estados.ts`)
  *      dá a frase em PT-BR ANTES, para que o operador saiba qual degrau travou.
  *
@@ -339,7 +339,7 @@ export async function fecharEntrega(
       received_by: dados.receivedBy.trim(),
       received_document: dados.receivedDocument ?? null,
       // Só a REFERÊNCIA. A imagem em si não entra no banco — decisão declarada
-      // no cabeçalho da `0037`.
+      // no cabeçalho da `0062`.
       signature_ref: dados.signatureRef ?? null,
       closed_at: sql`now()`,
       updated_at: sql`now()`,
