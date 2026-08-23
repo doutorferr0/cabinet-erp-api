@@ -88,6 +88,11 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],
   ['/api/products', 'products'],
+  // COMPRAS (G2): o contrato publica a mutação e as TABELAS NÃO EXISTEM — não há
+  // migração de compra neste repo. Por isso as duas famílias não entram aqui, e
+  // sim em `SEM_TABELA_AINDA`, na guarda: apontar o mapa para uma tabela
+  // inexistente trocaria uma guarda vermelha por outra que mente, e o caso "toda
+  // tabela do mapa existe no banco" reprovaria de qualquer forma.
   ['/api/quotes', 'quotes'],
   ['/api/roles', 'org_roles'],
   // Herdado do `sync:contract` da api#103 (pagamento), não deste trilho: a

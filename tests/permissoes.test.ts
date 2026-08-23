@@ -169,6 +169,14 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/roles',
   '/api/services',
   '/api/stock-locations',
+  // COMPRAS (G2), herdadas do `sync:contract` desta PR — a `web#316` publicou a
+  // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
+  // Nascem FECHADAS: as duas famílias TÊM escrita, e quem pode COMPRAR não é
+  // necessariamente quem pode vender — é a decisão que não se herda de uma linha
+  // genérica, e que quem implementar o módulo toma de propósito.
+  '/api/purchase-orders',
+  '/api/purchase-requests',
+  '/api/purchases',
 ]
 
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([

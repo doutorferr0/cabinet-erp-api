@@ -136,6 +136,25 @@ function corpoDeParceiro(extra: Record<string, unknown> = {}): Record<string, un
 
 // --- 1. o rastro básico: quem, onde, o quê, qual ação -------------------------
 
+/**
+ * Caminho de mutação publicado no contrato cuja TABELA ainda não existe.
+ *
+ * `ENTIDADES` mapeia caminho → tabela, e há um caso que cobra que toda tabela do
+ * mapa exista no banco. Declarar `purchase_orders` hoje seria escrever no mapa
+ * uma tabela que nenhuma migração criou — trocaria uma guarda vermelha por outra,
+ * e a segunda mentiria mais: o mapa passaria a afirmar que a escrita tem onde ser
+ * registrada.
+ *
+ * COMPRAS (G2) veio no `sync:contract` desta PR: a `web#316` publicou a família e
+ * a `main` deste repo ficou vermelha em `check:contract` até alguém sincronizar.
+ * Enquanto não há handler não há mutação, e não há rastro a perder — as catorze
+ * operações respondem 501, o que está medido em `tests/inventario-de-501.test.ts`.
+ *
+ * **Quem criar a migração declara a linha em `ENTIDADES` no MESMO commit** — e o
+ * caso logo abaixo cobra a remoção daqui, medindo o BANCO e não esta lista.
+ */
+const SEM_TABELA_AINDA: readonly string[] = ['/api/purchase-requests', '/api/purchase-orders']
+
 describe('mutação de domínio vira linha em audit_log', () => {
   it('criar parceiro grava ator, empresa, entidade, linha e ação', async () => {
     const antes = await quantosRastros(banco.cenario.abacaxi)
@@ -474,11 +493,33 @@ describe('o mapa de entidades cobre o contrato', () => {
   const contrato = lerContrato()
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {
-    const semLinha = caminhosDeMutacao(contrato).filter((url) => !entidadeDoCaminho(url).declarada)
+    const semLinha = caminhosDeMutacao(contrato)
+      .filter((url) => !entidadeDoCaminho(url).declarada)
+      .filter((url) => !SEM_TABELA_AINDA.some((p) => url.startsWith(p)))
     // Reprova NOMEANDO: caminho novo sem linha aqui grava rastro com a tabela
     // marcada por `?`, que funciona e mente. Reprovar em CI é o que impede que a
     // primeira notícia disso seja uma auditoria de verdade, meses depois.
     expect(semLinha).toEqual([])
+  })
+
+  it('a dívida sem tabela é REAL — e some quando a tabela nascer', async () => {
+    // Allowlist que sobrevive ao conserto silencia a regressão seguinte: no dia
+    // em que a migração criar a tabela, a entrada tem de sair daqui e virar linha
+    // em `ENTIDADES`. Quem cobra isso é este caso, e ele mede o BANCO — não uma
+    // afirmação escrita ao lado, que envelheceria calada.
+    const { rows } = await banco.dono.query<{ tablename: string }>(
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public'",
+    )
+    const existentes = new Set(rows.map((l) => l.tablename))
+    const jaExistem = SEM_TABELA_AINDA.filter((caminho) => {
+      const tabela = caminho.split('/')[2]?.replaceAll('-', '_')
+      return tabela !== undefined && existentes.has(tabela)
+    })
+    expect(
+      jaExistem,
+      'a tabela nasceu e o caminho continua em SEM_TABELA_AINDA: declare a linha ' +
+        'em `ENTIDADES` e tire a entrada daqui, no MESMO commit.',
+    ).toEqual([])
   })
 
   it('caminho de AÇÃO não herda a tabela do pai em silêncio', async () => {
