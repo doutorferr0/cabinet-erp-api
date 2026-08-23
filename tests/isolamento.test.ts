@@ -310,6 +310,71 @@ describe('1. recorte entre empresas', () => {
     })
   })
 
+  it('ajuste em lote e requisição (0069) também não atravessam', async () => {
+    // As quatro tabelas da `0069` entram na prova negativa, então precisam ter
+    // ficado vermelhas por si. Este caso NÃO cria depósito — usa o `PRINCIPAL`
+    // da abacaxi —, e por isso pode morar em qualquer lugar do arquivo sem
+    // derrubar a enumeração de depósitos, ao contrário do caso da `0042`.
+    const { abacaxi, uva, varianteUva, depositoAbacaxi } = banco.cenario
+
+    const docs = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const ajuste = await cliente.query<{ id: string }>(
+        `INSERT INTO stock_adjustments (tenant_id, location_id, reason)
+         VALUES ($1, $2, 'caso de isolamento') RETURNING id`,
+        [abacaxi, depositoAbacaxi],
+      )
+      const ajusteId = ajuste.rows[0]?.id as string
+      await cliente.query(
+        `INSERT INTO stock_adjustment_items (tenant_id, adjustment_id, line_number, variant_id, delta)
+         VALUES ($1, $2, 1, $3, -2)`,
+        [abacaxi, ajusteId, varianteUva],
+      )
+
+      const req = await cliente.query<{ id: string }>(
+        `INSERT INTO stock_requisitions (tenant_id, location_id, purpose)
+         VALUES ($1, $2, 'caso de isolamento') RETURNING id`,
+        [abacaxi, depositoAbacaxi],
+      )
+      const reqId = req.rows[0]?.id as string
+      await cliente.query(
+        `INSERT INTO stock_requisition_items (tenant_id, requisition_id, line_number, variant_id, quantity)
+         VALUES ($1, $2, 1, $3, 3)`,
+        [abacaxi, reqId, varianteUva],
+      )
+      return { ajusteId, reqId }
+    })
+
+    const contar = async (empresa: string) =>
+      await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{
+          ajustes: number
+          ajusteItens: number
+          requisicoes: number
+          reqItens: number
+        }>(
+          `SELECT (SELECT count(*)::int FROM stock_adjustments       WHERE id = $1) AS ajustes,
+                  (SELECT count(*)::int FROM stock_adjustment_items  WHERE adjustment_id = $1) AS "ajusteItens",
+                  (SELECT count(*)::int FROM stock_requisitions      WHERE id = $2) AS requisicoes,
+                  (SELECT count(*)::int FROM stock_requisition_items WHERE requisition_id = $2) AS "reqItens"`,
+          [docs.ajusteId, docs.reqId],
+        )
+        return rows[0]
+      })
+
+    expect(await contar(abacaxi)).toEqual({
+      ajustes: 1,
+      ajusteItens: 1,
+      requisicoes: 1,
+      reqItens: 1,
+    })
+    expect(await contar(uva)).toEqual({
+      ajustes: 0,
+      ajusteItens: 0,
+      requisicoes: 0,
+      reqItens: 0,
+    })
+  })
+
   it('o PREÇO do serviço não atravessa, e o CATÁLOGO de serviço é compartilhado', async () => {
     // A `0034` repete em serviço a forma que produto e parceiro já têm — e as
     // duas metades precisam valer ao mesmo tempo, senão o desenho é outro:
@@ -2187,6 +2252,19 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
     'DELETE FROM stock_transfer_items',
     'DELETE FROM inventory_counts',
     'DELETE FROM inventory_count_items',
+    // Os quatro da `0069` são append-only pela mesma razão da transferência:
+    // nascem completos, com o efeito físico já no kardex, e não têm etapa
+    // nenhuma entre nascer e produzir efeito. Corrigir é lançar documento novo
+    // em sentido contrário — editar o antigo faria documento e kardex contarem
+    // histórias diferentes sobre a mesma peça.
+    "UPDATE stock_adjustments SET reason = 'x'",
+    'DELETE FROM stock_adjustments',
+    'UPDATE stock_adjustment_items SET delta = 1',
+    'DELETE FROM stock_adjustment_items',
+    "UPDATE stock_requisitions SET purpose = 'x'",
+    'DELETE FROM stock_requisitions',
+    'UPDATE stock_requisition_items SET quantity = 1',
+    'DELETE FROM stock_requisition_items',
   ])('append-only por GRANT: %s', async (comando) => {
     // Não é promessa do código: é o `GRANT SELECT, INSERT` da migração. Nem um
     // bug de serviço, nem uma credencial de runtime vazada apaga o rastro.

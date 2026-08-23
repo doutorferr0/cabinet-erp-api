@@ -77,6 +77,22 @@ export const sales_return_number_seq = pgSequence('sales_return_number_seq', {
   cache: '1',
   cycle: false,
 })
+export const stock_adjustment_number_seq = pgSequence('stock_adjustment_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
+export const stock_requisition_number_seq = pgSequence('stock_requisition_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
 
 export const schema_migrations = pgTable('schema_migrations', {
   versao: text().primaryKey().notNull(),
@@ -871,6 +887,99 @@ export const stock_transfer_items = pgTable(
   ],
 )
 
+export const stock_adjustment_items = pgTable(
+  'stock_adjustment_items',
+  {
+    tenant_id: uuid().notNull(),
+    adjustment_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid().notNull(),
+    delta: numeric({ precision: 18, scale: 3 }).notNull(),
+  },
+  (table) => [
+    index('ix_stock_adjustment_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_adjustment_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'stock_adjustment_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.adjustment_id],
+      foreignColumns: [stock_adjustments.id, stock_adjustments.tenant_id],
+      name: 'fk_stock_adjustment_items_adjustment',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.adjustment_id, table.line_number],
+      name: 'pk_stock_adjustment_items',
+    }),
+    pgPolicy('stock_adjustment_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_adjustment_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_adjustment_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_adjustment_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+  ],
+)
+
+export const stock_requisition_items = pgTable(
+  'stock_requisition_items',
+  {
+    tenant_id: uuid().notNull(),
+    requisition_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid().notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+  },
+  (table) => [
+    index('ix_stock_requisition_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_requisition_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'stock_requisition_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.requisition_id],
+      foreignColumns: [stock_requisitions.id, stock_requisitions.tenant_id],
+      name: 'fk_stock_requisition_items_requisition',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.requisition_id, table.line_number],
+      name: 'pk_stock_requisition_items',
+    }),
+    pgPolicy('stock_requisition_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_requisition_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_requisition_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_requisition_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_stock_requisition_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+  ],
+)
+
 export const projects = pgTable(
   'projects',
   {
@@ -1616,6 +1725,108 @@ export const cost_centers = pgTable(
     pgPolicy('cost_centers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('cost_centers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_cost_centers_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
+export const stock_adjustments = pgTable(
+  'stock_adjustments',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' })
+      .default(sql`nextval('stock_adjustment_number_seq'::regclass)`)
+      .notNull(),
+    location_id: uuid().notNull(),
+    reason: varchar({ length: 160 }).notNull(),
+    employee_id: uuid(),
+    occurred_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_stock_adjustments_local').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.location_id.asc().nullsLast().op('uuid_ops'),
+      table.occurred_at.desc().nullsFirst().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_adjustments_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'stock_adjustments_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.location_id],
+      foreignColumns: [stock_locations.id, stock_locations.tenant_id],
+      name: 'fk_stock_adjustments_location',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_stock_adjustments' }),
+    unique('uq_stock_adjustments_number').on(table.number),
+    pgPolicy('stock_adjustments_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_adjustments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_adjustments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_adjustments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+  ],
+)
+
+export const stock_requisitions = pgTable(
+  'stock_requisitions',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' })
+      .default(sql`nextval('stock_requisition_number_seq'::regclass)`)
+      .notNull(),
+    location_id: uuid().notNull(),
+    purpose: varchar({ length: 160 }).notNull(),
+    employee_id: uuid(),
+    occurred_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_stock_requisitions_local').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.location_id.asc().nullsLast().op('uuid_ops'),
+      table.occurred_at.desc().nullsFirst().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'stock_requisitions_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'stock_requisitions_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.location_id],
+      foreignColumns: [stock_locations.id, stock_locations.tenant_id],
+      name: 'fk_stock_requisitions_location',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_stock_requisitions' }),
+    unique('uq_stock_requisitions_number').on(table.number),
+    pgPolicy('stock_requisitions_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('stock_requisitions_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('stock_requisitions_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('stock_requisitions_del', { as: 'permissive', for: 'delete', to: ['public'] }),
   ],
 )
 
@@ -2683,7 +2894,7 @@ export const stock_movements = pgTable(
     ),
     check(
       'ck_stock_movements_source_type',
-      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale'::character varying, 'purchase'::character varying, 'transfer'::character varying, 'return'::character varying, 'inventory'::character varying, 'demo'::character varying])::text[])`,
+      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale'::character varying, 'purchase'::character varying, 'transfer'::character varying, 'return'::character varying, 'inventory'::character varying, 'demo'::character varying, 'adjustment'::character varying, 'requisition'::character varying])::text[])`,
     ),
   ],
 )

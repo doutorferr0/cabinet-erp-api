@@ -233,8 +233,28 @@ const MODOS = [
   //
   // Esta branch mediu 40/50, 41/51, 43/55, 45/57 e agora 46/64, sempre com o
   // MESMO diff. Somar o próprio delta ao número do vizinho acertaria por sorte.
-  { modo: 'rls-off', piso: 47 },
-  { modo: 'sem-force', piso: 65 },
+
+  //
+  // Re-medido em 23/08/2026, com a `0069` (ajuste em lote e requisição de
+  // consumo interno), sobre a base que já tinha a `0058`: **medido QUATRO vezes
+  // enquanto a branch esperava merge — 44/70, 47/73 e 48/74 —, porque a `main`
+  // andou entre cada tentativa. O número que vale é sempre o da última base.**
+  //
+  // **+1 e +9 sobre a base, e a assimetria é ainda mais larga que a da `0042`**
+  // — porque as quatro tabelas novas são TODAS append-only, e append-only é
+  // privilégio, não política. `rls-off` sobe UM: o único caso de recorte (as
+  // quatro invisíveis para a vizinha). `sem-force` sobe NOVE: os OITO comandos
+  // novos de append-only por GRANT (`UPDATE` e `DELETE` de cada uma das quatro)
+  // mais o caso de catálogo, que passa a cobrar `FORCE` em quatro tabelas a
+  // mais.
+  //
+  // Ler isto ao contrário é o erro que o piso existe para pegar: quem visse
+  // "+9 no sem-force" e concluísse "a cobertura de isolamento subiu 9" estaria
+  // contando GRANT como política. O que protege as quatro do vazamento entre
+  // empresas é UM caso; o resto protege o histórico de ser reescrito, que é
+  // outra coisa e cai noutro modo.
+  { modo: 'rls-off', piso: 48 },
+  { modo: 'sem-force', piso: 74 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

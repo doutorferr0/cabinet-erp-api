@@ -40,6 +40,17 @@ export const ORIGENS_COM_DOCUMENTO = [
   // demonstração, o mesmo id nas duas pontas.
   'demo',
   'inventory',
+  // As duas da `0069`, e as duas existem porque `manual` NÃO carrega documento:
+  // um lote de ajuste e uma requisição são N movimentos vindos de UMA decisão, e
+  // sem palavra própria o que os ligaria seria o `reason` — texto livre.
+  //
+  // `adjustment` guarda o DELTA que alguém decidiu aplicar; `inventory` guarda a
+  // diferença entre o contado e o esperado. Parecem a mesma coisa na tabela e
+  // não são na tela: uma tem contagem atrás, a outra tem decisão.
+  'adjustment',
+  // Consumo INTERNO — a peça que a empresa gasta em vez de vender. Separada de
+  // `sale` de propósito: junta, ela entraria em todo relatório de faturamento.
+  'requisition',
 ] as const
 
 export type OrigemComDocumento = (typeof ORIGENS_COM_DOCUMENTO)[number]

@@ -45,6 +45,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { type BancoTipado, esquema } from '../../core/db/tipado.ts'
 import { conflito, naoEncontrado } from '../../core/http/problema.ts'
+import { exigirDepositoUtilizavel } from './deposito.ts'
 import { type LinhaDeMovimento, lancarMovimento } from './lancamento.ts'
 
 export type EstadoDaContagem = 'open' | 'frozen' | 'posted' | 'closed'
@@ -83,14 +84,7 @@ export async function abrirBalanco(
     readonly employeeId: string | null
   },
 ): Promise<ContagemAberta> {
-  const deposito = await banco
-    .select({ active: esquema.stock_locations.active })
-    .from(esquema.stock_locations)
-    .where(eq(esquema.stock_locations.id, pedido.locationId))
-    .limit(1)
-
-  if (deposito[0] === undefined) throw naoEncontrado('Depósito não encontrado.')
-  if (!deposito[0].active) throw conflito('Depósito inativo não recebe balanço.')
+  await exigirDepositoUtilizavel(banco, pedido.locationId)
 
   const viva = await banco.execute(sql`
     SELECT id FROM inventory_counts
