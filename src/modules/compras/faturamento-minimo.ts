@@ -172,10 +172,14 @@ export function faltasDeFaturamentoMinimo(
  * frase montada no handler seria montada de novo, diferente, no próximo caminho
  * que precisasse dela.
  */
-export function frasePorFaltar(faltas: readonly Falta[], nomeDoGrupo: (id: string) => string): string {
+export function frasePorFaltar(
+  faltas: readonly Falta[],
+  nomeDoGrupo: (id: string) => string,
+): string {
   return faltas
     .map((f) => {
-      const onde = f.productGroupId === null ? 'no total' : `no grupo ${nomeDoGrupo(f.productGroupId)}`
+      const onde =
+        f.productGroupId === null ? 'no total' : `no grupo ${nomeDoGrupo(f.productGroupId)}`
       return `${onde}, faltam ${emReais(f.faltamCents)} para o mínimo de ${emReais(f.minimoCents)}`
     })
     .join('; ')
