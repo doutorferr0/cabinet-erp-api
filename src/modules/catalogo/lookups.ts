@@ -197,6 +197,22 @@ export const KINDS = [
   // abrir vazio; nenhum deles é decisão fiscal, e nenhuma ALÍQUOTA é semeada em
   // lugar nenhum — essa parte é do contador (pergunta #5 do hub, em aberto).
   'OPERACAO_FISCAL',
+  // G7, tesouraria (`0065`): a conta contábil que classifica o lançamento de
+  // caixa. Entra como kind, e é dívida DECLARADA — não a forma final.
+  //
+  // **O motivo não é que o plano de contas não exista.** Ele existe, por empresa
+  // e em árvore, em `chart_of_accounts` (`0070`, do G6). O que impede apontar
+  // para lá é a ORDEM: migração roda por número, e a `0065` roda ANTES da
+  // `0070` — num banco onde aquela tabela ainda não foi criada. Migração não
+  // referencia o futuro.
+  //
+  // Sai numa migração POSTERIOR à `0070`, que repointa
+  // `cash_movements.chart_account_id` e apaga esta linha.
+  //
+  // Repare que `CENTRO_CUSTO` NÃO está aqui, e a ausência é a decisão: a `0058`
+  // trouxe `cost_centers` — número MENOR que o desta migração —, então o outro
+  // lado da classificação já nasce com FK composta de verdade.
+  'PLANO_CONTA',
 ] as const
 
 export type Kind = (typeof KINDS)[number]

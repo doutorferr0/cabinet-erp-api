@@ -340,6 +340,15 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
     ['TRANSF', 'Transferência'],
     ['BONIF', 'Bonificação'],
   ],
+  // Tesouraria (`0065`). Quatro contas rasas de propósito: o plano de contas de
+  // verdade tem hierarquia e natureza, e ele já existe em `chart_of_accounts` —
+  // semear uma árvore aqui daria a impressão de que o kind a suporta.
+  PLANO_CONTA: [
+    ['1', 'Receita de vendas'],
+    ['2', 'Despesa operacional'],
+    ['3', 'Despesa com pessoal'],
+    ['4', 'Movimentação entre contas'],
+  ],
 }
 
 /** Achatado para a inserção — a forma de tabela que o `INSERT` pede. */

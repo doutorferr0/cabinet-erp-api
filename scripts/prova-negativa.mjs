@@ -280,8 +280,44 @@ const MODOS = [
   // Quem sobe são os dois de `tax_rules`: a mesma peça, com o mesmo NCM, sai a
   // 18% numa empresa e 12% na outra, e uma linha vazando ali não daria erro em
   // lugar nenhum — daria imposto errado num documento plausível.
-  { modo: 'rls-off', piso: 54 },
-  { modo: 'sem-force', piso: 80 },
+  // Re-medido em 23/08/2026, com a `0065` (tesouraria), sobre a `main` `e89d163`
+  // — a que já tem o FINANCEIRO da `0070`/`0071`: 52 → 55 e 78 → 81. **Cinco
+  // casos novos e TRÊS sobem o piso, nos dois modos.**
+  //
+  // A repartição é a de sempre, e vale registrá-la porque ela se repete a cada
+  // migração por empresa:
+  //
+  //   · sobem os TRÊS de RECORTE — o extrato da vizinha na leitura, o `INSERT` de
+  //     conta em nome da outra empresa (`WITH CHECK`) e o `UPDATE` da conciliação
+  //     que alcançaria o movimento alheio (`USING`). Os três dependem da política,
+  //     que é o que as duas sabotagens desligam;
+  //   · NÃO sobem os DOIS de FK COMPOSTA (movimento classificado no centro de
+  //     custo da vizinha · perna pendurada na transferência dela). A chave
+  //     estrangeira recusa com o RLS desligado do mesmo jeito — ela não é
+  //     política, e contá-la como cobertura de isolamento seria contar errado.
+  //
+  // **A simetria +3/+3 é o resultado esperado AQUI, e não contradiz a assimetria
+  // da `0042`:** nenhum dos cinco casos exercita append-only por GRANT, que é o
+  // eixo em que `sem-force` sobe sozinho. `cash_transfers` e `treasury_closings`
+  // são append-only, mas os casos que as tocam entram pela porta de
+  // `cash_movements` — quem as recusaria é o `GRANT`, que nenhuma sabotagem
+  // desliga.
+  //
+  // **Medido QUATRO vezes, em quatro bases, e o número acima é o da quarta** — o
+  // MESMO diff, quatro `main`s diferentes, porque a fila mergeou seis PRs
+  // enquanto esta esperava:
+  //
+  //   `d9c2879` (antes da devolução)           46 → 49 e 64 → 67
+  //   `497b5d5` (com a `0063`)                 47 → 50 e 65 → 68
+  //   `e89d163` (com o financeiro `0070`/`71`) 52 → 55 e 78 → 81
+  //   `8030810` (com o fiscal `tax_rules`)     54 → 57 e 80 → 83
+  //
+  // O delta foi +3/+3 nas quatro, e isso NÃO autoriza somar na próxima: o delta
+  // que confere hoje vira piso errado no dia em que a base trouxer tabela que
+  // interaja com estas cinco — e o erro entra como piso, que é o lugar onde
+  // ninguém mais olha. O piso é serial: quem rebaseia, re-mede.
+  { modo: 'rls-off', piso: 57 },
+  { modo: 'sem-force', piso: 83 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

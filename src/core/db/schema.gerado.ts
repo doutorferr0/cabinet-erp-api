@@ -329,6 +329,25 @@ export const installment_policy = pgTable(
   ],
 )
 
+export const banks = pgTable(
+  'banks',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    code: varchar({ length: 8 }).notNull(),
+    name: varchar({ length: 80 }).notNull(),
+    website: varchar({ length: 120 }),
+    phone: varchar({ length: 20 }),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique('uq_banks_code').on(table.code),
+    check('ck_banks_code_nao_vazio', sql`length(btrim((code)::text)) > 0`),
+    check('ck_banks_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
 export const product_suppliers = pgTable(
   'product_suppliers',
   {
@@ -620,25 +639,6 @@ export const partners = pgTable(
   ],
 )
 
-export const banks = pgTable(
-  'banks',
-  {
-    id: uuid().defaultRandom().primaryKey().notNull(),
-    code: varchar({ length: 8 }).notNull(),
-    name: varchar({ length: 80 }).notNull(),
-    website: varchar({ length: 120 }),
-    phone: varchar({ length: 20 }),
-    active: boolean().default(true).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    unique('uq_banks_code').on(table.code),
-    check('ck_banks_code_nao_vazio', sql`length(btrim((code)::text)) > 0`),
-    check('ck_banks_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
-  ],
-)
-
 export const units_of_measure = pgTable(
   'units_of_measure',
   {
@@ -690,6 +690,31 @@ export const finishes = pgTable(
       'ck_finishes_secundario_completo',
       sql`(application_secondary IS NULL) OR (name_secondary IS NOT NULL)`,
     ),
+  ],
+)
+
+export const bank_branches = pgTable(
+  'bank_branches',
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    bank_id: uuid().notNull(),
+    number: varchar({ length: 10 }).notNull(),
+    digit: varchar({ length: 2 }),
+    name: varchar({ length: 120 }).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_bank_branches_banco').using('btree', table.bank_id.asc().nullsLast().op('uuid_ops')),
+    foreignKey({
+      columns: [table.bank_id],
+      foreignColumns: [banks.id],
+      name: 'bank_branches_bank_id_fkey',
+    }),
+    unique('uq_bank_branches_numero').on(table.bank_id, table.number),
+    check('ck_bank_branches_numero_nao_vazio', sql`length(btrim((number)::text)) > 0`),
+    check('ck_bank_branches_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
   ],
 )
 
@@ -1629,6 +1654,113 @@ export const sales_return_group_rebates = pgTable(
   ],
 )
 
+export const cash_transfers = pgTable(
+  'cash_transfers',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    occurred_on: date().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    description: varchar({ length: 200 }).notNull(),
+    employee_id: uuid(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_cash_transfers_data').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.occurred_on.asc().nullsLast().op('date_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'cash_transfers_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'cash_transfers_employee_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_cash_transfers' }),
+    pgPolicy('cash_transfers_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('cash_transfers_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('cash_transfers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('cash_transfers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_cash_transfers_valor', sql`amount_cents > 0`),
+  ],
+)
+
+export const treasury_closings = pgTable(
+  'treasury_closings',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    bank_account_id: uuid(),
+    cash_register_id: uuid(),
+    closed_through: date().notNull(),
+    closed_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    employee_id: uuid(),
+  },
+  (table) => [
+    index('ix_treasury_closings_caixa')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.cash_register_id.asc().nullsLast().op('date_ops'),
+        table.closed_through.desc().nullsFirst().op('uuid_ops'),
+      )
+      .where(sql`(cash_register_id IS NOT NULL)`),
+    index('ix_treasury_closings_conta')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.bank_account_id.asc().nullsLast().op('date_ops'),
+        table.closed_through.desc().nullsFirst().op('uuid_ops'),
+      )
+      .where(sql`(bank_account_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'treasury_closings_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'treasury_closings_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.bank_account_id],
+      foreignColumns: [bank_accounts.id, bank_accounts.tenant_id],
+      name: 'fk_treasury_closings_conta',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.cash_register_id],
+      foreignColumns: [cash_registers.id, cash_registers.tenant_id],
+      name: 'fk_treasury_closings_caixa',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_treasury_closings' }),
+    pgPolicy('treasury_closings_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('treasury_closings_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('treasury_closings_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('treasury_closings_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_treasury_closings_uma_conta',
+      sql`(bank_account_id IS NULL) <> (cash_register_id IS NULL)`,
+    ),
+  ],
+)
+
 export const document_types = pgTable(
   'document_types',
   {
@@ -1648,15 +1780,15 @@ export const document_types = pgTable(
     }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_document_types' }),
     unique('uq_document_types_code').on(table.tenant_id, table.code),
-    pgPolicy('document_types_del', {
+    pgPolicy('document_types_sel', {
       as: 'permissive',
-      for: 'delete',
+      for: 'select',
       to: ['public'],
       using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
     }),
-    pgPolicy('document_types_sel', { as: 'permissive', for: 'select', to: ['public'] }),
     pgPolicy('document_types_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('document_types_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('document_types_del', { as: 'permissive', for: 'delete', to: ['public'] }),
   ],
 )
 
@@ -1775,6 +1907,46 @@ export const cost_centers = pgTable(
     pgPolicy('cost_centers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('cost_centers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_cost_centers_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
+export const cash_registers = pgTable(
+  'cash_registers',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    code: varchar({ length: 20 }).notNull(),
+    name: varchar({ length: 120 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    opening_balance_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_cash_registers_ativos').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.active.asc().nullsLast().op('uuid_ops'),
+      table.name.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'cash_registers_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_cash_registers' }),
+    unique('uq_cash_registers_code').on(table.tenant_id, table.code),
+    pgPolicy('cash_registers_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('cash_registers_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('cash_registers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('cash_registers_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_cash_registers_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
   ],
 )
 
@@ -2997,6 +3169,58 @@ export const stock_movements = pgTable(
   ],
 )
 
+export const bank_accounts = pgTable(
+  'bank_accounts',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    branch_id: uuid().notNull(),
+    number: varchar({ length: 20 }).notNull(),
+    digit: varchar({ length: 2 }),
+    name: varchar({ length: 120 }).notNull(),
+    kind: varchar({ length: 10 }).default('checking').notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    opening_balance_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_bank_accounts_ativas').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.active.asc().nullsLast().op('uuid_ops'),
+      table.name.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'bank_accounts_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.branch_id],
+      foreignColumns: [bank_branches.id],
+      name: 'bank_accounts_branch_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_bank_accounts' }),
+    unique('uq_bank_accounts_numero').on(table.tenant_id, table.branch_id, table.number),
+    pgPolicy('bank_accounts_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('bank_accounts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('bank_accounts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('bank_accounts_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_bank_accounts_kind',
+      sql`(kind)::text = ANY ((ARRAY['checking'::character varying, 'savings'::character varying, 'investment'::character varying, 'payment'::character varying])::text[])`,
+    ),
+    check('ck_bank_accounts_name_nao_vazio', sql`length(btrim((name)::text)) > 0`),
+  ],
+)
+
 export const payment_modes = pgTable(
   'payment_modes',
   {
@@ -3222,15 +3446,15 @@ export const chart_of_accounts = pgTable(
     }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_chart_of_accounts' }),
     unique('uq_chart_of_accounts_code').on(table.tenant_id, table.code),
-    pgPolicy('chart_of_accounts_sel', {
+    pgPolicy('chart_of_accounts_del', {
       as: 'permissive',
-      for: 'select',
+      for: 'delete',
       to: ['public'],
       using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
     }),
+    pgPolicy('chart_of_accounts_sel', { as: 'permissive', for: 'select', to: ['public'] }),
     pgPolicy('chart_of_accounts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('chart_of_accounts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('chart_of_accounts_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_chart_of_accounts_pai', sql`(parent_id IS NULL) OR (parent_id <> id)`),
     check(
       'ck_chart_of_accounts_kind',
@@ -4001,6 +4225,153 @@ export const deliveries = pgTable(
   ],
 )
 
+export const cash_movements = pgTable(
+  'cash_movements',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    bank_account_id: uuid(),
+    cash_register_id: uuid(),
+    direction: varchar({ length: 3 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    occurred_on: date().notNull(),
+    chart_account_id: uuid(),
+    cost_center_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    source_type: varchar({ length: 20 }).default('manual').notNull(),
+    source_id: uuid(),
+    source_number: integer(),
+    transfer_id: uuid(),
+    reconciled_at: timestamp({ withTimezone: true, mode: 'string' }),
+    reconciled_by: uuid(),
+    employee_id: uuid(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_cash_movements_a_conciliar')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.occurred_on.asc().nullsLast().op('date_ops'),
+      )
+      .where(sql`(reconciled_at IS NULL)`),
+    index('ix_cash_movements_centro_custo')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.cost_center_id.asc().nullsLast().op('uuid_ops'),
+        table.occurred_on.asc().nullsLast().op('date_ops'),
+      )
+      .where(sql`(cost_center_id IS NOT NULL)`),
+    index('ix_cash_movements_extrato_caixa')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.cash_register_id.asc().nullsLast().op('date_ops'),
+        table.occurred_on.asc().nullsLast().op('date_ops'),
+      )
+      .where(sql`(cash_register_id IS NOT NULL)`),
+    index('ix_cash_movements_extrato_conta')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.bank_account_id.asc().nullsLast().op('date_ops'),
+        table.occurred_on.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(bank_account_id IS NOT NULL)`),
+    index('ix_cash_movements_origem')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.source_type.asc().nullsLast().op('text_ops'),
+        table.source_id.asc().nullsLast().op('uuid_ops'),
+        table.source_number.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(source_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'cash_movements_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.chart_account_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'cash_movements_chart_account_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.reconciled_by],
+      foreignColumns: [employees.id],
+      name: 'cash_movements_reconciled_by_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'cash_movements_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.bank_account_id],
+      foreignColumns: [bank_accounts.id, bank_accounts.tenant_id],
+      name: 'fk_cash_movements_conta',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.cash_register_id],
+      foreignColumns: [cash_registers.id, cash_registers.tenant_id],
+      name: 'fk_cash_movements_caixa',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.transfer_id],
+      foreignColumns: [cash_transfers.id, cash_transfers.tenant_id],
+      name: 'fk_cash_movements_transferencia',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.cost_center_id],
+      foreignColumns: [cost_centers.id, cost_centers.tenant_id],
+      name: 'fk_cash_movements_centro_custo',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_cash_movements' }),
+    pgPolicy('cash_movements_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('cash_movements_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('cash_movements_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('cash_movements_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_cash_movements_uma_conta',
+      sql`(bank_account_id IS NULL) <> (cash_register_id IS NULL)`,
+    ),
+    check(
+      'ck_cash_movements_direction',
+      sql`(direction)::text = ANY ((ARRAY['in'::character varying, 'out'::character varying])::text[])`,
+    ),
+    check('ck_cash_movements_valor', sql`amount_cents > 0`),
+    check(
+      'ck_cash_movements_source_type',
+      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'transfer'::character varying, 'settlement'::character varying, 'sale'::character varying, 'purchase'::character varying, 'installment'::character varying, 'commission'::character varying])::text[])`,
+    ),
+    check(
+      'ck_cash_movements_origem_completa',
+      sql`((source_type)::text = ANY ((ARRAY['manual'::character varying, 'transfer'::character varying])::text[])) = (source_id IS NULL)`,
+    ),
+    check(
+      'ck_cash_movements_parcela',
+      sql`(source_number IS NOT NULL) = ((source_type)::text = 'installment'::text)`,
+    ),
+    check(
+      'ck_cash_movements_parcela_positiva',
+      sql`(source_number IS NULL) OR (source_number >= 1)`,
+    ),
+    check(
+      'ck_cash_movements_transferencia_completa',
+      sql`((source_type)::text = 'transfer'::text) = (transfer_id IS NOT NULL)`,
+    ),
+    check('ck_cash_movements_conciliacao', sql`(reconciled_at IS NULL) = (reconciled_by IS NULL)`),
+  ],
+)
+
 export const sales_return_items = pgTable(
   'sales_return_items',
   {
@@ -4339,14 +4710,9 @@ export const financial_titles = pgTable(
       )
       .where(sql`((source_id IS NOT NULL) AND ((status)::text <> 'cancelled'::text))`),
     foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'financial_titles_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.partner_id],
-      foreignColumns: [partners.id],
-      name: 'financial_titles_partner_id_fkey',
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_financial_titles_payment_term',
     }),
     foreignKey({
       columns: [table.tenant_id, table.document_type_id],
@@ -4364,9 +4730,14 @@ export const financial_titles = pgTable(
       name: 'fk_financial_titles_cost_center',
     }),
     foreignKey({
-      columns: [table.tenant_id, table.payment_term_id],
-      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
-      name: 'fk_financial_titles_payment_term',
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'financial_titles_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'financial_titles_partner_id_fkey',
     }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_financial_titles' }),
     unique('uq_financial_titles_number').on(table.direction, table.number),
@@ -4697,8 +5068,8 @@ export const tax_rules = pgTable(
     pgPolicy('tax_rules_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('tax_rules_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('tax_rules_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_tax_rules_ncm', sql`(ncm)::text ~ '^[0-9]{8}$'::text`),
     check('ck_tax_rules_uf', sql`uf ~ '^[A-Z]{2}$'::text`),
+    check('ck_tax_rules_ncm', sql`(ncm)::text ~ '^[0-9]{8}$'::text`),
     check('ck_tax_rules_vigencia', sql`(valid_to IS NULL) OR (valid_to >= valid_from)`),
     check(
       'ck_tax_rules_percentuais',
