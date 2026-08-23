@@ -86,6 +86,14 @@ import { join } from 'node:path'
  * mesma razão pela qual os casos de FK do orçamento e do plano nunca entraram.
  *
  * A subida anterior, de 22→23 e 31→32, foi a `works` (obra do cliente, `0027`).
+ *
+ * A de 28→29 e 38→39 é COMPRAS (`0037`/`0038`), e o tamanho dela diz algo: três
+ * casos novos entraram na bateria e só UM subiu o piso. Os outros dois medem a
+ * chave composta de três colunas e o índice único de origem — trancas de
+ * INTEGRIDADE, que continuam recusando com o RLS desligado, exatamente como os
+ * casos de FK do orçamento e do plano. Piso que subisse 3 aqui estaria contando
+ * como cobertura de isolamento o que não é.
+ *
  * Nas duas vezes foi o CI que cobrou o número novo — o script reprovou com
  * "troque para N em MODOS, neste mesmo commit", que é exatamente o que ele
  * existe para fazer.
@@ -102,8 +110,8 @@ import { join } from 'node:path'
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 28 },
-  { modo: 'sem-force', piso: 38 },
+  { modo: 'rls-off', piso: 29 },
+  { modo: 'sem-force', piso: 39 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
