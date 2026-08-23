@@ -233,8 +233,8 @@ const MODOS = [
   //
   // Esta branch mediu 40/50, 41/51, 43/55, 45/57 e agora 46/64, sempre com o
   // MESMO diff. Somar o próprio delta ao número do vizinho acertaria por sorte.
-  { modo: 'rls-off', piso: 46 },
-  { modo: 'sem-force', piso: 64 },
+  { modo: 'rls-off', piso: 47 },
+  { modo: 'sem-force', piso: 65 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

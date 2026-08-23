@@ -69,6 +69,14 @@ export const delivery_number_seq = pgSequence('delivery_number_seq', {
   cache: '1',
   cycle: false,
 })
+export const sales_return_number_seq = pgSequence('sales_return_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
 
 export const tenants = pgTable(
   'tenants',
@@ -1429,6 +1437,54 @@ export const order_participant_tiers = pgTable(
     check(
       'ck_order_participant_tiers_desconto',
       sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+  ],
+)
+
+export const sales_return_group_rebates = pgTable(
+  'sales_return_group_rebates',
+  {
+    tenant_id: uuid().notNull(),
+    return_id: uuid().notNull(),
+    product_group: varchar({ length: 60 }).notNull(),
+    rebate_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    base_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    rebate_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'sales_return_group_rebates_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.return_id],
+      foreignColumns: [sales_returns.id, sales_returns.tenant_id],
+      name: 'fk_sales_return_group_rebates_return',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.return_id, table.product_group],
+      name: 'pk_sales_return_group_rebates',
+    }),
+    pgPolicy('sales_return_group_rebates_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('sales_return_group_rebates_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('sales_return_group_rebates_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('sales_return_group_rebates_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_sales_return_group_rebates_percentual',
+      sql`(rebate_percent >= 0) AND (rebate_percent <= 1000000)`,
+    ),
+    check(
+      'ck_sales_return_group_rebates_valores',
+      sql`(base_cents >= 0) AND (rebate_cents >= 0) AND (rebate_cents <= base_cents)`,
     ),
   ],
 )
@@ -2932,6 +2988,73 @@ export const technical_reserves = pgTable(
   ],
 )
 
+export const sales_return_service_items = pgTable(
+  'sales_return_service_items',
+  {
+    tenant_id: uuid().notNull(),
+    return_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    service_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    unit: varchar({ length: 20 }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_price_cents: bigint({ mode: 'number' }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    credit_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    reason_id: uuid(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'sales_return_service_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.service_id],
+      foreignColumns: [services.id],
+      name: 'sales_return_service_items_service_id_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.reason_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'sales_return_service_items_reason_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.return_id],
+      foreignColumns: [sales_returns.id, sales_returns.tenant_id],
+      name: 'fk_sales_return_service_items_return',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.return_id, table.line_number],
+      name: 'pk_sales_return_service_items',
+    }),
+    pgPolicy('sales_return_service_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('sales_return_service_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('sales_return_service_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('sales_return_service_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_sales_return_service_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check('ck_sales_return_service_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
+    check(
+      'ck_sales_return_service_items_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check(
+      'ck_sales_return_service_items_valores_nao_negativos',
+      sql`(total_cents >= 0) AND (credit_cents >= 0)`,
+    ),
+  ],
+)
+
 export const goods_receipts = pgTable(
   'goods_receipts',
   {
@@ -3308,6 +3431,106 @@ export const deliveries = pgTable(
     check(
       'ck_deliveries_fechamento_completo',
       sql`(((status)::text = 'closed'::text) = (closed_at IS NOT NULL)) AND (((status)::text <> 'closed'::text) OR ((delivered_at IS NOT NULL) AND (received_by IS NOT NULL)))`,
+    ),
+  ],
+)
+
+export const sales_return_items = pgTable(
+  'sales_return_items',
+  {
+    tenant_id: uuid().notNull(),
+    return_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    order_line_number: integer(),
+    variant_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    finish: varchar({ length: 60 }),
+    size: varchar({ length: 60 }),
+    unit: varchar({ length: 20 }),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    original_quantity: numeric({ precision: 18, scale: 3 }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_price_cents: bigint({ mode: 'number' }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    credit_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    reason_id: uuid(),
+    stock_entry_by: uuid(),
+    stock_entry_at: timestamp({ withTimezone: true, mode: 'string' }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_sales_return_items_sem_entrada')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.return_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(stock_entry_at IS NULL)`),
+    index('ix_sales_return_items_tenant_variant')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.variant_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(variant_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'sales_return_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'sales_return_items_variant_id_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.reason_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'sales_return_items_reason_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.stock_entry_by],
+      foreignColumns: [employees.id],
+      name: 'sales_return_items_stock_entry_by_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.return_id],
+      foreignColumns: [sales_returns.id, sales_returns.tenant_id],
+      name: 'fk_sales_return_items_return',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.return_id, table.line_number],
+      name: 'pk_sales_return_items',
+    }),
+    pgPolicy('sales_return_items_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('sales_return_items_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('sales_return_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('sales_return_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check('ck_sales_return_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check(
+      'ck_sales_return_items_quantidade_original',
+      sql`(original_quantity IS NULL) OR ((original_quantity > (0)::numeric) AND (quantity <= original_quantity))`,
+    ),
+    check('ck_sales_return_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
+    check(
+      'ck_sales_return_items_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check(
+      'ck_sales_return_items_valores_nao_negativos',
+      sql`(total_cents >= 0) AND (credit_cents >= 0)`,
+    ),
+    check(
+      'ck_sales_return_items_carimbo_completo',
+      sql`(stock_entry_by IS NULL) = (stock_entry_at IS NULL)`,
     ),
   ],
 )
@@ -4045,6 +4268,128 @@ export const orders = pgTable(
     check(
       'ck_orders_demo_retorno',
       sql`(demo_returned_at IS NULL) OR ((type)::text = 'demo'::text)`,
+    ),
+  ],
+)
+
+export const sales_returns = pgTable(
+  'sales_returns',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' })
+      .default(sql`nextval('sales_return_number_seq'::regclass)`)
+      .notNull(),
+    order_id: uuid(),
+    customer_id: uuid().notNull(),
+    customer_name: varchar({ length: 160 }).notNull(),
+    issued_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    description: varchar({ length: 100 }),
+    notes: text(),
+    status: varchar({ length: 10 }).default('active').notNull(),
+    discount_mode: varchar({ length: 10 }).default('product').notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    subtotal_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    surcharge_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    surcharge_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    discount_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    product_subtotal_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    product_surcharge_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    product_surcharge_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    product_discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    product_discount_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    product_total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    service_subtotal_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    service_surcharge_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    service_surcharge_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    service_discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    service_discount_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    service_total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    rebate_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    rebate_mode: varchar({ length: 10 }),
+    create_financial_credit: boolean().default(false).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_sales_returns_tenant_customer').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.customer_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_sales_returns_tenant_number').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('int8_ops'),
+      table.number.desc().nullsFirst().op('uuid_ops'),
+    ),
+    index('ix_sales_returns_tenant_order')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.order_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(order_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'sales_returns_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.customer_id],
+      foreignColumns: [partners.id],
+      name: 'sales_returns_customer_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_sales_returns_order',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_sales_returns' }),
+    unique('uq_sales_returns_number').on(table.number),
+    pgPolicy('sales_returns_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('sales_returns_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('sales_returns_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('sales_returns_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_sales_returns_status',
+      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check(
+      'ck_sales_returns_discount_mode',
+      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
+    ),
+    check(
+      'ck_sales_returns_percentuais',
+      sql`((surcharge_percent >= 0) AND (surcharge_percent <= 1000000)) AND ((discount_percent >= 0) AND (discount_percent <= 1000000)) AND ((product_surcharge_percent >= 0) AND (product_surcharge_percent <= 1000000)) AND ((product_discount_percent >= 0) AND (product_discount_percent <= 1000000)) AND ((service_surcharge_percent >= 0) AND (service_surcharge_percent <= 1000000)) AND ((service_discount_percent >= 0) AND (service_discount_percent <= 1000000))`,
+    ),
+    check(
+      'ck_sales_returns_valores_nao_negativos',
+      sql`(subtotal_cents >= 0) AND (surcharge_cents >= 0) AND (discount_cents >= 0) AND (total_cents >= 0) AND (product_subtotal_cents >= 0) AND (product_surcharge_cents >= 0) AND (product_discount_cents >= 0) AND (product_total_cents >= 0) AND (service_subtotal_cents >= 0) AND (service_surcharge_cents >= 0) AND (service_discount_cents >= 0) AND (service_total_cents >= 0) AND (rebate_cents >= 0)`,
+    ),
+    check('ck_sales_returns_desagio_completo', sql`(rebate_cents > 0) = (rebate_mode IS NOT NULL)`),
+    check(
+      'ck_sales_returns_desagio_modo',
+      sql`(rebate_mode IS NULL) OR ((rebate_mode)::text = ANY ((ARRAY['percent'::character varying, 'amount'::character varying])::text[]))`,
     ),
   ],
 )
