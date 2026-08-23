@@ -1177,6 +1177,110 @@ describe('2. omissão devolve vazio, nunca dado alheio', () => {
   })
 })
 
+describe('1b. as listas de apoio da 0058 — uma recortada, quatro compartilhadas', () => {
+  it('o CENTRO DE CUSTO não atravessa — nem na leitura, nem pelo UPDATE', async () => {
+    // O positivo antes do negativo: sem ele, um cenário vazio passaria por
+    // acidente, que é o modo de falha silenciosa desta bateria.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await centroDeCustoDeTeste(uva, 'Administrativo da uva')
+
+    const vistosPelaUva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cost_centers')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaUva).toContain(daUva)
+
+    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cost_centers')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaAbacaxi).not.toContain(daUva)
+
+    // `USING` da política de UPDATE. Desativar o centro de custo alheio tiraria
+    // do financeiro da outra empresa a conta para onde a despesa vai.
+    const alcancados = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query('UPDATE cost_centers SET active = false WHERE id = $1', [daUva])
+      return r.rowCount
+    })
+    expect(alcancados).toBe(0)
+
+    const aindaAtivo = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ active: boolean }>(
+        'SELECT active FROM cost_centers WHERE id = $1',
+        [daUva],
+      )
+      return rows[0]?.active
+    })
+    expect(aindaAtivo).toBe(true)
+  })
+
+  it('o DELETE também não alcança o centro de custo da outra empresa', async () => {
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await centroDeCustoDeTeste(uva, 'Só a uva apaga o que é dela')
+
+    const apagados = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query('DELETE FROM cost_centers WHERE id = $1', [daUva])
+      return r.rowCount
+    })
+    expect(apagados).toBe(0)
+
+    const sobreviveu = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query('SELECT 1 FROM cost_centers WHERE id = $1', [daUva])
+      return rows.length
+    })
+    expect(sobreviveu).toBe(1)
+  })
+
+  it('as outras QUATRO listas são compartilhadas — e isso é o desenho', async () => {
+    // O contraponto, e ele mede tanto quanto os negativos: município, banco,
+    // unidade e acabamento são dado do GRUPO. Se alguém lhes der `tenant_id`
+    // amanhã "por simetria", a lista some para quem não a cadastrou e o combo do
+    // cadastro de produto fica vazio na segunda empresa — com o RLS parecendo
+    // estar fazendo o certo. É o caso que reprova essa mudança.
+    const { abacaxi, uva } = banco.cenario
+    // Seis caracteres, porque `banks.code` é varchar(8) e o prefixo come um.
+    const marca = randomUUID().replaceAll('-', '').slice(0, 6)
+    // `ck_cities_ibge_code` exige SETE dígitos — a marca hexadecimal não serve.
+    const ibge = `9${Number.parseInt(marca, 16).toString().padStart(6, '0').slice(-6)}`
+
+    await banco.dono.query(`INSERT INTO cities (ibge_code, name, state) VALUES ($1, $2, 'SP')`, [
+      ibge,
+      `Cidade ${marca}`,
+    ])
+    await banco.dono.query(`INSERT INTO banks (code, name) VALUES ($1, $2)`, [
+      `B${marca}`,
+      `Banco ${marca}`,
+    ])
+    await banco.dono.query(
+      `INSERT INTO units_of_measure (code, name, is_length) VALUES ($1, $2, true)`,
+      [`U${marca}`, `Unidade ${marca}`],
+    )
+    await banco.dono.query(
+      `INSERT INTO finishes (code, name, application) VALUES ($1, $2, 'both')`,
+      [`A${marca}`, `Acabamento ${marca}`],
+    )
+
+    for (const empresa of [abacaxi, uva]) {
+      const contagens = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{
+          cidades: number
+          bancos: number
+          unidades: number
+          acabamentos: number
+        }>(
+          `SELECT (SELECT count(*)::int FROM cities            WHERE name LIKE $1) AS cidades,
+                  (SELECT count(*)::int FROM banks             WHERE name LIKE $1) AS bancos,
+                  (SELECT count(*)::int FROM units_of_measure  WHERE name LIKE $1) AS unidades,
+                  (SELECT count(*)::int FROM finishes          WHERE name LIKE $1) AS acabamentos`,
+          [`%${marca}`],
+        )
+        return rows[0]
+      })
+      expect(contagens).toEqual({ cidades: 1, bancos: 1, unidades: 1, acabamentos: 1 })
+    }
+  })
+})
+
 // --- 3. escrita em nome de outra empresa ---------------------------------------
 
 describe('3. escrita não atravessa a fronteira', () => {
@@ -1871,6 +1975,36 @@ describe('3. escrita não atravessa a fronteira', () => {
     })
     expect(erro.message.toLowerCase()).toContain('fk_order_fulfillments_item')
   })
+
+  it('INSERT de centro de custo para a OUTRA empresa é recusado', async () => {
+    // `WITH CHECK` da política de INSERT. Sem ele a abacaxi criaria uma conta de
+    // rateio dentro da uva, e a despesa da uva passaria a cair num centro que
+    // ninguém lá cadastrou.
+    const { abacaxi, uva } = banco.cenario
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(`INSERT INTO cost_centers (tenant_id, name) VALUES ($1, 'Intruso')`, [uva]),
+      ),
+    )
+    expect(erro.code).toBe('42501')
+  })
+
+  it('o mesmo nome de centro de custo existe nas DUAS empresas', async () => {
+    // O outro lado do índice único: ele leva `tenant_id` na frente, então
+    // "Administrativo" é de cada uma. Único GLOBAL aqui recusaria à segunda o
+    // nome que a primeira cadastrou — e a mensagem de erro contaria a ela que
+    // existe dado alheio com aquele nome.
+    const { abacaxi, uva } = banco.cenario
+    const nome = `Rateio ${randomUUID().slice(0, 8)}`
+    const naAbacaxi = await centroDeCustoDeTeste(abacaxi, nome)
+    const naUva = await centroDeCustoDeTeste(uva, nome)
+    expect(naAbacaxi).not.toBe(naUva)
+
+    // E dentro da MESMA empresa o segundo é recusado pelo banco, não pelo
+    // handler: duas telas gravando ao mesmo tempo passam as duas pelo SELECT.
+    const erro = await capturar(() => centroDeCustoDeTeste(abacaxi, nome))
+    expect(erro.code).toBe('23505')
+  })
 })
 
 // --- 4. a aplicação não desliga nem burla a política --------------------------
@@ -2083,6 +2217,21 @@ async function varianteNova(produto: string): Promise<string> {
  * O cliente sai de `partners`, que é cadastro do GRUPO — a FK aponta para lá e
  * não para nada recortado, então serve às duas empresas.
  */
+/**
+ * Um centro de custo da empresa, semeado pelo DONO — o único caminho que
+ * atravessa a política de propósito, para que o caso negativo tenha o que não
+ * enxergar.
+ */
+async function centroDeCustoDeTeste(empresa: string, nome: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO cost_centers (tenant_id, name) VALUES ($1, $2) RETURNING id`,
+      [empresa, nome],
+    )
+    return rows[0]?.id as string
+  })
+}
+
 /** Uma condição de pagamento com uma parcela, semeada pelo DONO. */
 async function condicaoDeTeste(empresa: string, nome: string): Promise<string> {
   return comEmpresa(banco.dono, empresa, async (cliente) => {

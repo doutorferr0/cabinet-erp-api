@@ -172,6 +172,20 @@ export const TABELAS_POR_EMPRESA = [
   'stock_transfer_items',
   'inventory_counts',
   'inventory_count_items',
+  // LISTAS DE APOIO com estrutura própria (0058). Cinco tabelas entraram e SÓ
+  // ESTA é por empresa — repare no que ficou de fora, porque é a decisão da
+  // migração.
+  //
+  // `cities`, `banks`, `units_of_measure` e `finishes` são GLOBAIS, como
+  // `catalog_lookups` e `products`: município e banco são dado público nacional,
+  // unidade e acabamento são vocabulário do grupo. Duas empresas da mesma
+  // organização que discordassem do código IBGE de Sorocaba teriam um defeito,
+  // não uma configuração — e RLS ali esconderia a lista de quem precisa dela.
+  //
+  // `cost_centers` é a exceção pela mesma evidência que decidiu `works` na
+  // `0027`: no legado ela tem `Emp_codigo` e é o rateio contábil de QUEM PAGA.
+  // Centro de custo da empresa A não significa nada na B.
+  'cost_centers',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

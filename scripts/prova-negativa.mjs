@@ -205,8 +205,36 @@ const MODOS = [
   // em que a base trouxer tabela que interaja com estas quatro, a soma acerta na
   // véspera e erra calada no dia seguinte — e o erro entra como piso, que é o
   // lugar onde ninguém mais olha.
-  { modo: 'rls-off', piso: 43 },
-  { modo: 'sem-force', piso: 61 },
+  // Re-medido MAIS UMA VEZ, com a `0058` (listas de apoio com estrutura própria)
+  // sobre a `main` que já tinha a `0060`: 42 → 45 e 54 → 57. **Entraram CINCO
+  // casos e só TRÊS sobem o piso**, e a diferença é o que a sabotagem sabe
+  // fazer: sobem os que dependem do recorte de `cost_centers` (leitura + UPDATE ·
+  // DELETE · INSERT em nome da outra empresa). Os outros dois continuam verdes
+  // com o RLS desligado, por motivos OPOSTOS — "o mesmo nome nas duas empresas"
+  // é recusado pelo índice único, que não é política; e "as outras quatro listas
+  // são compartilhadas" mede a AUSÊNCIA de recorte em `cities`, `banks`,
+  // `units_of_measure` e `finishes`, que desligar o RLS não muda. Esse último é o
+  // caso que reprova quem lhes der `tenant_id` amanhã por simetria.
+  //
+  // **Medido de novo a CADA rebase, nunca somado:** esta branch já mediu 40/50
+  // contra a `main` de antes da `0047`, 41/51 contra a de antes da `0062` e
+  // 43/55 contra a de antes da `0060`. O delta próprio é sempre +3 por modo, e
+  // ainda assim o número final muda toda vez — é o que "o piso é serial"
+  // significa na prática.
+  //
+  // Medido de novo com a `0058` sobre a `main` que já tinha a `0042`
+  // (documentos de estoque): 44 → 46 e 62 → 64. **Cinco casos novos, DOIS pontos
+  // por modo aqui** — e a diferença entre este par e o +3 das medições
+  // anteriores desta mesma branch é a prova de que o piso é SERIAL: os casos são
+  // os mesmos, o que mudou foi o vizinho. Sobem os que dependem do recorte de
+  // `cost_centers`; não sobem "o mesmo nome nas duas empresas" (índice único,
+  // não política) nem "as outras quatro listas são compartilhadas" (mede a
+  // AUSÊNCIA de recorte em `cities`, `banks`, `units_of_measure` e `finishes`).
+  //
+  // Esta branch mediu 40/50, 41/51, 43/55, 45/57 e agora 46/64, sempre com o
+  // MESMO diff. Somar o próprio delta ao número do vizinho acertaria por sorte.
+  { modo: 'rls-off', piso: 46 },
+  { modo: 'sem-force', piso: 64 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
