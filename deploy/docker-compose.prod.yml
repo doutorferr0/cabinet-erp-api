@@ -6,6 +6,39 @@
 #   papel de runtime) → api (runtime, sem BYPASSRLS) → cloudflared.
 name: cabinet
 
+# Ambiente das duas tarefas de backup — uma âncora, não duas cópias: o dia em que
+# `BACKUP_DESTINO` divergir entre o agendado e o manual, o restore vai procurar o
+# arquivo na pasta em que o backup não escreveu.
+x-ambiente-backup: &ambiente-backup
+  # O papel do backup ignora RLS (BYPASSRLS) e não escreve nada. Com o runtime ou
+  # com o dono, o dump sairia VAZIO e com exit 0 — ver o cabeçalho de backup.sh.
+  DATABASE_URL_BACKUP: 'postgres://cabinet_backup:${CABINET_BACKUP_PASSWORD:?defina no .env}@postgres:5432/cabinet'
+  # Aspas obrigatórias: sem elas o "ex: " da mensagem de erro é lido como
+  # mapeamento YAML e o compose recusa o arquivo inteiro.
+  BACKUP_DESTINO: '${BACKUP_DESTINO:?defina no .env — ex R2:cabinet-backups/producao}'
+  BACKUP_RETENCAO_DIARIA: ${BACKUP_RETENCAO_DIARIA:-7}
+  BACKUP_RETENCAO_SEMANAL: ${BACKUP_RETENCAO_SEMANAL:-4}
+  BACKUP_DIA_SEMANAL: ${BACKUP_DIA_SEMANAL:-0}
+  BACKUP_CRON: ${BACKUP_CRON:-17 3 * * *}
+  BACKUP_ESTADO: /var/lib/cabinet
+  BACKUP_IDADE_MAXIMA: ${BACKUP_IDADE_MAXIMA:-172800}   # 48h, lido pelo healthcheck
+  # Senhas para o `restaurar.sh` recriar os papéis que o dump referencia e não
+  # carrega (pg_dump de um banco não inclui papéis, que são do cluster).
+  CABINET_OWNER_PASSWORD: ${CABINET_OWNER_PASSWORD:?}
+  CABINET_RUNTIME_PASSWORD: ${CABINET_RUNTIME_PASSWORD:?}
+  CABINET_BACKUP_PASSWORD: ${CABINET_BACKUP_PASSWORD:?}
+  # rclone lê remote inteiro do ambiente: RCLONE_CONFIG_<NOME>_<CHAVE>. Assim não
+  # existe rclone.conf com segredo dentro da imagem nem montado da VM.
+  RCLONE_CONFIG_R2_TYPE: s3
+  RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+  RCLONE_CONFIG_R2_REGION: auto
+  RCLONE_CONFIG_R2_ENDPOINT: ${R2_ENDPOINT:?defina no .env}
+  RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?defina no .env}
+  RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?defina no .env}
+  # O token de R2 com escopo de UM bucket não pode listar buckets; sem isto o
+  # rclone tenta o HEAD do bucket antes de escrever e leva 403 no primeiro envio.
+  RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -15,6 +48,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_SUPER_PASSWORD:?defina no .env}
       POSTGRES_DB: cabinet
       CABINET_OWNER_PASSWORD: ${CABINET_OWNER_PASSWORD:?defina no .env}
+      # Lido pelo preparar-banco.sh na criação do volume — o papel de leitura
+      # total (BYPASSRLS) que o pg_dump usa. Banco JÁ em pé não passa por aqui:
+      # ver "Papel de backup num banco já em pé" no README.
+      CABINET_BACKUP_PASSWORD: ${CABINET_BACKUP_PASSWORD:?defina no .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./preparar-banco.sh:/docker-entrypoint-initdb.d/10-preparar-banco.sh:ro
@@ -53,6 +90,57 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Backup sob demanda: roda e sai, o mesmo formato do `migrate`. Vive num
+  # profile para não subir junto com o `up` — quem agenda é o `backup-cron`.
+  #   docker compose -f docker-compose.prod.yml run --rm backup
+  # E é o mesmo container que restaura (`run --rm backup restaurar.sh ultimo`),
+  # de propósito: o caminho de volta não pode depender de ferramenta que só
+  # existe na máquina de quem escreveu o backup.
+  backup:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    image: cabinet-backup:prod
+    profiles: ['tarefas']
+    environment: *ambiente-backup
+    volumes:
+      - backup-estado:/var/lib/cabinet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  # O cron. Fica de pé só para acordar; o trabalho continua sendo um processo que
+  # roda e sai. Sem socket do Docker montado — container que pode falar com o
+  # daemon é root na VM, e um agendador de backup não precisa disso.
+  backup-cron:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    image: cabinet-backup:prod
+    command: ['agendador.sh']
+    environment: *ambiente-backup
+    volumes:
+      - backup-estado:/var/lib/cabinet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    # Backup que parou de rodar não avisa: some do log, e silêncio parece
+    # sossego. Aqui, passar de BACKUP_IDADE_MAXIMA (48h) sem sucesso vira
+    # `unhealthy` no `docker compose ps`. Fica unhealthy até o PRIMEIRO backup
+    # — é o correto: ainda não provou nada.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test -f /var/lib/cabinet/ultimo-sucesso &&
+          test $$(( $$(date +%s) - $$(stat -c %Y /var/lib/cabinet/ultimo-sucesso) ))
+               -lt $${BACKUP_IDADE_MAXIMA:-172800}
+      interval: 15m
+      timeout: 10s
+      retries: 2
+      start_period: 1m
+
   cloudflared:
     # Sem tag `latest` de propósito: atualização de conector é decisão, não acaso.
     image: cloudflare/cloudflared:2026.8.2
@@ -63,3 +151,7 @@ services:
 
 volumes:
   pgdata:
+  # Só a marca do último sucesso. O dump NÃO mora aqui: ele é apagado no `trap`
+  # do backup.sh assim que sobe. Cópia dos dados de todas as empresas parada no
+  # disco da VM é o vazamento que o backup existia para evitar.
+  backup-estado:
