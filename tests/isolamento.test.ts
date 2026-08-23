@@ -238,9 +238,10 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('os cadastros de APOIO não atravessam — inclusive a árvore do plano de contas', async () => {
-    // Os cinco da `0037`. O plano de contas ganha atenção extra porque é a
-    // SEGUNDA tabela por empresa que aponta para si mesma: aqui o que se prova é
-    // o recorte da árvore INTEIRA — raiz e folha —, e não só da linha.
+    // Os quatro da `0063`, mais as duas da `0048` que este trilho CONSOME. O
+    // plano de contas ganha atenção extra porque é a SEGUNDA tabela por empresa
+    // que aponta para si mesma: aqui o que se prova é o recorte da árvore
+    // INTEIRA — raiz e folha —, e não só da linha.
     const { abacaxi, uva, financeiroAbacaxi, financeiroUva } = banco.cenario
 
     const vistos = async (empresa: string) =>
@@ -249,13 +250,23 @@ describe('1. recorte entre empresas', () => {
           const { rows } = await cliente.query<{ id: string }>(`SELECT id FROM ${tabela}`)
           return rows.map((r) => r.id).sort()
         }
+        // `payment_term_installments` é da `0048` e tem PK NATURAL
+        // (`tenant_id, payment_term_id, number`) — não há coluna `id` para
+        // pedir, e é isso que a distingue das outras cinco. A chave visível é o
+        // par, e é ele que serve de identidade aqui.
+        const linhasDaCondicao = async () => {
+          const { rows } = await cliente.query<{ chave: string }>(
+            `SELECT payment_term_id || ':' || number AS chave FROM payment_term_installments`,
+          )
+          return rows.map((r) => r.chave).sort()
+        }
         return {
           tiposDeDocumento: await consulta('document_types'),
           modos: await consulta('payment_modes'),
           contas: await consulta('chart_of_accounts'),
           centros: await consulta('cost_centers'),
           condicoes: await consulta('payment_terms'),
-          linhasDaCondicao: await consulta('payment_term_installments'),
+          linhasDaCondicao: await linhasDaCondicao(),
         }
       })
 
