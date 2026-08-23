@@ -75,6 +75,19 @@ export const TABELAS_POR_EMPRESA = [
   'service_tenant',
   'quote_service_items',
   'order_service_items',
+  // Pagamento (0048). A CONDIÇÃO é por empresa — ao contrário de `services`, que
+  // é da organização —, porque o legado a discrimina por `Emp_codigo` e porque
+  // ela governa dinheiro que é da empresa. `installment_policy` é a primeira
+  // tabela SINGLETON por empresa do schema: a PK é só `tenant_id`, e é ela que
+  // faz o `PUT` do contrato ser substituição sem guarda na aplicação.
+  //
+  // As parcelas da condição e as dos documentos levam a chave COMPOSTA, que é o
+  // que impede o plano de uma empresa de pender do documento da outra.
+  'payment_terms',
+  'payment_term_installments',
+  'installment_policy',
+  'quote_installments',
+  'order_installments',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

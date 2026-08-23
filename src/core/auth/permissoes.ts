@@ -79,6 +79,18 @@ export const PERMISSOES = [
   // mundo. Nenhum template de fábrica a concede.
   'depositos:gerenciar',
   'lookups:gerenciar',
+  // O PAGAMENTO da empresa: condições e os três limites de parcelamento
+  // (`/api/payment-terms`, `/api/installment-policy`). Separada de
+  // `orcamento:editar` porque são poderes diferentes — escolher a condição num
+  // documento é o dia a dia de quem vende; MUDAR o teto de parcelas, o mínimo da
+  // parcela ou o piso para parcelar muda o que todo vendedor da empresa pode
+  // oferecer, e é decisão de quem responde pelo caixa.
+  //
+  // Nenhum template de fábrica a concede, pelo mesmo critério de
+  // `depositos:gerenciar`: `Proprietário` e `Administrador` alcançam por
+  // `grants_all`, e `Operação completa` vende sem redesenhar a política de
+  // crédito da casa.
+  'pagamento:gerenciar',
   // --- quem dá acesso a quem ---
   'colaboradores:gerenciar',
   // --- o que ninguém além do papel de sistema alcança (ver abaixo) ---

@@ -99,7 +99,34 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * Vazio hoje, e medido: em 2026-08-22 as 87 operações foram batidas com corpo e
  * query gerados do contrato e nenhuma respondeu 501.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  ListServices:
+    'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
+  CreateService:
+    'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
+  UpdateService:
+    'web#308 publicou a rota de servico e o handler nao existe. A 0034 ja criou services/service_tenant/quote_service_items/order_service_items — falta a camada HTTP. Dono: issue #101.',
+  GetAbcCurveReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetBirthdaysReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetProductsSoldReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetProfessionalRankingReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetQuoteVsStockReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetSalesComparisonReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetSalespersonReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetStockAgingReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetStockValuationReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+  GetSupplierMovementReport:
+    'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']

@@ -531,7 +531,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Proposto. Orçamentos da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `expiresAt`, `customerName` e `projectName`; fora da lista é 400. */
+        /** @description Proposto. Orçamentos da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `expiresAt`, `customerName`, `projectName`, `workName`; fora da lista é 400. */
         get: operations["ListQuotes"];
         put?: never;
         /** @description Proposto. Cria orçamento na empresa ativa. O número é atribuído aqui. */
@@ -958,7 +958,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Proposto. Pedidos de venda da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `customerName` e `projectName`; fora da lista é 400. */
+        /** @description Proposto. Pedidos de venda da empresa ativa. `sortBy` aceita `number`, `issuedAt`, `customerName`, `projectName`, `workName`; fora da lista é 400. */
         get: operations["ListOrders"];
         put?: never;
         /** @description Proposto. Cria pedido direto, sem orçamento de origem. O número é atribuído aqui, na mesma sequência global do grupo. */
@@ -1015,6 +1015,63 @@ export interface paths {
         put?: never;
         /** @description Proposto. Converte o orçamento em pedido de venda. No legado a conversão era troca de `Ven_Tipo` no mesmo registro; aqui são dois agregados, então converter é COPIAR — cabeçalho, ambientes e itens, com o preço congelado no momento da conversão. O orçamento fica intacto e rastreável por `OrderDto.quoteId`. Orçamento cancelado é 409, e converter duas vezes também: pedido em duplicata é o erro que o operador não vê até a compra sair dobrada. */
         post: operations["CreateOrderFromQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O cadastro de SERVIÇOS da empresa ativa — instalação, projeto, entrega: o que a Vertz cobra à parte do material. É o item #7 dos cadastros do comparativo Softlux, e no legado ele é a tabela `Servicos` (16 colunas).
+         *
+         *     **Serviço não é produto, e a diferença não é de nomenclatura.** O legado já os separa em tabelas próprias, e a razão aparece nas colunas: serviço não tem variante (acabamento × tamanho), não tem saldo, não entra no kardex, e tem duas coisas que produto nenhum tem — o percentual do eletricista, que é quanto da linha vai para quem instala, e o código do serviço na NFS-e, que é outro documento fiscal. Metê-lo em `/api/products` obrigaria toda variante, todo saldo e todo movimento a carregar um `isService` que nunca é verdadeiro.
+         *
+         *     **`GrupoProduto` do legado guarda 1000 = SERVIÇOS e 1001 = FRETE como pseudo-produtos** — a gambiarra que existia para o serviço caber na tela de produto. Aqui ela não se repete: o grupo continua sendo campo do serviço (`productGroup`), e o serviço tem família própria.
+         *
+         *     **Não publica `filters` de propósito.** O filtro estruturado é opt-in por recurso e cobra whitelist dos dois lados; o cadastro de serviço de uma empresa é lista curta (198 linhas em `ISSQNServicos`, ordem de grandeza parecida no cadastro), e `q` mais `sortBy` respondem o que a tela pergunta. Ele entra no dia em que uma tela precisar, e aí com whitelist escrita.
+         */
+        get: operations["ListServices"];
+        put?: never;
+        /**
+         * @description Proposto. Cria um serviço na empresa ativa.
+         *
+         *     **Papel: `operator-full` ou superior**, a mesma linha de corte de `products` e `catalog-lookups`. O critério não é o de estoque nem o de atendimento: é o de quem mexe no CATÁLOGO que os documentos de todo mundo vão congelar. Preço de serviço errado entra em orçamento novo até alguém notar, e o percentual do eletricista errado vira pagamento errado a quem instalou.
+         *
+         *     409 quando `code` já existe na empresa, e quando não há empresa ativa na sessão.
+         */
+        post: operations["CreateService"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Proposto. Substitui o serviço INTEIRO; desativar é `active: false`.
+         *
+         *     **Não há DELETE** — nem aqui nem em lugar nenhum do contrato. Serviço apagado deixaria linha de orçamento e de pedido apontando para cadastro inexistente, e o documento já congelou a descrição e o preço justamente para não depender dele. Desativação lógica é o padrão 8, e aqui ela também é integridade referencial.
+         *
+         *     **Não há GET por id**, pela razão que já valeu para o depósito e para o motivo de perda: o `ServiceDto` é PLANO — sem sub-recurso, sem variante, sem coleção embutida — então a LINHA da listagem já é o registro inteiro, e um caminho de detalhe seria uma requisição para buscar o que a tela tem na mão. Quando o cadastro ganhar sub-recurso (tributação por município, que o legado tem em `TributacaoServico`), o detalhe entra junto com ele.
+         *
+         *     **Alterar o preço aqui NÃO reescreve documento nenhum.** `QuoteServiceItemDto` congela `description`, `unitPriceCents` e `electricianPercent` na emissão, pelo mesmo motivo que `QuoteItemDto` congela os do produto. `priceLocked` é sobre a próxima linha a ser INSERIDA, não sobre as que já existem.
+         */
+        put: operations["UpdateService"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1099,6 +1156,279 @@ export interface paths {
          *     **O inverso não está publicado** — o inventário de um depósito (todas as variantes que ele guarda) é outra pergunta, com outra tela e outra paginação, e nenhuma das duas existe ainda. Publicar consulta sem consumidor é dívida dos dois lados.
          */
         get: operations["ListStockBalances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-terms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As CONDIÇÕES DE PAGAMENTO da empresa ativa — `Forma_Pagamento` do legado (16 linhas, `Emp_codigo` na coluna), com as parcelas embutidas.
+         *
+         *     **As parcelas viajam DENTRO da condição, e não em sub-recurso.** É o argumento do `QuoteDetailDto`, um nível abaixo: `Forma_Pagamento_Parcela` tem PK `(Fpg_codigo, Fpp_parcela)` — a parcela não tem identidade fora da condição —, e gravar linha a linha faria um `Gravar` virar N requisições sem transação entre elas, deixando meio plano no banco quando a terceira falhasse.
+         *
+         *     **Por isso também não há detalhe por id nesta família.** A coleção é um punhado de linhas por empresa e a listagem já entrega as parcelas inteiras; um `GET /{id}` devolveria a segunda cópia do que a listagem acabou de dar. Mesmo desenho de `/api/catalog-lookups` e `/api/stock-locations`.
+         *
+         *     **E não é lista de apoio.** `catalog_lookups` guarda `kind`/`name`/`active` e nada mais; condição de pagamento carrega parcela, dias e percentual. Enfiá-la lá daria o rótulo sem os dados que decidem o vencimento — a regra do ADR-011 (`kind` novo é linha no servidor, nunca PR de contrato) vale nos dois sentidos: o que carrega dado não vira `kind`.
+         *
+         *     **Não publica `filters` de propósito**, pela razão de `/api/stock-locations`: sobre um punhado de linhas que já vieram inteiras, o filtro estruturado seria parâmetro sem consumidor, cobrando whitelist dos dois lados.
+         */
+        get: operations["ListPaymentTerms"];
+        put?: never;
+        /**
+         * @description Proposto. Cria uma condição de pagamento na empresa ativa.
+         *
+         *     **Papel: `admin` ou superior — e é INTERINO.** Mesma linha de corte que pôs `/api/stock-locations` acima de `/api/variants`: parcelar não é operação de atendimento, é a regra que decide o que TODO vendedor pode oferecer, e um plano errado sai em documento assinado antes de alguém notar. Vira permissão nomeada quando o modelo por AÇÃO (api#84) entregar; até lá o papel é o piso, porque a matriz é por papel.
+         *
+         *     400 quando o plano não fecha — os modos estão em `PaymentTermInstallmentWriteRequest`, e nenhum deles é aparado em silêncio. Mais parcelas que o teto da empresa é 400 com `type` PRÓPRIO (`urn:cabinet:erro:parcelas-acima-do-teto`): a tela recorta o formulário pelo número que cabe, e para isso precisa distinguir esse caso dos erros de campo.
+         *
+         *     409 quando a empresa já tem condição com o mesmo `name`: no legado a PK é `(Fpg_codigo, Fpg_descricao)`, e nome repetido num combo é escolha que não dá para fazer certo — as duas linhas parecem a mesma para quem escolhe.
+         */
+        post: operations["CreatePaymentTerm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-terms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * @description Proposto. `PUT` substitui a condição INTEIRA, **parcelas junto**: a lista que vier no corpo passa a ser a lista, e a que não veio é apagada. Corpo parcial não preserva parcela.
+         *
+         *     **Alterar a condição NÃO reescreve documento já gravado.** O orçamento e o pedido CARIMBAM o plano deles (`paymentInstallments`) e a política vigente (`installmentPolicy`) no momento da gravação; o que muda aqui vale do próximo documento em diante. É o que o legado faz ao copiar `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela` para a linha da `Venda` em vez de ler os parâmetros na hora de imprimir. A alternativa — derivar o plano na leitura — mudaria a data de vencimento de parcela que o cliente já recebeu, e o sintoma seria um documento reimpresso diferente de si mesmo.
+         *
+         *     404 quando o `id` não é condição da empresa ativa: do ponto de vista de quem pergunta, ela não está lá. 409 no `name` repetido, como no `POST`.
+         *
+         *     **Não há `DELETE`** — aqui nem em lugar nenhum do contrato. Condição usada por documento antigo não pode sumir; `active: false` a tira do combo e deixa o passado legível (padrão 8).
+         */
+        put: operations["UpdatePaymentTerm"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/installment-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os três limites que governam o parcelamento na empresa ativa: `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela` do legado. Na tela da Vertz eles valem R$ 100, R$ 50 e 6×.
+         *
+         *     **São CONFIG, e o ponto da operação é esse.** Aqueles três números são os da instalação da Vertz, não a regra do produto — escrevê-los como constante faria toda empresa que entrar depois herdar o limite de uma, e o dia em que uma delas parcelar em 10× viraria mudança de código.
+         *
+         *     **Singleton por empresa: não há `POST`, não há id.** A política existe sempre. Empresa sem linha gravada lê o PADRÃO do servidor (os três do legado), e não 404: obrigar cada tela a tratar "ainda não configurado" como estado próprio inventaria um terceiro caso que não existe na operação.
+         */
+        get: operations["GetInstallmentPolicy"];
+        /**
+         * @description Proposto. Grava os três limites da empresa ativa. `PUT` num singleton: substitui os três, e os três são obrigatórios.
+         *
+         *     **Papel: `admin` ou superior**, pelo mesmo motivo de `CreatePaymentTerm` — só que um nível acima em alcance: isto não descreve UMA condição, descreve o que todas elas podem ser.
+         *
+         *     400 quando `maxInstallments` é menor que 1, ou quando algum valor é negativo. Zero em `minTotalToInstallCents` é legítimo e quer dizer "parcela qualquer valor".
+         *
+         *     **Mudar a política não reescreve documento gravado** — ver `UpdatePaymentTerm`: o carimbo em `QuoteDetailDto.installmentPolicy` é o que preserva a regra sob a qual cada documento foi feito.
+         */
+        put: operations["UpdateInstallmentPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/abc-curve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. **Curva ABC — quais produtos fazem 80% do faturamento.** A ordem canônica é faturamento decrescente, e é a única em que a curva significa alguma coisa: `cumulativePercent` é acumulado, e acumulado sobre outra ordem é outro número.
+         *
+         *     **Por isso a classe e o acumulado não saem da ordem PEDIDA, e sim da canônica.** O relatório aceita `sortBy` porque a tela é exportável e quem exporta reordena — mas `abcClass` e `cumulativePercent` de cada linha continuam os mesmos em qualquer ordem, calculados sobre o período inteiro antes de paginar. Se dependessem da ordem pedida, ordenar por descrição produziria um acumulado alfabético — que não significa nada e tem exatamente a mesma aparência.
+         *
+         *     Entram as linhas de PEDIDO (`orders`) ativo com `issuedAt` no período; orçamento não é venda.
+         */
+        get: operations["GetAbcCurveReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/products-sold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Produto vendido por quantidade ou por valor, no período.** É o relatório mais pedido da operação, e os dois eixos discordam de propósito: o parafuso lidera em quantidade e não paga a conta; a cozinha inteira lidera em valor e sai uma vez por mês. Trocar o eixo por `sortBy` é a PERGUNTA mudando, não um detalhe de apresentação — e é por isso que o relatório existe separado da curva ABC, que responde a uma só. */
+        get: operations["GetProductsSoldReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/sales-comparison": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Comparativo de valor de vendas entre períodos.** O servidor devolve a série JÁ COMPARADA (cada linha com o valor do período anterior ao lado) em vez de mandar a série crua e deixar a tela subtrair: com paginação, a linha do topo da página 2 não tem a anterior à mão, e a tela mostraria a primeira variação de cada página em branco. **Períodos sem venda aparecem com zero** — buraco na série é informação, e omitir a linha faz o gráfico ligar julho em setembro como se agosto não existisse. */
+        get: operations["GetSalesComparisonReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/salesperson-performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Demonstrativo por atendente — mensal, trimestral ou semestral.** Traz orçamento e pedido na MESMA linha porque a pergunta da gerência não é "quanto vendeu" e sim "quanto do que ele atendeu virou venda": o atendente que emite 4 orçamentos e fecha 3 é outro profissional do que emite 90 e fecha 4, e os dois podem faturar igual. */
+        get: operations["GetSalespersonReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/professional-ranking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Ranking de profissional — quem indica quanto.** Ordenado por faturamento decrescente. **Só entram pedidos COM profissional**: a linha "sem indicação" seria a maior de todas em toda loja e enterraria o ranking que o relatório existe para mostrar — e é por isso que o `summary` daqui fala de "faturamento COM profissional" e não bate com o total de vendas da empresa, o que é correto e precisa estar escrito. */
+        get: operations["GetProfessionalRankingReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/supplier-movement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. **Movimentação por fornecedor.** É o número que se leva para a mesa de negociação: quanto se vendeu do que ele fornece, no período. Agrega pelo fornecedor CONGELADO na linha do documento e não pelo cadastro atual do produto — trocar o fornecedor de um item hoje reescreveria a história da negociação do ano passado.
+         *
+         *     **É o ÚNICO relatório que responde por fornecedor, e por falta de fonte e não por escolha:** o cadastro de produto não guarda fornecedor — quem guarda é a LINHA do documento, congelada na emissão. Por isso `supplierId` não existe nos relatórios de estoque: publicá-lo lá devolveria vazio e pareceria "este fornecedor não tem nada em estoque".
+         */
+        get: operations["GetSupplierMovementReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/stock-valuation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Estoque atual valorizado.** Foto do agora, sem período — por isso `from`/`to` não existem aqui e `asOf` existe. Ordenado por valor decrescente. O saldo é o da EMPRESA ativa (`product_tenant`), e o preço também: o mesmo produto vale diferente em duas empresas do grupo, e é isso que o relatório tem de mostrar. */
+        get: operations["GetStockValuationReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/stock-aging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Quantidade, dias sem venda e última venda — o dinheiro parado na prateleira.** Ordenado por `daysWithoutSale` decrescente, com os que NUNCA venderam no fim e não no começo: eles não têm dias a contar, e pô-los no topo enterraria os que já venderam e pararam, que é onde mora a decisão de queima de estoque. Só itens com saldo, salvo `includeZero`. */
+        get: operations["GetStockAgingReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/quote-vs-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Orçamento × estoque — o que já foi prometido contra o que existe em casa.** Só orçamentos ATIVOS (cancelado não promete nada) e só linhas com variante do catálogo: item digitado livre não tem saldo com que comparar. Ordenado por falta decrescente. **A soma dos orçamentos não desconta o que já virou pedido** — e isso é deliberado: o pedido consome estoque por conta própria, e abater aqui esconderia o compromisso duas vezes. */
+        get: operations["GetQuoteVsStockReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/birthdays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. **Aniversariantes do mês.** Lê `birthDate` do parceiro (pessoa física) e só entram os VINCULADOS à empresa ativa e ativos — parceiro do grupo sem vínculo com esta empresa não é cliente desta loja, e a lista de aniversário é a lista de quem se liga. Ordenado por dia do mês. Sem período: a pergunta é sempre um mês inteiro, e é por isso que o parâmetro é `month` e não `from`/`to`. */
+        get: operations["GetBirthdaysReport"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1555,13 +1885,18 @@ export interface components {
          *     | `urn:cabinet:erro:vinculo-ja-existe` | 409 | `Vínculo já existe` | `POST` de vínculo que já existe — o caminho de mudar é o `PUT` |
          *     | `urn:cabinet:erro:papel-de-sistema` | 409 | `Papel de sistema` | tentativa de alterar ou desativar `owner`/`admin`, que toda organização tem e ninguém edita. 409 e não 403: quem pede TEM a permissão de gerenciar papéis — o que recusa é o RECURSO, não o pedinte, e um 403 aqui mandaria o admin procurar uma permissão que não existe. URN própria porque a tela tem o que fazer com ela: esconder `Alterar` na linha do papel de sistema |
          *     | `urn:cabinet:erro:pedido-ja-convertido` | 409 | `Pedido já gerado` | o orçamento já virou pedido. URN própria porque a tela tem uma ação para ela — abrir o pedido que existe. Sem discriminador, o operador tenta de novo e a compra sai dobrada |
+         *     | `urn:cabinet:erro:valor-nao-parcelavel` | 400 | `Valor não parcelável` | o total do documento não alcança `minTotalToInstallCents` e a condição escolhida tem mais de uma parcela. URN própria porque a tela tem UMA saída clara: oferecer só as condições de parcela única — sem o discriminador ela mostraria a mesma lista e o operador tentaria a segunda condição, que falha igual |
+         *     | `urn:cabinet:erro:parcelas-acima-do-teto` | 400 | `Parcelas acima do teto` | mais parcelas que `maxInstallments` da empresa. Vale nos DOIS lados: cadastrar a condição e escolhê-la no documento. A saída da tela é diferente da de cima — aqui o recorte é por número de parcelas, não por valor |
+         *     | `urn:cabinet:erro:parcela-abaixo-do-minimo` | 400 | `Parcela abaixo do mínimo` | alguma parcela do plano ficaria abaixo de `minInstallmentCents`. É o limite que corta na prática, e o único dos três que depende do TOTAL e do número de parcelas ao mesmo tempo: a mesma condição passa num documento e falha no outro, então a tela não consegue prevê-lo filtrando o combo — ela precisa da recusa nomeada para explicar por que aquela condição não serve PARA ESTE documento |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
          *
          *     O 409 de nome repetido em `/api/catalog-lookups` fica no `about:blank` de propósito: a tela não tem saída própria a oferecer — quem inclui pelo `+...` corrige o nome ali mesmo.
+         *
+         *     **Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -2077,8 +2412,13 @@ export interface components {
             /** @description Código do produto NO fornecedor — a língua em que o item é pedido. */
             supplierCode?: string | null;
             supplierDescription?: string | null;
-            /** @description Grupo de produto. */
+            /** @description Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa. */
             productGroup?: string | null;
+            /**
+             * Format: uuid
+             * @description Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.
+             */
+            productGroupId?: string | null;
             /** @description Tipo da peça — kind `TIPO_PECA`. */
             pieceType?: string | null;
             /**
@@ -2135,10 +2475,119 @@ export interface components {
             /** @description Código do produto NO fornecedor — a língua em que o item é pedido. */
             supplierCode?: string | null;
             supplierDescription?: string | null;
-            /** @description Grupo de produto. */
+            /** @description Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa. */
             productGroup?: string | null;
+            /**
+             * Format: uuid
+             * @description Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.
+             */
+            productGroupId?: string | null;
             /** @description Tipo da peça — kind `TIPO_PECA`. */
             pieceType?: string | null;
+        };
+        /**
+         * @description Proposto. Linha da ABA SERVIÇOS do documento — a seção que o comparativo (02-vendas) apontou como faltando, e que no legado é `VendaServico` (4.450 linhas; `Orcamento_servico_det` e `pedido_servico_det` existem no schema e estão ZERADAS, então quem descreve a operação real é `VendaServico`).
+         *
+         *     Coleção SEPARADA de `items`, e não um item com flag: as duas linhas não têm as mesmas colunas. Serviço não tem acabamento, tamanho, unidade, fornecedor nem código no fornecedor, e tem percentual de eletricista, que produto nenhum tem. Uma coleção só obrigaria metade dos campos a serem `null` conforme a outra metade — e o total do documento é a soma das DUAS, calculada pelo servidor.
+         *
+         *     Como em `QuoteItemDto`, descrição e preço são SNAPSHOT da emissão: corrigir o cadastro não pode reescrever documento fechado.
+         */
+        QuoteServiceItemDto: {
+            /**
+             * Format: int32
+             * @description Coluna `Item`.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).
+             */
+            environmentCode?: string | null;
+            /**
+             * Format: uuid
+             * @description Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).
+             */
+            serviceId?: string | null;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /**
+             * Format: double
+             * @description Até 3 casas.
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Valor unitário congelado, em centavos.
+             */
+            unitPriceCents: number;
+            /**
+             * Format: int32
+             * @description Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.
+             *
+             *     **O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description Percentual do eletricista congelado na emissão — o do cadastro, ou o override que a escrita mandou. Nunca `null` na leitura: o servidor já resolveu a herança, e devolver `null` obrigaria quem lê a refazer a conta contra um cadastro que pode ter mudado desde então.
+             */
+            electricianPercent: number;
+            /**
+             * Format: int64
+             * @description Quanto desta linha é do instalador, em centavos — `VenSer_VlEletricista` do legado. Calculado pelo servidor: a escrita não manda.
+             *
+             *     Ele é campo, e não conta que quem lê refaz, porque é o número que vira PAGAMENTO (`acerto_eletrecistas_servicos`). Recalcular no cliente daria um arredondamento por cliente sobre uma linha que alguém recebe.
+             */
+            electricianAmountCents: number;
+            /**
+             * Format: int64
+             * @description Valor da linha. Calculado pelo servidor — a escrita não manda.
+             */
+            totalCents: number;
+        };
+        /** @description Proposto. Linha da aba Serviços na escrita. Sem `totalCents` nem `electricianAmountCents`: quem calcula é o servidor. */
+        QuoteServiceItemWriteRequest: {
+            /**
+             * Format: int32
+             * @description Coluna `Item`.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).
+             */
+            environmentCode?: string | null;
+            /**
+             * Format: uuid
+             * @description Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).
+             */
+            serviceId?: string | null;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /**
+             * Format: double
+             * @description Até 3 casas.
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Valor unitário congelado, em centavos.
+             */
+            unitPriceCents: number;
+            /**
+             * Format: int32
+             * @description Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.
+             *
+             *     **O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description Percentual do eletricista NESTA linha. **`null` = herda do cadastro** (`ServiceDto.electricianPercent`) no momento da gravação; qualquer valor é OVERRIDE explícito, inclusive `0`.
+             *
+             *     A distinção entre `null` e `0` é a que o campo existe para carregar: zero é "esta linha não paga instalador", e omitir é "use o que o cadastro diz". Um campo não-nulável forçaria o cliente a copiar o percentual do cadastro para dentro do corpo — e aí quem gravasse com o cadastro desatualizado na tela congelaria o número velho sem ninguém pedir.
+             */
+            electricianPercent: number | null;
         };
         /** @description Proposto. Orçamento na listagem — só o que a grade mostra. */
         QuoteDto: {
@@ -2162,8 +2611,22 @@ export interface components {
             customerId: string;
             /** @description Nome do cliente na emissão. */
             customerName: string;
-            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            /**
+             * @deprecated
+             * @description **Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.
+             *
+             *     Continua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.
+             */
             projectName?: string | null;
+            /**
+             * Format: uuid
+             * @description A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.
+             *
+             *     `null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.
+             */
+            workId?: string | null;
+            /** @description Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`. */
+            workName?: string | null;
             /**
              * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
              * @enum {string}
@@ -2197,8 +2660,22 @@ export interface components {
             customerId: string;
             /** @description Nome do cliente na emissão. */
             customerName: string;
-            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            /**
+             * @deprecated
+             * @description **Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.
+             *
+             *     Continua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.
+             */
             projectName?: string | null;
+            /**
+             * Format: uuid
+             * @description A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.
+             *
+             *     `null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.
+             */
+            workId?: string | null;
+            /** @description Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`. */
+            workName?: string | null;
             /**
              * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
              * @enum {string}
@@ -2229,18 +2706,59 @@ export interface components {
             professionalId?: string | null;
             professionalName?: string | null;
             /**
-             * @description Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).
+             * @description Como o desconto é aplicado — `Ven_TipoDesc` do legado.
+             *
+             *     - `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.
+             *     - `general` — um percentual só, no documento; o das linhas é zero.
+             *     - `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.
+             *
+             *     `group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).
              * @enum {string}
              */
-            discountMode: "product" | "general";
+            discountMode: "product" | "general" | "group";
             /**
              * Format: int32
-             * @description Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.
+             * @description Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.
+             *
+             *     Inteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.
+             *
+             *     O **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.
              */
             discountPercent: number;
+            /**
+             * @description Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.
+             *
+             *     Fora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca "não implementado" por "contrato quebrado" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.
+             */
+            groupDiscounts?: components["schemas"]["QuoteGroupDiscountDto"][];
             /** @description Ambientes do documento, na ordem de exibição. */
             environments: components["schemas"]["QuoteEnvironmentDto"][];
             items: components["schemas"]["QuoteItemDto"][];
+            /**
+             * Format: uuid
+             * @description A condição escolhida — `PaymentTermDto.id`, `Ven_formaPag` do legado. `null` enquanto o documento não tem plano de pagamento, que é o estado do orçamento recém-aberto.
+             */
+            paymentTermId?: null | string;
+            /** @description Nome da condição na emissão, resolvido pelo servidor — mesmo par de `customerName`/`salespersonName`. Sem ele a grade do documento precisaria da listagem inteira de condições só para escrever uma linha. */
+            paymentTermName?: null | string;
+            /**
+             * @description O plano CARIMBADO na gravação: as parcelas da condição resolvidas contra `totalCents` e `issuedAt`.
+             *
+             *     **Ecoadas, nunca escritas** — não existem em `QuoteWriteRequest`/`OrderWriteRequest`. Quem manda o `paymentTermId` recebe o plano de volta; deixar o cliente propor as parcelas abriria a porta para um documento cujo plano não soma o total dele.
+             *
+             *     **Carimbado e não derivado na leitura:** alterar a condição depois não pode mudar o vencimento de parcela que o cliente já recebeu (ver `UpdatePaymentTerm`). É o que o legado faz ao copiar os parâmetros para a linha da `Venda`.
+             *
+             *     **`[]` quando não há condição escolhida** — array vazio, nunca ausente: campo que às vezes não vem é o que faz a tela quebrar num `.map` só no documento sem plano.
+             */
+            paymentInstallments: components["schemas"]["DocumentInstallmentDto"][];
+            /**
+             * @description Os três limites que valiam quando este documento foi gravado — `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela`, que no legado são COLUNAS da própria `Venda`.
+             *
+             *     **Ausente (e não `null`) no documento anterior à publicação deste bloco.** Carimbo que nunca foi feito não se inventa com o vigente de hoje: seria reescrever a regra sob a qual o documento foi assinado, e o valor todo do carimbo é justamente não fazer isso.
+             */
+            installmentPolicy?: components["schemas"]["InstallmentPolicyDto"];
+            /** @description As linhas da aba Serviços, na ordem de exibição. Coleção própria — ver `QuoteServiceItemDto`. Vem sempre, vazia quando o documento não tem serviço nenhum: ausência e lista vazia significariam a mesma coisa, e a de leitura opcional só criaria um ramo `?? []` em cada consumidor. */
+            serviceItems: components["schemas"]["QuoteServiceItemDto"][];
         };
         /** @description Proposto. Corpo de criação e de alteração. **`PUT` substitui o documento INTEIRO**, itens e ambientes junto: corpo parcial apaga o que não veio. Sem `number` (o servidor atribui), sem `status` (muda por `/cancel`), sem `totalCents` nem `customerName` (o servidor calcula e resolve). */
         QuoteWriteRequest: {
@@ -2258,8 +2776,20 @@ export interface components {
             expiresAt?: string | null;
             /** Format: uuid */
             customerId: string;
-            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            /**
+             * @deprecated
+             * @description **Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.
+             *
+             *     Continua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.
+             */
             projectName?: string | null;
+            /**
+             * Format: uuid
+             * @description A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.
+             *
+             *     `null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.
+             */
+            workId?: string | null;
             /** @description `Nº Pasta`. */
             folderNumber?: string | null;
             /**
@@ -2278,18 +2808,45 @@ export interface components {
              */
             professionalId?: string | null;
             /**
-             * @description Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).
+             * @description Como o desconto é aplicado — `Ven_TipoDesc` do legado.
+             *
+             *     - `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.
+             *     - `general` — um percentual só, no documento; o das linhas é zero.
+             *     - `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.
+             *
+             *     `group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).
              * @enum {string}
              */
-            discountMode: "product" | "general";
+            discountMode: "product" | "general" | "group";
             /**
              * Format: int32
-             * @description Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.
+             * @description Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.
+             *
+             *     Inteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.
+             *
+             *     O **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.
              */
             discountPercent: number;
+            /**
+             * @description Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.
+             *
+             *     Fora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca "não implementado" por "contrato quebrado" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.
+             */
+            groupDiscounts?: components["schemas"]["QuoteGroupDiscountWriteRequest"][];
             /** @description Ambientes do documento, na ordem de exibição. */
             environments: components["schemas"]["QuoteEnvironmentDto"][];
             items: components["schemas"]["QuoteItemWriteRequest"][];
+            /**
+             * Format: uuid
+             * @description A condição de pagamento. O servidor resolve o resto do bloco — nome, parcelas e o carimbo da política — e o devolve no detalhe. 400 quando o id não é condição ATIVA da empresa ativa, e 400 quando o plano dela não cabe na política vigente, e aí o `type` diz QUAL das três: `urn:cabinet:erro:valor-nao-parcelavel` (total abaixo de `minTotalToInstallCents` com condição parcelada) · `urn:cabinet:erro:parcelas-acima-do-teto` (mais parcelas que `maxInstallments`) · `urn:cabinet:erro:parcela-abaixo-do-minimo` (alguma parcela abaixo de `minInstallmentCents`). São três correções DIFERENTES para quem está na tela, e conflatá-las em `campos-invalidos` obrigaria a ler a frase — que é o que este vocabulário existe para impedir.
+             */
+            paymentTermId?: null | string;
+            /**
+             * @description As linhas da aba Serviços. **OPCIONAL, e ausente é VAZIO — nunca "preserva o que estava".** O `PUT` é integral, e essa semântica vale para os serviços exatamente como vale para `items` e `environments`: gravar sem o campo APAGA os serviços do documento.
+             *
+             *     É opcional, e não obrigatório como `items`, por uma razão de transição e só: a seção nasce no contrato antes da tela, e um campo obrigatório faria toda escrita existente de documento virar 400 no dia do merge — inclusive a conversão do CRM. Vira obrigatório quando a aba existir dos dois lados.
+             */
+            serviceItems?: components["schemas"]["QuoteServiceItemWriteRequest"][];
         };
         PagedResultOfQuoteDto: {
             rows: components["schemas"]["QuoteDto"][];
@@ -2736,7 +3293,7 @@ export interface components {
         /**
          * @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404).
          *
-         *     **O papel entra por `roleId` OU por `role`, exatamente um dos dois** — nenhum dos dois é 400 `urn:cabinet:erro:campos-invalidos`. São os dois lados da conversão do api#84: `role` é o identificador antigo da escala fechada (`owner`, `admin`, `operator-full`, `operator-sales`, `viewer`) e `roleId` aponta um papel de `GET /api/roles`. Enquanto a fase 3 não converte os cinco em papéis de fábrica, o servidor aceita os dois caminhos; quando converter, `role` sai daqui por PR neste repositório e some sozinho do cliente gerado.
+         *     **O papel entra por `roleId` OU por `role`; se ambos vierem, `roleId` vence** — nenhum dos dois é 400 `urn:cabinet:erro:campos-invalidos`. São os dois lados da conversão do api#84: `role` é o identificador antigo da escala fechada (`owner`, `admin`, `operator-full`, `operator-sales`, `viewer`) e `roleId` aponta um papel de `GET /api/roles`. Enquanto a fase 3 não converte os cinco em papéis de fábrica, o servidor aceita os dois caminhos; quando converter, `role` sai daqui por PR neste repositório e some sozinho do cliente gerado.
          */
         EmployeeLinkRequest: {
             /**
@@ -2826,8 +3383,13 @@ export interface components {
             /** @description Código do produto NO fornecedor — a língua em que o item é pedido. */
             supplierCode?: string | null;
             supplierDescription?: string | null;
-            /** @description Grupo de produto. */
+            /** @description Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa. */
             productGroup?: string | null;
+            /**
+             * Format: uuid
+             * @description Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.
+             */
+            productGroupId?: string | null;
             /** @description Tipo da peça — kind `TIPO_PECA`. */
             pieceType?: string | null;
             /**
@@ -2884,10 +3446,119 @@ export interface components {
             /** @description Código do produto NO fornecedor — a língua em que o item é pedido. */
             supplierCode?: string | null;
             supplierDescription?: string | null;
-            /** @description Grupo de produto. */
+            /** @description Nome do grupo, CONGELADO na emissão como o resto da linha. O id é `productGroupId` — este campo é o que se lê, não o que se casa. */
             productGroup?: string | null;
+            /**
+             * Format: uuid
+             * @description Grupo de produto da linha — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. É por ele que a linha entra numa das linhas de `groupDiscounts`. A atribuição não pode sair de `productGroup`, que é NOME congelado: nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam o desconto para o grupo errado sem ninguém acusar. `null` na linha sem grupo — que então não recebe desconto de grupo nenhum.
+             */
+            productGroupId?: string | null;
             /** @description Tipo da peça — kind `TIPO_PECA`. */
             pieceType?: string | null;
+        };
+        /**
+         * @description Proposto. Linha da ABA SERVIÇOS do documento — a seção que o comparativo (02-vendas) apontou como faltando, e que no legado é `VendaServico` (4.450 linhas; `Orcamento_servico_det` e `pedido_servico_det` existem no schema e estão ZERADAS, então quem descreve a operação real é `VendaServico`).
+         *
+         *     Coleção SEPARADA de `items`, e não um item com flag: as duas linhas não têm as mesmas colunas. Serviço não tem acabamento, tamanho, unidade, fornecedor nem código no fornecedor, e tem percentual de eletricista, que produto nenhum tem. Uma coleção só obrigaria metade dos campos a serem `null` conforme a outra metade — e o total do documento é a soma das DUAS, calculada pelo servidor.
+         *
+         *     Como em `QuoteItemDto`, descrição e preço são SNAPSHOT da emissão: corrigir o cadastro não pode reescrever documento fechado.
+         */
+        OrderServiceItemDto: {
+            /**
+             * Format: int32
+             * @description Coluna `Item`.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).
+             */
+            environmentCode?: string | null;
+            /**
+             * Format: uuid
+             * @description Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).
+             */
+            serviceId?: string | null;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /**
+             * Format: double
+             * @description Até 3 casas.
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Valor unitário congelado, em centavos.
+             */
+            unitPriceCents: number;
+            /**
+             * Format: int32
+             * @description Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.
+             *
+             *     **O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description Percentual do eletricista congelado na emissão — o do cadastro, ou o override que a escrita mandou. Nunca `null` na leitura: o servidor já resolveu a herança, e devolver `null` obrigaria quem lê a refazer a conta contra um cadastro que pode ter mudado desde então.
+             */
+            electricianPercent: number;
+            /**
+             * Format: int64
+             * @description Quanto desta linha é do instalador, em centavos — `VenSer_VlEletricista` do legado. Calculado pelo servidor: a escrita não manda.
+             *
+             *     Ele é campo, e não conta que quem lê refaz, porque é o número que vira PAGAMENTO (`acerto_eletrecistas_servicos`). Recalcular no cliente daria um arredondamento por cliente sobre uma linha que alguém recebe.
+             */
+            electricianAmountCents: number;
+            /**
+             * Format: int64
+             * @description Valor da linha. Calculado pelo servidor — a escrita não manda.
+             */
+            totalCents: number;
+        };
+        /** @description Proposto. Linha da aba Serviços na escrita. Sem `totalCents` nem `electricianAmountCents`: quem calcula é o servidor. */
+        OrderServiceItemWriteRequest: {
+            /**
+             * Format: int32
+             * @description Coluna `Item`.
+             */
+            lineNumber: number;
+            /**
+             * Format: uuid
+             * @description Ambiente a que o serviço pertence. `null` = fora de ambiente, que o legado permite (`VendaServico.CodAmbiente` é nulável, como o do produto).
+             */
+            environmentCode?: string | null;
+            /**
+             * Format: uuid
+             * @description Serviço do cadastro (`ServiceDto.id`). `null` quando a linha não veio do cadastro — o legado permite descrição avulsa (`Orcamento_servico_det.ose_descricao` existe ao lado do `Sev_cod`).
+             */
+            serviceId?: string | null;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /**
+             * Format: double
+             * @description Até 3 casas.
+             */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Valor unitário congelado, em centavos.
+             */
+            unitPriceCents: number;
+            /**
+             * Format: int32
+             * @description Desconto da linha. Int com 4 casas implícitas: `10000` = 1%.
+             *
+             *     **O legado guarda DOIS descontos por linha de serviço** (`VenSer_DescVl` em valor e `VenSer_DescPorc` em percentual) e nada garante que concordem. Aqui só o percentual sobe, como já vale em `QuoteItemDto`: dois campos para uma decisão é a fonte dupla que faz o total do documento divergir do total das linhas.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description Percentual do eletricista NESTA linha. **`null` = herda do cadastro** (`ServiceDto.electricianPercent`) no momento da gravação; qualquer valor é OVERRIDE explícito, inclusive `0`.
+             *
+             *     A distinção entre `null` e `0` é a que o campo existe para carregar: zero é "esta linha não paga instalador", e omitir é "use o que o cadastro diz". Um campo não-nulável forçaria o cliente a copiar o percentual do cadastro para dentro do corpo — e aí quem gravasse com o cadastro desatualizado na tela congelaria o número velho sem ninguém pedir.
+             */
+            electricianPercent: number | null;
         };
         /** @description Proposto. Pedido de venda na listagem. É a metade que faltava da cadeia do legado (Pedido de Venda → Pedido de Compra → Ordem de Compra): sem pedido, Compras não tem de onde puxar. */
         OrderDto: {
@@ -2906,8 +3577,22 @@ export interface components {
             customerId: string;
             /** @description Nome do cliente na emissão. */
             customerName: string;
-            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            /**
+             * @deprecated
+             * @description **Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.
+             *
+             *     Continua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.
+             */
             projectName?: string | null;
+            /**
+             * Format: uuid
+             * @description A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.
+             *
+             *     `null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.
+             */
+            workId?: string | null;
+            /** @description Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`. */
+            workName?: string | null;
             /**
              * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
              * @enum {string}
@@ -2941,8 +3626,22 @@ export interface components {
             customerId: string;
             /** @description Nome do cliente na emissão. */
             customerName: string;
-            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            /**
+             * @deprecated
+             * @description **Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.
+             *
+             *     Continua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.
+             */
             projectName?: string | null;
+            /**
+             * Format: uuid
+             * @description A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.
+             *
+             *     `null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.
+             */
+            workId?: string | null;
+            /** @description Descrição da obra (`Obras.Obr_Descricao`), resolvida pelo servidor — o par `id`+`name` de sempre: o id é para escrever, o nome é o que a tela lê, sem uma segunda consulta. `null` quando `workId` é `null`. */
+            workName?: string | null;
             /**
              * @description Documento CANCELA, não desativa: `active` de cadastro não serve aqui. Espelha `Ven_Situacao` (A/C) do legado.
              * @enum {string}
@@ -2973,15 +3672,31 @@ export interface components {
             professionalId?: string | null;
             professionalName?: string | null;
             /**
-             * @description Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).
+             * @description Como o desconto é aplicado — `Ven_TipoDesc` do legado.
+             *
+             *     - `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.
+             *     - `general` — um percentual só, no documento; o das linhas é zero.
+             *     - `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.
+             *
+             *     `group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).
              * @enum {string}
              */
-            discountMode: "product" | "general";
+            discountMode: "product" | "general" | "group";
             /**
              * Format: int32
-             * @description Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.
+             * @description Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.
+             *
+             *     Inteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.
+             *
+             *     O **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.
              */
             discountPercent: number;
+            /**
+             * @description Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.
+             *
+             *     Fora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca "não implementado" por "contrato quebrado" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.
+             */
+            groupDiscounts?: components["schemas"]["OrderGroupDiscountDto"][];
             /** @description Ambientes do documento, na ordem de exibição. */
             environments: components["schemas"]["OrderEnvironmentDto"][];
             items: components["schemas"]["OrderItemDto"][];
@@ -2992,6 +3707,31 @@ export interface components {
             quoteId?: string | null;
             /** @description Número do orçamento de origem, resolvido pelo servidor — a tela mostra 'veio do orçamento 1234' sem uma segunda consulta. */
             quoteNumber?: string | null;
+            /**
+             * Format: uuid
+             * @description A condição escolhida — `PaymentTermDto.id`, `Ven_formaPag` do legado. `null` enquanto o documento não tem plano de pagamento, que é o estado do orçamento recém-aberto.
+             */
+            paymentTermId?: null | string;
+            /** @description Nome da condição na emissão, resolvido pelo servidor — mesmo par de `customerName`/`salespersonName`. Sem ele a grade do documento precisaria da listagem inteira de condições só para escrever uma linha. */
+            paymentTermName?: null | string;
+            /**
+             * @description O plano CARIMBADO na gravação: as parcelas da condição resolvidas contra `totalCents` e `issuedAt`.
+             *
+             *     **Ecoadas, nunca escritas** — não existem em `QuoteWriteRequest`/`OrderWriteRequest`. Quem manda o `paymentTermId` recebe o plano de volta; deixar o cliente propor as parcelas abriria a porta para um documento cujo plano não soma o total dele.
+             *
+             *     **Carimbado e não derivado na leitura:** alterar a condição depois não pode mudar o vencimento de parcela que o cliente já recebeu (ver `UpdatePaymentTerm`). É o que o legado faz ao copiar os parâmetros para a linha da `Venda`.
+             *
+             *     **`[]` quando não há condição escolhida** — array vazio, nunca ausente: campo que às vezes não vem é o que faz a tela quebrar num `.map` só no documento sem plano.
+             */
+            paymentInstallments: components["schemas"]["DocumentInstallmentDto"][];
+            /**
+             * @description Os três limites que valiam quando este documento foi gravado — `par_ParcelarVlAcima`, `Par_VlMinParcela` e `Par_QuantMaxParcela`, que no legado são COLUNAS da própria `Venda`.
+             *
+             *     **Ausente (e não `null`) no documento anterior à publicação deste bloco.** Carimbo que nunca foi feito não se inventa com o vigente de hoje: seria reescrever a regra sob a qual o documento foi assinado, e o valor todo do carimbo é justamente não fazer isso.
+             */
+            installmentPolicy?: components["schemas"]["InstallmentPolicyDto"];
+            /** @description As linhas da aba Serviços, na ordem de exibição. Coleção própria — ver `OrderServiceItemDto`. Vem sempre, vazia quando o documento não tem serviço nenhum: ausência e lista vazia significariam a mesma coisa, e a de leitura opcional só criaria um ramo `?? []` em cada consumidor. */
+            serviceItems: components["schemas"]["OrderServiceItemDto"][];
         };
         /** @description Proposto. Corpo de criação e de alteração do pedido. `PUT` substitui o documento INTEIRO, itens e ambientes junto. Sem `number` (o servidor atribui), sem `status` (muda por `/cancel`) e sem `quoteId`: a origem se estabelece na conversão e não se reescreve, senão um `PUT` mudaria de qual orçamento o pedido nasceu. */
         OrderWriteRequest: {
@@ -3004,8 +3744,20 @@ export interface components {
             issuedAt?: string | null;
             /** Format: uuid */
             customerId: string;
-            /** @description `Descrição da Obra` — como o operador chama a obra. */
+            /**
+             * @deprecated
+             * @description **Substituído por `workId`/`workName`.** Era a `Descrição da Obra` digitada NO documento — texto livre, sem elo com o cadastro de obra, que não existia quando o campo nasceu.
+             *
+             *     Continua publicado, e não removido, porque a listagem ordena e filtra por ele e as telas o leem: tirar agora quebraria as duas pontas no mesmo dia. Enquanto convivem, os dois NÃO são o mesmo dado — `projectName` é o que foi digitado, `workName` é como a obra se chama hoje. Divergir é legítimo em documento antigo, e sobrescrever um com o outro apagaria o que o operador escreveu.
+             */
             projectName?: string | null;
+            /**
+             * Format: uuid
+             * @description A OBRA do documento — `WorkDto.id`; `Venda.Obr_codigo` no legado. **É o elo que faltava.** A obra já é entidade própria (`/api/works`, `Obras` com 9.454 linhas) e o documento só a nomeava por TEXTO LIVRE em `projectName`: dois orçamentos da mesma obra não eram a mesma obra para ninguém — nem para a tela, nem para uma consulta, nem para o histórico do cliente.
+             *
+             *     `null` porque o legado permite (`Venda.Obr_codigo` é nulável, e há venda de balcão sem obra). O que NÃO é opcional é a coerência: **obra que não é do cliente do documento é 400**, com `fields[]` apontando `workId`. A obra pertence ao cliente (`Obras.Cli_codigo`) e o documento não reescreve esse vínculo — aceitar calado deixaria o endereço de entrega de um cliente pendurado na venda de outro.
+             */
+            workId?: string | null;
             /** @description `Nº Pasta`. */
             folderNumber?: string | null;
             /**
@@ -3024,21 +3776,115 @@ export interface components {
              */
             professionalId?: string | null;
             /**
-             * @description Desconto por produto ou geral — `Ven_TipoDesc` do legado (P/G).
+             * @description Como o desconto é aplicado — `Ven_TipoDesc` do legado.
+             *
+             *     - `product` — cada linha tem o seu (`discountPercent` do item); o do documento é zero.
+             *     - `general` — um percentual só, no documento; o das linhas é zero.
+             *     - `group` — **por GRUPO DE PRODUTO**, em `groupDiscounts`; documento e linhas ficam em zero.
+             *
+             *     `group` é o que faltava, e não é caso de canto: no legado `VendaDesconto` tem **300.337 linhas** para **37.707** vendas, ~8 grupos por documento. Era o modo mais usado da operação e o único dos três que o contrato não publicava — quem descontasse por grupo tinha de escolher entre espalhar o percentual linha a linha (e perder de qual grupo veio) ou achatar tudo num desconto geral (e mudar o valor).
              * @enum {string}
              */
-            discountMode: "product" | "general";
+            discountMode: "product" | "general" | "group";
             /**
              * Format: int32
-             * @description Desconto geral. Int com 4 casas implícitas: `10000` = 1%. Zero quando o modo é `product`.
+             * @description Desconto geral do documento, em percentual com **4 casas decimais**, transportado como inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Zero quando o modo não é `general`.
+             *
+             *     Inteiro e não `number` **de propósito**: a fidelidade que o legado pede é de CASAS (`Ven_DescontoPorc` é `float`), não de ponto flutuante, e desconto multiplica dinheiro — `0.1 + 0.2` já não fecha, e a diferença aparece como centavo que não bate no total. As 4 casas são o dado; a escala é só como ele viaja.
+             *
+             *     O **teto** por cliente (`Par_LimitDescCli`, 10% na operação de hoje) é regra de negócio do servidor, não deste schema: acima do teto é 400 com `fields[]` apontando o campo. Publicá-lo aqui como `maximum` trocaria esse erro nomeado por uma recusa genérica do validador, e congelaria no contrato um número que é parâmetro da empresa.
              */
             discountPercent: number;
+            /**
+             * @description Desconto por grupo de produto — uma linha por grupo, como `VendaDesconto` no legado. Lista **vazia** quando `discountMode` não é `group`, e nunca ausente por preguiça: ausente e vazia leem igual na tela e diferente na conta.
+             *
+             *     Fora de `required` de propósito: o servidor ainda não a emite, e campo obrigatório numa resposta que ninguém produz troca "não implementado" por "contrato quebrado" — o cliente gerado passaria a exigir o que o backend não manda. Entra em `required` no mesmo PR em que o backend passar a servi-la.
+             */
+            groupDiscounts?: components["schemas"]["OrderGroupDiscountWriteRequest"][];
             /** @description Ambientes do documento, na ordem de exibição. */
             environments: components["schemas"]["OrderEnvironmentDto"][];
             items: components["schemas"]["OrderItemWriteRequest"][];
+            /**
+             * Format: uuid
+             * @description A condição de pagamento. O servidor resolve o resto do bloco — nome, parcelas e o carimbo da política — e o devolve no detalhe. 400 quando o id não é condição ATIVA da empresa ativa, e 400 quando o plano dela não cabe na política vigente, e aí o `type` diz QUAL das três: `urn:cabinet:erro:valor-nao-parcelavel` (total abaixo de `minTotalToInstallCents` com condição parcelada) · `urn:cabinet:erro:parcelas-acima-do-teto` (mais parcelas que `maxInstallments`) · `urn:cabinet:erro:parcela-abaixo-do-minimo` (alguma parcela abaixo de `minInstallmentCents`). São três correções DIFERENTES para quem está na tela, e conflatá-las em `campos-invalidos` obrigaria a ler a frase — que é o que este vocabulário existe para impedir.
+             */
+            paymentTermId?: null | string;
+            /**
+             * @description As linhas da aba Serviços. **OPCIONAL, e ausente é VAZIO — nunca "preserva o que estava".** O `PUT` é integral, e essa semântica vale para os serviços exatamente como vale para `items` e `environments`: gravar sem o campo APAGA os serviços do documento.
+             *
+             *     É opcional, e não obrigatório como `items`, por uma razão de transição e só: a seção nasce no contrato antes da tela, e um campo obrigatório faria toda escrita existente de documento virar 400 no dia do merge — inclusive a conversão do CRM. Vira obrigatório quando a aba existir dos dois lados.
+             */
+            serviceItems?: components["schemas"]["OrderServiceItemWriteRequest"][];
         };
         PagedResultOfOrderDto: {
             rows: components["schemas"]["OrderDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. Um SERVIÇO do cadastro da empresa ativa. Fonte: `Servicos` do legado (16 colunas). As quatro de auditoria (`usr_cod_criacao`/`usr_dt_hr_*`) e `Emp_codigo` não sobem: as primeiras são trilho próprio (auditoria viva), e a empresa é decidida pela sessão, nunca declarada pelo cliente. */
+        ServiceDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Código curto do serviço, único na empresa. É onde o `sev_cod` do legado aterrissa na carga — mesmo papel que `code` faz no depósito. `sev_cod` é `int` lá e `string` aqui porque um dia ele deixa de ser sequência e vira código que o operador escolhe; a chave de verdade é o `id`. */
+            code: string;
+            /** @description `Serv_Desc` — o nome do serviço, e o texto que a linha do documento CONGELA na emissão. Chama-se `description` e não `name` porque é isso que ele é do outro lado: `QuoteServiceItemDto.description` sai daqui. */
+            description: string;
+            /**
+             * Format: int64
+             * @description `Serv_Preco` em CENTAVOS. `money` do SQL Server tem 4 casas; centavos são 2, e a carga precisa conferir se alguma linha usa as duas casas extras — arredondar em silêncio na migração é perder dinheiro que ninguém procura depois.
+             */
+            priceCents: number;
+            /**
+             * Format: int32
+             * @description `Serv_Pc_Eletricista` — quanto da linha vai para quem instala. Int com 4 casas implícitas: `10000` = 1%, a MESMA convenção de `discountPercent`. É o padrão do cadastro, e a linha do documento pode sobrepô-lo (ver `QuoteServiceItemWriteRequest.electricianPercent`).
+             */
+            electricianPercent: number;
+            /** @description `Serv_tipo`. **Texto livre, e é assim de propósito.** O legado o guarda em `varchar(12)` sem FK e sem tabela de domínio, e o dump de schema não traz linhas: publicar `enum` ou kind de `catalog-lookups` aqui seria inventar o vocabulário em vez de lê-lo. Vira lista de apoio quando houver dado na mão para escrever a lista — e essa é mudança de contrato, não de servidor. */
+            type?: null | string;
+            /**
+             * Format: int32
+             * @description `Serv_tempoInstalacao` — quanto tempo a instalação leva, insumo da agenda. **A UNIDADE é decisão desta publicação, não leitura do legado:** lá a coluna é `int` e não diz se conta minuto ou hora. MINUTOS porque é a unidade que não perde informação nas duas leituras possíveis. A carga precisa da conferência com quem opera antes de multiplicar por 60.
+             */
+            installationMinutes?: null | number;
+            /** @description `Serv_NFSECodigo` — o código do serviço na NFS-e, que é lista MUNICIPAL. Viaja como texto porque tem ponto (`7.02`) e porque cada município publica a sua; validá-lo aqui exigiria a tabela do município da empresa, que este contrato ainda não tem. */
+            nfseCode?: null | string;
+            /** @description `GrupoProduto_codigo` — o grupo, para relatório e para a NFS-e. Texto, e não par `id`+`name`, pela mesma razão que `QuoteItemDto.productGroup` já é texto: não existe kind `GRUPO_PRODUTO` em `catalog-lookups`. É dívida declarada, e ela aparece nos dois lugares ao mesmo tempo quando for paga. */
+            productGroup?: null | string;
+            /** @description `Serv_NaoAtualizarValor` — a linha nova do documento NÃO puxa o preço do cadastro; quem digita o valor é o operador. Bit nulável no legado, booleano aqui: `null` e `false` significam a mesma coisa, e três estados num campo de dois seria estado que ninguém sabe ler. */
+            priceLocked: boolean;
+            /** @description `Serv_Entrega` — este serviço É a entrega (frete), não instalação. É o que separa o 1001 = FRETE do legado do resto, e o que a impressão do documento usa para pôr a linha no lugar certo. */
+            delivery: boolean;
+            /** @description `Serv_situacao` (`char(1)`) virado booleano — padrão 8, desativação lógica. */
+            active: boolean;
+        };
+        /** @description Proposto. Corpo de criação e de alteração. **`PUT` substitui o registro INTEIRO**: campo ausente APAGA, não preserva. Sem `id`. */
+        ServiceWriteRequest: {
+            code: null | string;
+            description: null | string;
+            /**
+             * Format: int64
+             * @description Em centavos.
+             */
+            priceCents: null | number;
+            /**
+             * Format: int32
+             * @description Int com 4 casas implícitas: `10000` = 1%.
+             */
+            electricianPercent: null | number;
+            type?: null | string;
+            /**
+             * Format: int32
+             * @description Em minutos — ver `ServiceDto`.
+             */
+            installationMinutes?: null | number;
+            nfseCode?: null | string;
+            productGroup?: null | string;
+            priceLocked: null | boolean;
+            delivery: null | boolean;
+            active: null | boolean;
+        };
+        PagedResultOfServiceDto: {
+            rows: components["schemas"]["ServiceDto"][];
             /** Format: int32 */
             total: number;
         };
@@ -3169,6 +4015,905 @@ export interface components {
             rows: components["schemas"]["RoleDto"][];
             /** Format: int32 */
             total: number;
+        };
+        /** @description Proposto. Uma PARCELA da condição — `Forma_Pagamento_Parcela` do legado, PK `(Fpg_codigo, Fpp_parcela)`. Não tem id: a identidade dela é o par condição + `number`, e é por isso que ela viaja embutida (ver `ListPaymentTerms`). */
+        PaymentTermInstallmentDto: {
+            /**
+             * Format: int32
+             * @description Ordinal da parcela dentro da condição, 1-based e único nela — `Fpp_parcela`. É a ordem de exibição e a metade legível da chave.
+             */
+            number: number;
+            /**
+             * Format: int32
+             * @description Dias corridos entre a EMISSÃO do documento e o vencimento desta parcela — `Fpp_dias`. Absoluto, não incremental: `30/60/90` são três linhas com 30, 60 e 90.
+             *
+             *     `Fpg_DiasPrimeiraParcela` e `Fpg_DiasEntreParcelas` do cabeçalho do legado ficaram de fora porque são o GERADOR destas linhas, não dado a mais — guardar os dois lados deixaria duas verdades sobre o mesmo vencimento, e a tela que edita uma parcela do meio quebraria a fórmula sem ninguém ver. Entrada à vista é uma parcela com `0`.
+             */
+            daysAfterIssue: number;
+            /**
+             * Format: int32
+             * @description Fatia do total, int com 4 casas implícitas — `1000000` = 100%, `500000` = 50%. Mesma escala de `QuoteDetailDto.discountPercent`. `null` quando a parcela é de valor fixo.
+             */
+            percent: null | number;
+            /**
+             * Format: int64
+             * @description Valor fixo da parcela, em centavos — a entrada de R$ 500 que não é fração do total. `null` quando a parcela é percentual.
+             */
+            amountCents: null | number;
+        };
+        /**
+         * @description Proposto. Uma CONDIÇÃO DE PAGAMENTO da empresa ativa — `Forma_Pagamento` do legado.
+         *
+         *     **O que ficou de fora, e por quê.** O legado carrega na condição seis colunas de desconto/acréscimo (`Fpg_desconto`, `Fpg_acrescimo` e os pares `_lu`/`_ma`/`_se`) e mais a tabela `Forma_PagamentoGrupProd`, com desconto e acréscimo por GRUPO DE PRODUTO. **Nada disso entra aqui, e a razão é que não há em que pendurar:** grupo de produto não é entidade neste contrato — ele existe como `QuoteItemDto.productGroup`, TEXTO livre digitado na linha do orçamento. Um ajuste por grupo precisaria de um id, e casar por texto faria "PENDENTES" e "Pendentes" renderem descontos diferentes no mesmo documento.
+         *
+         *     Fica como dívida DECLARADA, não como esquecimento: quando o grupo de produto virar cadastro com id, o ajuste por grupo entra pendurado nele — e é lá que ele pertence, porque o desconto é do par (condição, grupo) e não da condição.
+         *
+         *     **E há uma SEGUNDA verdade sobre condição de pagamento neste contrato, hoje:** `PartnerDto.paymentTerms` é `string` livre, sem descrição — a condição habitual do parceiro, digitada. Ela NÃO foi trocada por `paymentTermId` aqui de propósito: o campo é do VÍNCULO do parceiro com a empresa, converter texto em id é migração de dado (e escolha de para qual condição cada texto aponta), e fazer as duas coisas na mesma PR deixaria a segunda sem quem a revisasse. Enquanto isso não acontece, as duas convivem e o documento manda: quem grava orçamento escolhe `paymentTermId`, e o texto do parceiro é sugestão para quem digita.
+         */
+        PaymentTermDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Como o operador a chama — `Fpg_descricao`. Único na empresa (409 no repetido). */
+            name: string;
+            /** @description Desativação lógica — `Fpg_situacao` (A/I). Condição inativa sai do combo e continua legível nos documentos que a usaram. */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description Quantas parcelas a condição tem — `Fpg_quantidade`. DERIVADO de `installments`, calculado pelo servidor, e por isso não existe na escrita.
+             *
+             *     Ele é redundante de propósito: existe porque é COLUNA de grade e chave de `sortBy`, e ordenar por tamanho de array não é coisa que a fronteira de listagem saiba fazer. No legado os dois lados podiam divergir (a coluna era gravada à mão); aqui não podem, e é essa a diferença que justifica manter o campo em vez de copiar a coluna.
+             */
+            installmentCount: number;
+            /** @description As parcelas, em ordem de `number`. */
+            installments: components["schemas"]["PaymentTermInstallmentDto"][];
+        };
+        /**
+         * @description Proposto. Uma parcela no corpo de escrita.
+         *
+         *     **Mesma forma do DTO, e ainda assim schema próprio:** o dia em que a leitura ganhar campo derivado (como `installmentCount` já é na condição), reusar o DTO na escrita deixaria o cliente mandando o que o servidor calcula, e o Fastify o apagaria em silêncio.
+         *
+         *     **Exatamente UM entre `percent` e `amountCents`.** Os dois preenchidos, ou nenhum, é **400** com `fields[]` apontando a linha — nunca "vale o percentual e ignora o valor", que é a aparadura silenciosa que faz o operador conferir a soma e não achar o erro.
+         */
+        PaymentTermInstallmentWriteRequest: {
+            /** Format: int32 */
+            number: number;
+            /** Format: int32 */
+            daysAfterIssue: number;
+            /** Format: int32 */
+            percent?: null | number;
+            /** Format: int64 */
+            amountCents?: null | number;
+        };
+        /**
+         * @description Proposto. Corpo de criação e de alteração. **`PUT` substitui a condição INTEIRA**, parcelas junto. Sem `id` e sem `installmentCount` (o servidor deriva).
+         *
+         *     **Três recusas, e nenhuma delas apara em silêncio** (todas 400, com `fields[]`):
+         *
+         *     1. `installments` VAZIO. Condição sem parcela não diz quando se paga; "à vista" é uma parcela com `daysAfterIssue: 0` e `percent: 1000000`, que é dado, não ausência de dado.
+         *     2. `number` repetido ou com buraco na sequência. A chave do legado é `(condição, número)`, e uma sequência `1,2,4` não tem leitura única na hora de imprimir.
+         *     3. Parcelas todas percentuais cuja soma não fecha **exatamente** `1000000` (100%). Somar 99,99% e deixar o resto para o arredondamento do servidor põe centavo órfão num documento assinado.
+         *
+         *     **Misturar percentual e valor fixo na mesma condição também é 400**, e essa é a única das quatro que é dívida e não regra: o legado permite (`Fpp_porc_valor` e `Fpp_PorcentagemDoTotal` convivem na linha), mas a ordem de aplicação — se o fixo sai do total antes de os percentuais incidirem, e o que acontece quando o fixo é maior que o total — **não foi decidida por ninguém**. Publicar uma regra de arredondamento aqui a fixaria no servidor para sempre. Recusar deixa a falta visível.
+         */
+        PaymentTermWriteRequest: {
+            name: null | string;
+            active: null | boolean;
+            installments: components["schemas"]["PaymentTermInstallmentWriteRequest"][];
+        };
+        PagedResultOfPaymentTermDto: {
+            rows: components["schemas"]["PaymentTermDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Os três limites de parcelamento — e o mesmo schema serve para o CARIMBO no documento (`QuoteDetailDto.installmentPolicy`), porque é literalmente o valor que valia na gravação.
+         *
+         *     **Nenhum campo é anulável, e é decisão.** "Sem teto" seria um segundo modo de ler o mesmo campo, e o legado não o tem: `Par_QuantMaxParcela` é sempre um número. Quem não quer teto grava um alto.
+         *
+         *     ---
+         *
+         *     **DECISÃO PENDENTE — org × empresa, e ela está aqui em cima da mesa.**
+         *
+         *     No legado os dois níveis DISCORDAM, e não por descuido de leitura: `Forma_Pagamento` tem `Emp_codigo` (condição é por empresa), enquanto `Paramentros` — a tabela onde os três limites moram — tem **uma linha, sem chave primária e sem `Emp_codigo`**, ou seja, vale para a instalação inteira.
+         *
+         *     Publicado aqui **por empresa ativa**, por dois motivos: o isolamento do Cabinet é por `tenant_id` e uma tabela sem ele seria a segunda global do repo (`catalog_lookups` é a primeira, e cada uma custa uma exceção à RLS); e um limite que governa uma tabela POR EMPRESA não se sustenta acima dela — a empresa que precisasse de 10× não teria como, sem mudar o limite das outras.
+         *
+         *     Se o user decidir org, o que muda é onde a linha mora: a LEITURA continua sendo "a política da empresa ativa", então nenhum caminho deste contrato muda. E em qualquer das duas, o carimbo no documento é o que protege o histórico.
+         */
+        InstallmentPolicyDto: {
+            /**
+             * Format: int64
+             * @description Total mínimo do documento para que ele possa ser parcelado — `par_ParcelarVlAcima` (R$ 100 na Vertz = `10000`). Abaixo dele, só condição de parcela única.
+             */
+            minTotalToInstallCents: number;
+            /**
+             * Format: int64
+             * @description Valor mínimo de CADA parcela — `Par_VlMinParcela` (R$ 50 = `5000`). É o limite que corta o plano na prática: um total de R$ 240 em 6× dá R$ 40 e não passa.
+             */
+            minInstallmentCents: number;
+            /**
+             * Format: int32
+             * @description Teto de parcelas — `Par_QuantMaxParcela` (6 na Vertz).
+             */
+            maxInstallments: number;
+        };
+        /** @description Proposto. Os três, todos obrigatórios — `PUT` de singleton substitui a política inteira, e política pela metade não tem leitura. */
+        InstallmentPolicyWriteRequest: {
+            /** Format: int64 */
+            minTotalToInstallCents: number;
+            /** Format: int64 */
+            minInstallmentCents: number;
+            /** Format: int32 */
+            maxInstallments: number;
+        };
+        /**
+         * @description Proposto. Uma parcela DO DOCUMENTO — o plano já resolvido em datas e centavos, não mais a regra.
+         *
+         *     **Um schema só para orçamento e pedido**, ao contrário de `QuoteEnvironmentDto`/`OrderEnvironmentDto`. Aqueles são duas coisas que já divergem; esta é a MESMA conta a partir da MESMA condição, e duas cópias idênticas seriam dois lugares para mudar quando a soma dos centavos mudar de regra.
+         */
+        DocumentInstallmentDto: {
+            /**
+             * Format: int32
+             * @description Ordinal, 1-based.
+             */
+            number: number;
+            /**
+             * Format: date
+             * @description Vencimento resolvido: `issuedAt` + `daysAfterIssue` da parcela da condição. Data, não instante — parcela vence no DIA.
+             */
+            dueDate: string;
+            /**
+             * Format: int64
+             * @description Valor da parcela em centavos, já resolvido. A soma das parcelas é `totalCents` EXATA: a sobra do arredondamento vai para a ÚLTIMA, que é onde o legado a põe e onde ela é conferível a olho contra o total impresso.
+             */
+            amountCents: number;
+        };
+        /**
+         * @description Proposto. Uma linha de desconto por grupo de produto — `VendaDesconto` do legado (300.337 linhas). Vive DENTRO do documento, como ambiente e item: não tem identidade fora dele, e sub-recurso por linha faria um `Gravar` virar N requisições sem transação entre elas.
+         *
+         *     **Ficaram de fora, e a omissão é declarada:** `VenDesc_DescontoValor` (desconto digitado em dinheiro) seria uma segunda forma de dizer a mesma coisa que `discountPercent`, e conviver com as duas exige uma regra de desempate que a extração não fixou; `VenDesc_DescPorcUsuario` (o percentual que o usuário pediu, ao lado do que valeu) só faz sentido junto com a regra que os separa — o teto — e essa regra é do servidor. Entram quando houver decisão escrita, não antes.
+         */
+        QuoteGroupDiscountDto: {
+            /**
+             * Format: uuid
+             * @description Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.
+             */
+            productGroupId: string;
+            /** @description Nome do grupo CONGELADO na emissão, pelo mesmo motivo de `QuoteEnvironmentDto.name`: renomear o grupo no catálogo não pode reescrever orçamento fechado. */
+            productGroupName: string;
+            /**
+             * Format: int32
+             * @description Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.
+             */
+            discountPercent: number;
+            /**
+             * Format: int64
+             * @description Soma das linhas do grupo ANTES do desconto (`VenDesc_ValorGrupo`), em centavos. Calculado pelo servidor.
+             */
+            subtotalCents: number;
+            /**
+             * Format: int64
+             * @description Quanto o desconto tirou, em centavos. Calculado pelo servidor, e não refeito na tela: percentual de 4 casas sobre centavos arredonda, e a conta refeita no cliente erra o último centavo em parte dos casos — o total do documento deixaria de fechar com a soma dos grupos.
+             */
+            discountCents: number;
+            /**
+             * Format: int64
+             * @description Total do grupo depois do desconto (`VenDesc_ValorGrupoDesc`), em centavos. Calculado pelo servidor.
+             */
+            totalCents: number;
+            /**
+             * Format: double
+             * @description Quantidade somada das linhas do grupo (`VenDesc_Quantidade`), até 3 casas. Calculada pelo servidor.
+             */
+            quantity?: number | null;
+        };
+        /** @description Proposto. Uma linha de desconto por grupo na ESCRITA — só o que o operador decide: o grupo e o percentual. `subtotalCents`, `discountCents`, `totalCents` e `quantity` são do servidor, como `totalCents` do item: a tela que os mandasse estaria propondo o próprio total. */
+        QuoteGroupDiscountWriteRequest: {
+            /**
+             * Format: uuid
+             * @description Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.
+             */
+            productGroupId: string;
+            /**
+             * Format: int32
+             * @description Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.
+             */
+            discountPercent: number;
+        };
+        /**
+         * @description Proposto. Uma linha de desconto por grupo de produto — `VendaDesconto` do legado (300.337 linhas). Vive DENTRO do documento, como ambiente e item: não tem identidade fora dele, e sub-recurso por linha faria um `Gravar` virar N requisições sem transação entre elas.
+         *
+         *     **Ficaram de fora, e a omissão é declarada:** `VenDesc_DescontoValor` (desconto digitado em dinheiro) seria uma segunda forma de dizer a mesma coisa que `discountPercent`, e conviver com as duas exige uma regra de desempate que a extração não fixou; `VenDesc_DescPorcUsuario` (o percentual que o usuário pediu, ao lado do que valeu) só faz sentido junto com a regra que os separa — o teto — e essa regra é do servidor. Entram quando houver decisão escrita, não antes.
+         */
+        OrderGroupDiscountDto: {
+            /**
+             * Format: uuid
+             * @description Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.
+             */
+            productGroupId: string;
+            /** @description Nome do grupo CONGELADO na emissão, pelo mesmo motivo de `OrderEnvironmentDto.name`: renomear o grupo no catálogo não pode reescrever orçamento fechado. */
+            productGroupName: string;
+            /**
+             * Format: int32
+             * @description Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.
+             */
+            discountPercent: number;
+            /**
+             * Format: int64
+             * @description Soma das linhas do grupo ANTES do desconto (`VenDesc_ValorGrupo`), em centavos. Calculado pelo servidor.
+             */
+            subtotalCents: number;
+            /**
+             * Format: int64
+             * @description Quanto o desconto tirou, em centavos. Calculado pelo servidor, e não refeito na tela: percentual de 4 casas sobre centavos arredonda, e a conta refeita no cliente erra o último centavo em parte dos casos — o total do documento deixaria de fechar com a soma dos grupos.
+             */
+            discountCents: number;
+            /**
+             * Format: int64
+             * @description Total do grupo depois do desconto (`VenDesc_ValorGrupoDesc`), em centavos. Calculado pelo servidor.
+             */
+            totalCents: number;
+            /**
+             * Format: double
+             * @description Quantidade somada das linhas do grupo (`VenDesc_Quantidade`), até 3 casas. Calculada pelo servidor.
+             */
+            quantity?: number | null;
+        };
+        /** @description Proposto. Uma linha de desconto por grupo na ESCRITA — só o que o operador decide: o grupo e o percentual. `subtotalCents`, `discountCents`, `totalCents` e `quantity` são do servidor, como `totalCents` do item: a tela que os mandasse estaria propondo o próprio total. */
+        OrderGroupDiscountWriteRequest: {
+            /**
+             * Format: uuid
+             * @description Grupo de produto — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO` (`GrupoProduto` no legado: 12 linhas, por empresa). É a CHAVE da linha: um grupo aparece uma vez só no documento, como no legado, cuja PK é `(Ven_CodigoPre, GrupoProduto_Codigo)`. Repetido é 400 apontando `groupDiscounts.<n>.productGroupId` — duas linhas do mesmo grupo não dizem qual desconto vale.
+             */
+            productGroupId: string;
+            /**
+             * Format: int32
+             * @description Desconto do grupo (`VenDesc_DescontoPorc`), em percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%. Mesma unidade e mesmo teto do desconto do documento.
+             */
+            discountPercent: number;
+        };
+        /** @description Uma faixa da curva. `cumulativePercent` é o acumulado ATÉ esta linha na ordem de faturamento decrescente — é ele, e não o `sharePercent` isolado, que responde "quais produtos fazem 80% da receita". */
+        AbcCurveRowDto: {
+            /**
+             * Format: uuid
+             * @description Nulo quando a linha do documento perdeu a variante do catálogo (`ON DELETE SET NULL`): o produto sumiu do cadastro, a venda não.
+             */
+            variantId?: string | null;
+            /** @description Descrição CONGELADA na linha do documento, não a do cadastro de hoje. */
+            description: string;
+            productGroup?: string | null;
+            supplierName?: string | null;
+            /** @description Somada no período. Texto porque `numeric(18,3)` não cabe em double sem perder a terceira casa. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description Faturamento da linha no período, em CENTAVOS.
+             */
+            revenueCents: number;
+            /** @description Fatia deste item no faturamento do período, com 4 casas como todo percentual do contrato (`10000` seria 1% se fosse inteiro; aqui é texto decimal para o relatório poder ser lido sem conversão). */
+            sharePercent: string;
+            /** @description Acumulado até esta linha, inclusive. */
+            cumulativePercent: string;
+            /**
+             * @description Corte clássico e DECLARADO aqui para o front não reimplementá-lo: `A` até 80% acumulados, `B` até 95%, `C` o resto. O item que CRUZA o corte pertence à classe que ele fecha — senão os 80% nunca seriam alcançados por ninguém.
+             * @enum {string}
+             */
+            abcClass: "A" | "B" | "C";
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        AbcCurveReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            summary: components["schemas"]["AbcCurveSummaryDto"];
+            rows: components["schemas"]["AbcCurveRowDto"][];
+        };
+        /** @description Totais do PERÍODO, não da página. */
+        AbcCurveSummaryDto: {
+            /**
+             * Format: int64
+             * @description Faturamento do período inteiro — o denominador de todo `sharePercent`.
+             */
+            revenueCents: number;
+            /**
+             * Format: int32
+             * @description Itens na classe A.
+             */
+            classACount: number;
+            /**
+             * Format: int32
+             * @description Itens na classe B.
+             */
+            classBCount: number;
+            /**
+             * Format: int32
+             * @description Itens na classe C.
+             */
+            classCCount: number;
+        };
+        /** @description Um produto somado no período. */
+        ProductSoldRowDto: {
+            /** Format: uuid */
+            variantId?: string | null;
+            description: string;
+            productGroup?: string | null;
+            pieceType?: string | null;
+            supplierName?: string | null;
+            /** @description Quantidade vendida no período. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description Faturamento do item no período.
+             */
+            revenueCents: number;
+            /**
+             * Format: int32
+             * @description Em quantos PEDIDOS distintos ele apareceu — o item vendido 100 unidades num pedido só é outro negócio do vendido 1 em 100 pedidos.
+             */
+            orderCount: number;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        ProductsSoldReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            summary: components["schemas"]["ProductsSoldSummaryDto"];
+            rows: components["schemas"]["ProductSoldRowDto"][];
+        };
+        /** @description Totais do PERÍODO. */
+        ProductsSoldSummaryDto: {
+            /** @description Quantidade total vendida no período. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description Faturamento total do período.
+             */
+            revenueCents: number;
+        };
+        /** @description Um período fechado e o mesmo número no período ANTERIOR ao lado. O comparativo é o produto: valor solto não diz se o mês foi bom. */
+        SalesComparisonRowDto: {
+            /** @description A chave ordenável do período: `2026-08` (mês), `2026-Q3` (trimestre), `2026-S2` (semestre), `2026` (ano). */
+            bucket: string;
+            /** @description O mesmo período por extenso, em pt-BR, escolhido pelo SERVIDOR — senão cada tela inventa o seu e o CSV exportado sai diferente do impresso. */
+            label: string;
+            /**
+             * Format: int32
+             * @description Pedidos fechados no período.
+             */
+            orderCount: number;
+            /**
+             * Format: int64
+             * @description Faturamento do período.
+             */
+            revenueCents: number;
+            /**
+             * Format: int64
+             * @description O mesmo faturamento no período imediatamente anterior — nulo no primeiro período da série, que não tem anterior DENTRO do recorte pedido.
+             */
+            previousRevenueCents?: number | null;
+            /**
+             * Format: int64
+             * @description `revenueCents - previousRevenueCents`. Nulo quando não há anterior.
+             */
+            deltaCents?: number | null;
+            /** @description Variação percentual, texto decimal. **Nulo quando o período anterior foi ZERO** — divisão por zero não é "crescimento infinito", é ausência de base de comparação, e mandar `0` faria a tela desenhar estabilidade onde houve estreia. */
+            deltaPercent?: string | null;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        SalesComparisonReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            /**
+             * @description Ecoada.
+             * @enum {string}
+             */
+            granularity: "month" | "quarter" | "semester" | "year";
+            summary: components["schemas"]["SalesComparisonSummaryDto"];
+            rows: components["schemas"]["SalesComparisonRowDto"][];
+        };
+        /** @description Totais do PERÍODO inteiro, somando todos os buckets. */
+        SalesComparisonSummaryDto: {
+            /**
+             * Format: int64
+             * @description Faturamento do recorte inteiro.
+             */
+            revenueCents: number;
+            /**
+             * Format: int32
+             * @description Pedidos do recorte inteiro.
+             */
+            orderCount: number;
+        };
+        /** @description Um atendente num período. */
+        SalespersonRowDto: {
+            /**
+             * Format: uuid
+             * @description Nulo agrega os documentos SEM atendente, e essa linha aparece de propósito: omiti-la faria a soma das linhas não bater com o `summary`, e ninguém explica a diferença olhando a tela.
+             */
+            salespersonId?: string | null;
+            /** @description Referência VIVA ao cadastro, como no documento. Sem atendente, o servidor escolhe o rótulo — deixar nulo faria cada tela inventar o seu. */
+            salespersonName: string;
+            /** @description O período desta linha, na mesma chave do comparativo. */
+            bucket: string;
+            /**
+             * Format: int32
+             * @description Orçamentos emitidos no período.
+             */
+            quoteCount: number;
+            /**
+             * Format: int32
+             * @description Pedidos no período.
+             */
+            orderCount: number;
+            /**
+             * Format: int64
+             * @description Faturamento dos pedidos.
+             */
+            revenueCents: number;
+            /** @description `orderCount / quoteCount`, texto decimal. **Nulo quando não houve orçamento** — 0% diria "não converteu nada" a quem não tentou nada. */
+            conversionPercent?: string | null;
+            /**
+             * Format: int64
+             * @description Faturamento ÷ pedidos. Nulo sem pedido.
+             */
+            averageTicketCents?: number | null;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        SalespersonReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            /**
+             * @description Ecoada. O legado imprime este demonstrativo mensal, trimestral e semestral, e são esses três.
+             * @enum {string}
+             */
+            granularity: "month" | "quarter" | "semester";
+            summary: components["schemas"]["SalespersonSummaryDto"];
+            rows: components["schemas"]["SalespersonRowDto"][];
+        };
+        /** @description Totais do PERÍODO. */
+        SalespersonSummaryDto: {
+            /**
+             * Format: int64
+             * @description Faturamento de todos os atendentes no recorte.
+             */
+            revenueCents: number;
+            /**
+             * Format: int32
+             * @description Pedidos.
+             */
+            orderCount: number;
+            /**
+             * Format: int32
+             * @description Orçamentos.
+             */
+            quoteCount: number;
+            /** @description Conversão do recorte inteiro. Nulo sem orçamento. */
+            conversionPercent?: string | null;
+        };
+        /** @description Um profissional (arquiteto, projetista, marceneiro indicador) no período. */
+        ProfessionalRankingRowDto: {
+            /** Format: uuid */
+            professionalId: string;
+            professionalName: string;
+            /**
+             * Format: int32
+             * @description Pedidos indicados por ele no período.
+             */
+            orderCount: number;
+            /**
+             * Format: int64
+             * @description Faturamento indicado.
+             */
+            revenueCents: number;
+            /**
+             * Format: int64
+             * @description Faturamento ÷ pedidos.
+             */
+            averageTicketCents: number;
+            /**
+             * Format: date
+             * @description A última venda indicada por ele DENTRO do período. É o que separa quem indica sempre de quem indicou muito uma vez.
+             */
+            lastSaleAt?: string | null;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        ProfessionalRankingReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            summary: components["schemas"]["ProfessionalRankingSummaryDto"];
+            rows: components["schemas"]["ProfessionalRankingRowDto"][];
+        };
+        /** @description Totais do PERÍODO. */
+        ProfessionalRankingSummaryDto: {
+            /**
+             * Format: int64
+             * @description Faturamento com profissional indicado.
+             */
+            revenueCents: number;
+            /**
+             * Format: int32
+             * @description Pedidos com profissional indicado.
+             */
+            orderCount: number;
+        };
+        /** @description Um fornecedor no período. */
+        SupplierMovementRowDto: {
+            /**
+             * Format: uuid
+             * @description Nulo agrega as linhas sem fornecedor informado — item de produção própria, ou lançamento antigo.
+             */
+            supplierId?: string | null;
+            supplierName: string;
+            /** @description Quantidade movimentada. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description Valor vendido de produtos deste fornecedor.
+             */
+            revenueCents: number;
+            /**
+             * Format: int32
+             * @description Linhas de documento.
+             */
+            lineCount: number;
+            /**
+             * Format: int32
+             * @description Pedidos distintos em que ele apareceu.
+             */
+            orderCount: number;
+            /**
+             * Format: int32
+             * @description Produtos distintos dele que saíram.
+             */
+            productCount: number;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        SupplierMovementReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            summary: components["schemas"]["SupplierMovementSummaryDto"];
+            rows: components["schemas"]["SupplierMovementRowDto"][];
+        };
+        /** @description Totais do PERÍODO. */
+        SupplierMovementSummaryDto: {
+            /** @description Quantidade total movimentada. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description Valor total.
+             */
+            revenueCents: number;
+        };
+        /** @description Um item do estoque, hoje. */
+        StockValuationRowDto: {
+            /** Format: uuid */
+            variantId: string;
+            description: string;
+            /** @description O TIPO DE PRODUTO do cadastro, pelo nome. Nulo quando o produto não tem tipo — que é caso real e não ausência de dado: o cadastro mínimo do legado não exigia tipo. */
+            productGroup?: string | null;
+            /** @description Saldo atual. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description O preço usado na valoração. Nulo quando o item não tem preço na empresa — e aí `valueCents` também é nulo, em vez de zero: item sem preço não vale zero, vale desconhecido, e somar zero esconderia o buraco de cadastro que este relatório é bom para achar.
+             */
+            unitPriceCents?: number | null;
+            /**
+             * Format: int64
+             * @description `quantity × unitPriceCents`, arredondado ao centavo. Nulo sem preço.
+             */
+            valueCents?: number | null;
+            /** @description Mínimo cadastrado na empresa. */
+            minStock: string;
+            /** @description `quantity < minStock`. Calculado pelo servidor porque a mesma comparação em duas telas vira duas respostas no dia em que uma esquecer o `<=`. */
+            belowMinimum: boolean;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        StockValuationReportDto: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            /**
+             * Format: date-time
+             * @description O INSTANTE da foto. Estoque não tem período — tem agora — e sem este carimbo o CSV exportado às 9h é indistinguível do das 18h.
+             */
+            asOf: string;
+            /**
+             * @description Sobre qual preço a valoração foi feita. Hoje só existe `sale_price`: **o custo ainda não é dado do sistema** (decisão D1, Custo+Índice, pendente). O campo nasce declarado para que, quando o custo entrar, a tela antiga não passe a mostrar outro número sem avisar — hoje ela pode dizer "a preço de venda" com base no que o servidor afirma, não no que ela supõe.
+             * @enum {string}
+             */
+            valuationBasis: "sale_price";
+            summary: components["schemas"]["StockValuationSummaryDto"];
+            rows: components["schemas"]["StockValuationRowDto"][];
+        };
+        /** @description Totais do ESTOQUE inteiro, não da página. */
+        StockValuationSummaryDto: {
+            /**
+             * Format: int64
+             * @description Valor total do estoque considerando só os itens COM preço.
+             */
+            valueCents: number;
+            /**
+             * Format: int32
+             * @description Itens no recorte.
+             */
+            itemCount: number;
+            /**
+             * Format: int32
+             * @description Quantos estão abaixo do mínimo.
+             */
+            belowMinimumCount: number;
+            /**
+             * Format: int32
+             * @description Quantos ficaram de fora do valor por não terem preço. **É a medida da confiança no total** — 3 de 4000 é ruído, 900 de 4000 quer dizer que o número lá em cima não significa nada.
+             */
+            withoutPriceCount: number;
+        };
+        /** @description Um item parado. */
+        StockAgingRowDto: {
+            /** Format: uuid */
+            variantId: string;
+            description: string;
+            /** @description O TIPO DE PRODUTO do cadastro, pelo nome. Nulo quando o produto não tem tipo. */
+            productGroup?: string | null;
+            /** @description Saldo atual — quanto dinheiro está parado nele. */
+            quantity: string;
+            /**
+             * Format: int64
+             * @description Saldo × preço. Nulo sem preço.
+             */
+            valueCents?: number | null;
+            /**
+             * Format: date
+             * @description Data do último PEDIDO que levou este item. Nulo = nunca vendeu.
+             */
+            lastSaleAt?: string | null;
+            /**
+             * Format: int32
+             * @description Dias desde a última venda. **Nulo quando nunca vendeu** — e não um número gigante: "nunca" e "há 4 anos" são perguntas diferentes, e o item que nunca vendeu pode ter entrado ontem.
+             */
+            daysWithoutSale?: number | null;
+            /**
+             * Format: int32
+             * @description Dias desde o primeiro movimento de entrada — é ele que distingue o item que nunca vendeu porque chegou ontem do que nunca vendeu em três anos.
+             */
+            daysInStock?: number | null;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        StockAgingReportDto: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            /**
+             * Format: date-time
+             * @description O instante da foto — `daysWithoutSale` é contado a partir dele.
+             */
+            asOf: string;
+            summary: components["schemas"]["StockAgingSummaryDto"];
+            rows: components["schemas"]["StockAgingRowDto"][];
+        };
+        /** @description Totais do recorte. */
+        StockAgingSummaryDto: {
+            /**
+             * Format: int32
+             * @description Itens no recorte.
+             */
+            itemCount: number;
+            /**
+             * Format: int32
+             * @description Quantos nunca venderam.
+             */
+            neverSoldCount: number;
+            /**
+             * Format: int64
+             * @description Dinheiro parado nesses itens (só os com preço).
+             */
+            valueCents: number;
+        };
+        /** @description Um item pedido em orçamento aberto, contra o que há em casa. */
+        QuoteVsStockRowDto: {
+            /** Format: uuid */
+            variantId: string;
+            description: string;
+            /** @description Somado dos orçamentos ATIVOS no período. */
+            quotedQuantity: string;
+            /** @description Saldo atual na empresa. */
+            stockQuantity: string;
+            /** @description `quotedQuantity - stockQuantity`, **zero quando sobra** — número negativo aqui viraria "falta -5" na tela e alguém compraria assim mesmo. */
+            shortageQuantity: string;
+            /**
+             * Format: int32
+             * @description Em quantos orçamentos ele aparece.
+             */
+            quoteCount: number;
+            /** @description Tem em casa para atender tudo o que foi orçado. */
+            sufficient: boolean;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        QuoteVsStockReportDto: {
+            /**
+             * Format: date
+             * @description O período apurado, ecoado. O cliente pediu, o servidor confirma o que usou.
+             */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            summary: components["schemas"]["QuoteVsStockSummaryDto"];
+            rows: components["schemas"]["QuoteVsStockRowDto"][];
+        };
+        /** @description Totais do recorte. */
+        QuoteVsStockSummaryDto: {
+            /**
+             * Format: int32
+             * @description Produtos distintos orçados no período.
+             */
+            variantCount: number;
+            /**
+             * Format: int32
+             * @description Quantos deles não têm saldo suficiente.
+             */
+            shortageCount: number;
+        };
+        /** @description Um aniversariante do mês. */
+        BirthdayRowDto: {
+            /** Format: uuid */
+            partnerId: string;
+            /** @description Nome fantasia quando há, razão social senão — o mesmo critério de exibição das outras telas. */
+            name: string;
+            /**
+             * Format: date
+             * @description A data completa. O ANO importa: é dele que sai a idade, e sem ele o cartão de 50 anos passa batido.
+             */
+            birthDate: string;
+            /**
+             * Format: int32
+             * @description Dia do mês, repetido para a tela agrupar sem reparsear a data.
+             */
+            day: number;
+            /**
+             * Format: int32
+             * @description Idade que a pessoa COMPLETA neste aniversário — não a de hoje. Quem faz 40 no dia 28 deve aparecer como 40 na lista do dia 1º, senão a mensagem sai com o número errado justamente na data redonda.
+             */
+            age: number;
+            mobilePhone?: string | null;
+            email?: string | null;
+            isCustomer: boolean;
+            isProfessional: boolean;
+        };
+        /** @description Envelope comum da família `/api/reports/*`. **`summary` é do PERÍODO INTEIRO e `rows` é só da PÁGINA** — relatório paginado que soma as linhas visíveis mente exatamente onde dói: quem abre a página 1 de 500 produtos concluiria que o faturamento da empresa é o dos 100 primeiros. `total` conta as linhas AGREGADAS, não os documentos. */
+        BirthdaysReportDto: {
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /**
+             * Format: int32
+             * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
+             */
+            total: number;
+            /**
+             * Format: int32
+             * @description O mês apurado, ecoado.
+             */
+            month: number;
+            summary: components["schemas"]["BirthdaysSummaryDto"];
+            rows: components["schemas"]["BirthdayRowDto"][];
+        };
+        /** @description Totais do mês. */
+        BirthdaysSummaryDto: {
+            /**
+             * Format: int32
+             * @description Aniversariantes no mês.
+             */
+            partnerCount: number;
+            /**
+             * Format: int32
+             * @description Quantos não têm telefone nem e-mail — a lista serve para FALAR com eles, e o aniversariante inalcançável é a falha de cadastro que o relatório revela.
+             */
+            withoutContactCount: number;
         };
     };
     responses: {
@@ -5016,15 +6761,23 @@ export interface operations {
             query?: {
                 q?: string;
                 /**
-                 * @description Whitelist: `number`, `customerName`, `projectName`, `issuedAt`, `expiresAt`. Campo fora dela é 400.
+                 * @description Whitelist: `number`, `issuedAt`, `expiresAt`, `customerName`, `projectName`, `workName`. Campo fora dela é 400 — a lista não volta em outra ordem, ela não volta.
                  *
-                 *     É a MESMA de `filters` — inclusive `customerName` e `projectName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.
+                 *     É a de `filters` MENOS `workId` — inclusive `customerName`, `projectName` e `workName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.
+                 *
+                 *     `workName` ordena pelo nome da OBRA (`workId` resolvido), e não pelo `projectName` digitado: são dois dados, e ordenar pelo texto livre embaralha documentos da mesma obra. `workId` fica fora daqui — ordenar por uuid não põe nada em ordem para quem lê; ele serve em `filters`, para recortar.
                  */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
                 pageSize?: number;
-                /** @description Proposto. Filtro estruturado da listagem, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio. Whitelist deste recurso: `number`, `customerName`, `projectName`, `issuedAt`, `expiresAt` — a do `sortBy`. Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` com 4 casas implícitas não têm variante que converta na borda. Campo fora da whitelist é 400. */
+                /**
+                 * @description Proposto. Filtro estruturado do orçamento, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio.
+                 *
+                 *     **Whitelist deste recurso: `number`, `issuedAt`, `expiresAt`, `customerName`, `projectName`, `workName`, `workId`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta "os documentos desta obra", do mesmo jeito que `customerId` responde "as obras deste cliente" em `/api/works`. Campo fora da whitelist é 400.
+                 *
+                 *     Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` em percentual escalado por 10.000 não têm variante que converta na borda — quem digitasse `10` pediria 0,001%.
+                 */
                 filters?: string;
                 /** @description Proposto. Como as condições de `filters` se somam. Padrão `and`. */
                 joinOperator?: components["schemas"]["ListFilterJoin"];
@@ -6630,15 +8383,23 @@ export interface operations {
             query?: {
                 q?: string;
                 /**
-                 * @description Whitelist: `number`, `customerName`, `projectName`, `issuedAt`. Campo fora dela é 400.
+                 * @description Whitelist: `number`, `issuedAt`, `customerName`, `projectName`, `workName`. Campo fora dela é 400 — a lista não volta em outra ordem, ela não volta.
                  *
-                 *     A MESMA de `filters`, e a mesma do orçamento menos `expiresAt` — pedido não vence.
+                 *     É a de `filters` MENOS `workId` — inclusive `customerName`, `projectName` e `workName`, que vêm de junção: aqui o nome é o que a tela lê e por onde ela ordena. `series`, `totalCents` e `discountPercent` ficam de fora, pelos motivos escritos na descrição de `filters`.
+                 *
+                 *     `workName` ordena pelo nome da OBRA (`workId` resolvido), e não pelo `projectName` digitado: são dois dados, e ordenar pelo texto livre embaralha documentos da mesma obra. `workId` fica fora daqui — ordenar por uuid não põe nada em ordem para quem lê; ele serve em `filters`, para recortar.
                  */
                 sortBy?: string;
                 sortDesc?: boolean;
                 page?: number;
                 pageSize?: number;
-                /** @description Proposto. Mesma mecânica do orçamento: array JSON url-encoded, somado ao `q` com AND. Whitelist deste recurso: `number`, `customerName`, `projectName`, `issuedAt`. Campo fora dela é 400. */
+                /**
+                 * @description Proposto. Filtro estruturado do pedido, somado ao `q` com AND. Viaja como **array JSON url-encoded**, e não como parâmetro repetido: o valor é texto do operador e qualquer delimitador precisaria de escape inventado, cujo bug apareceria como resultado errado, em silêncio.
+                 *
+                 *     **Whitelist deste recurso: `number`, `issuedAt`, `customerName`, `projectName`, `workName`, `workId`** — a do `sortBy` mais `workId`, que é COMO a tela pergunta "os documentos desta obra", do mesmo jeito que `customerId` responde "as obras deste cliente" em `/api/works`. Campo fora da whitelist é 400.
+                 *
+                 *     Ficam de fora `series` (mesmo valor em toda linha; filtro por campo de valor único não estreita nada) e tudo que trafega em unidade que o operador não digita: `totalCents` em centavos e `discountPercent` em percentual escalado por 10.000 não têm variante que converta na borda — quem digitasse `10` pediria 0,001%.
+                 */
                 filters?: string;
                 /** @description Proposto. Como as condições de `filters` se somam. Padrão `and`. */
                 joinOperator?: components["schemas"]["ListFilterJoin"];
@@ -6887,6 +8648,147 @@ export interface operations {
             };
         };
     };
+    ListServices: {
+        parameters: {
+            query?: {
+                q?: string;
+                /**
+                 * @description Whitelist: `code`, `description`, `priceCents`, `active`. Campo fora dela é 400.
+                 *
+                 *     `priceCents` entra porque "do mais caro para o mais barato" é pergunta que o operador faz de verdade num cadastro de preço — e ordenar centavos é ordenar inteiro, sem a armadilha de comparar dinheiro como texto. `electricianPercent`, `type` e `productGroup` ficam fora: os dois últimos são texto livre no legado (`varchar(12)` sem FK), e coluna cujo vocabulário não está normalizado ordena por acaso de digitação.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfServiceDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — `code` repetido na empresa, ou sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateService: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o serviço não é da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — `code` repetido na empresa, ou sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListStockLocations: {
         parameters: {
             query?: {
@@ -7087,6 +8989,741 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
+        };
+    };
+    ListPaymentTerms: {
+        parameters: {
+            query?: {
+                /** @description Busca por `name`. */
+                q?: string;
+                /**
+                 * @description Whitelist: `name`, `active`, `installmentCount`. Campo fora dela é 400.
+                 *
+                 *     Não se ordena por parcela: ela é linha de dentro da condição, e ordenar a coleção por um campo do filho é ordenar por qual dos N — pergunta que não tem resposta única. `installmentCount` entra porque é COLUNA (ver `PaymentTermDto`), e é a que responde "quais condições parcelam mais".
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPaymentTermDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreatePaymentTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentTermWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTermDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — DUAS causas, distinguidas pelo `type` e nunca pelo texto: `urn:cabinet:erro:sem-empresa-ativa` quando a sessão não tem empresa escolhida, e o conflito de nome (já existe condição com este `name` na empresa ativa). O mesmo status com discriminador no `type` é o desenho do contrato inteiro — ver `ProblemDetails`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdatePaymentTerm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentTermWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentTermDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é condição da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — DUAS causas, distinguidas pelo `type` e nunca pelo texto: `urn:cabinet:erro:sem-empresa-ativa` quando a sessão não tem empresa escolhida, e o conflito de nome (já existe condição com este `name` na empresa ativa). O mesmo status com discriminador no `type` é o desenho do contrato inteiro — ver `ProblemDetails`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetInstallmentPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentPolicyDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão. **Aqui não vale o "lista vazia" das listagens:** aquilo é semântica de COLEÇÃO, onde vazio é a verdade para quem ainda não tem empresa. Isto é um singleton, e um objeto vazio não existe — a política tem três números ou não tem sentido. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateInstallmentPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentPolicyWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentPolicyDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). É o 409 que o contrato reserva para "este recurso exige empresa", e a política é dela. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAbcCurveReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description Só as linhas deste fornecedor. O fornecedor da LINHA do documento (congelado na emissão), não o do cadastro de hoje — trocar o fornecedor de um produto não pode reescrever o que já foi vendido. */
+                supplierId?: string;
+                /** @description Só as linhas deste grupo de produto. Comparação exata com o valor congelado na linha. */
+                productGroup?: string;
+                /**
+                 * @description Whitelist: `revenueCents`, `quantity`, `description`. Campo fora dela é 400.
+                 *
+                 *     **A classe e o acumulado NÃO dependem daqui.** `abcClass` e `cumulativePercent` saem sempre da ordem canônica — faturamento decrescente sobre o período inteiro — e continuam corretos linha a linha qualquer que seja a ordem pedida. Se dependessem de `sortBy`, ordenar por descrição transformaria a curva num acumulado alfabético, que não significa nada e tem exatamente a mesma aparência.
+                 *
+                 *     Padrão: `revenueCents`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbcCurveReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetProductsSoldReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description Só as linhas deste fornecedor. O fornecedor da LINHA do documento (congelado na emissão), não o do cadastro de hoje — trocar o fornecedor de um produto não pode reescrever o que já foi vendido. */
+                supplierId?: string;
+                /** @description Só as linhas deste grupo de produto. Comparação exata com o valor congelado na linha. */
+                productGroup?: string;
+                /** @description Só as linhas deste tipo de peça. */
+                pieceType?: string;
+                /**
+                 * @description Whitelist: `revenueCents`, `quantity`, `orderCount`, `description`. Campo fora dela é 400.
+                 *
+                 *     Aqui trocar o eixo É a pergunta: o parafuso lidera em quantidade e não paga a conta; a cozinha inteira lidera em valor e sai uma vez por mês.
+                 *
+                 *     Padrão: `revenueCents`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductsSoldReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetSalesComparisonReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description O tamanho do balde. Fora da lista é 400. */
+                granularity?: "month" | "quarter" | "semester" | "year";
+                /**
+                 * @description Whitelist: `bucket`, `revenueCents`, `orderCount`. Campo fora dela é 400.
+                 *
+                 *     **`previousRevenueCents` é sempre o do período cronologicamente anterior**, não o da linha de cima: ordenar por faturamento e comparar com o vizinho na tela produziria "variação" entre agosto e março.
+                 *
+                 *     Padrão: `bucket`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalesComparisonReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetSalespersonReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description O tamanho do balde. */
+                granularity?: "month" | "quarter" | "semester";
+                /** @description Só este atendente. Ausente = todos. */
+                salespersonId?: string;
+                /**
+                 * @description Whitelist: `revenueCents`, `orderCount`, `quoteCount`, `conversionPercent`, `salespersonName`, `bucket`. Campo fora dela é 400.
+                 *
+                 *     Padrão: `revenueCents`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalespersonReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetProfessionalRankingReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /**
+                 * @description Whitelist: `revenueCents`, `orderCount`, `averageTicketCents`, `professionalName`, `lastSaleAt`. Campo fora dela é 400.
+                 *
+                 *     Padrão: `revenueCents`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProfessionalRankingReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetSupplierMovementReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description Só as linhas deste fornecedor. O fornecedor da LINHA do documento (congelado na emissão), não o do cadastro de hoje — trocar o fornecedor de um produto não pode reescrever o que já foi vendido. */
+                supplierId?: string;
+                /** @description Só as linhas deste grupo de produto. Comparação exata com o valor congelado na linha. */
+                productGroup?: string;
+                /**
+                 * @description Whitelist: `revenueCents`, `quantity`, `supplierName`, `orderCount`, `lineCount`, `productCount`. Campo fora dela é 400.
+                 *
+                 *     Padrão: `revenueCents`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierMovementReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetStockValuationReport: {
+        parameters: {
+            query?: {
+                /** @description Só os itens deste grupo. **No estoque o grupo é o TIPO DE PRODUTO do cadastro** (`catalog_lookups`, kind `TIPO_PRODUTO`), comparado pelo NOME — e não o `productGroup` congelado na linha do documento, que é o dos relatórios de venda. São dois campos com o mesmo papel em lados diferentes da mesma pergunta: a linha do documento guarda o que valia na venda, e o cadastro guarda o que vale hoje. O nome é o que os aproxima; o id não, porque a linha congelada nunca guardou id. */
+                productGroup?: string;
+                /** @description Incluir itens com saldo zero. Padrão `false`: o inventário de quem tem 4000 SKUs cadastrados e 300 em casa não é uma lista de 4000 linhas com 3700 zeros. */
+                includeZero?: boolean;
+                /** @description Só o que está abaixo do mínimo — a lista de compras. */
+                belowMinimumOnly?: boolean;
+                /**
+                 * @description Whitelist: `valueCents`, `quantity`, `minStock`, `description`. Campo fora dela é 400.
+                 *
+                 *     Item SEM preço ordena por `valueCents` como ausente, não como zero — e vai para o fim nos dois sentidos: ele não vale zero, vale desconhecido.
+                 *
+                 *     Padrão: `valueCents`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockValuationReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetStockAgingReport: {
+        parameters: {
+            query?: {
+                /** @description Só o que está parado há pelo menos tantos dias. **Itens que nunca venderam entram sempre**, qualquer que seja o valor: sem venda alguma não há dias a comparar, e filtrá-los fora por `NULL` faria o pior caso desaparecer do relatório dos piores casos. */
+                minDaysWithoutSale?: number;
+                /** @description Só os itens deste grupo. **No estoque o grupo é o TIPO DE PRODUTO do cadastro** (`catalog_lookups`, kind `TIPO_PRODUTO`), comparado pelo NOME — e não o `productGroup` congelado na linha do documento, que é o dos relatórios de venda. São dois campos com o mesmo papel em lados diferentes da mesma pergunta: a linha do documento guarda o que valia na venda, e o cadastro guarda o que vale hoje. O nome é o que os aproxima; o id não, porque a linha congelada nunca guardou id. */
+                productGroup?: string;
+                /** @description Incluir itens com saldo zero. */
+                includeZero?: boolean;
+                /**
+                 * @description Whitelist: `daysWithoutSale`, `valueCents`, `quantity`, `lastSaleAt`, `description`. Campo fora dela é 400.
+                 *
+                 *     Quem NUNCA vendeu não tem dias a contar e fica no fim em qualquer sentido — no topo, enterraria os que já venderam e pararam, que é onde mora a decisão de queima.
+                 *
+                 *     Padrão: `daysWithoutSale`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockAgingReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetQuoteVsStockReport: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório onde o relatório soma: agregação sem recorte responde outra pergunta e cresce para sempre — o campeão de vendas de 2019 lideraria o quadro até alguém notar. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description Só o que falta. É a lista de compras que o relatório existe para gerar. */
+                shortageOnly?: boolean;
+                /**
+                 * @description Whitelist: `shortageQuantity`, `quotedQuantity`, `stockQuantity`, `description`. Campo fora dela é 400.
+                 *
+                 *     Padrão: `shortageQuantity`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteVsStockReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetBirthdaysReport: {
+        parameters: {
+            query: {
+                /** @description Mês, 1-12. Obrigatório e sem padrão: "mês atual" decidido pelo servidor daria uma resposta diferente conforme o fuso de quem pergunta, e o relatório é impresso e conferido. */
+                month: number;
+                /** @description Restringe ao papel. Ausente = todos os vinculados com data de nascimento. */
+                role?: "customer" | "professional" | "supplier";
+                /**
+                 * @description Whitelist: `day`, `name`, `age`. Campo fora dela é 400.
+                 *
+                 *     A ordem padrão é `day` crescente: a lista serve para ligar na ordem em que os dias chegam.
+                 *
+                 *     Padrão: `day`.
+                 */
+                sortBy?: string;
+                /** @description Inverte o sentido. O padrão de cada relatório já é o que responde à pergunta dele — o maior faturamento primeiro, o item parado há mais tempo primeiro. */
+                sortDesc?: boolean;
+                /** @description Página, 1-based, como toda listagem do contrato. */
+                page?: number;
+                /** @description Linhas por página. Teto 100, e acima dele o servidor responde 400 em vez de aparar em silêncio: quem pediu 500 e recebeu 100 conclui que só existem 100 produtos. */
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BirthdaysReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
         };
     };
 }

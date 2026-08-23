@@ -71,11 +71,24 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/crm/opportunities', 'crm_opportunities'],
   ['/api/crm/pipelines', 'crm_pipelines'],
   ['/api/employees', 'employees'],
+  ['/api/installment-policy', 'installment_policy'],
   ['/api/orders', 'orders'],
+  ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],
   ['/api/products', 'products'],
   ['/api/quotes', 'quotes'],
   ['/api/roles', 'org_roles'],
+  // Herdado do `sync:contract` da api#103 (pagamento), não deste trilho: a
+  // `web#308` publicou `/api/services` e o handler ainda não existe — as três
+  // operações respondem 501, nomeadas em `AINDA_SEM_HANDLER` com dono na issue
+  // #101.
+  //
+  // A linha entra AGORA mesmo assim, e não junto com o handler, porque esta
+  // guarda varre o CONTRATO e não o mapa de rotas: caminho de mutação publicado
+  // sem entidade reprova aqui, tenha handler ou não. E é o que se quer — a
+  // tabela (`services`, da `0034`) já existe, então declarar cedo é barato e
+  // deixar para depois é o esquecimento que degrada o rastro em silêncio.
+  ['/api/services', 'services'],
   ['/api/stock-locations', 'stock_locations'],
   ['/api/tasks', 'tasks'],
   ['/api/todos', 'todos'],

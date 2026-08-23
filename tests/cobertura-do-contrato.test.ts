@@ -68,6 +68,7 @@ import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
 import { rotasDeObras } from '../src/modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../src/modules/orcamento/rotas.ts'
+import { rotasDePagamento } from '../src/modules/pagamento/rotas.ts'
 import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
@@ -94,7 +95,39 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * contrato ainda não publicou a operação, e o que não está publicado não aparece
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
-const AINDA_SEM_HANDLER: readonly string[] = []
+const AINDA_SEM_HANDLER: readonly string[] = [
+  // As três de SERVIÇO, herdadas do `sync:contract` deste PR e NÃO deste trilho.
+  //
+  // O contrato do front é copiado INTEIRO: quem sincroniza herda tudo o que a web
+  // publicou desde o último sync, inclusive o que é de outro trilho. A `0034` já
+  // criou `services`/`service_tenant`/`quote_service_items`/`order_service_items`
+  // — falta a camada HTTP, e ela é da **issue #101**, que está ABERTA e nomeia o
+  // que falta.
+  //
+  // Quem mergear a #101 remove estas três linhas no mesmo commit. Até lá elas
+  // respondem 501, que é a resposta honesta: existe no contrato, o backend ainda
+  // não chegou nelas.
+  'ListServices',
+  'CreateService',
+  'UpdateService',
+  // Os dez RELATÓRIOS DE GESTÃO, herdados do mesmo `sync:contract` e também não
+  // deste trilho — a `web#314` os publicou enquanto esta PR estava aberta. Dono:
+  // **issue #111**, que lista os quatro achados que quem pegar vai encontrar.
+  //
+  // Repare que são todos GET: a família não escreve, então não há linha de
+  // ESCRITA a decidir na matriz, e a de `classificacao.ts` nasce fechada só
+  // porque a guarda exige uma.
+  'GetAbcCurveReport',
+  'GetBirthdaysReport',
+  'GetProductsSoldReport',
+  'GetProfessionalRankingReport',
+  'GetQuoteVsStockReport',
+  'GetSalesComparisonReport',
+  'GetSalespersonReport',
+  'GetStockAgingReport',
+  'GetStockValuationReport',
+  'GetSupplierMovementReport',
+]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
 
@@ -164,6 +197,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
   return new Set(
     Object.keys({
       ...rotasDeSaude(pool),
+      ...rotasDePagamento(),
       ...rotasDeAutenticacao(pool),
       ...rotasDeCatalogo(),
       ...rotasDeLookups(),
@@ -310,15 +344,30 @@ describe('3. a sonda: cada operação é batida de verdade', () => {
     ).toEqual([])
   })
 
-  it('cada nome da allowlist responde 501 DE VERDADE', async () => {
+  it('cada nome da allowlist ainda NÃO é servido', async () => {
     // Sem isto, a allowlist viraria depósito: nome que não corresponde mais a uma
     // rota muda ficaria lá para sempre, e o próximo a ler acharia que há dívida
-    // onde não há. Hoje a lista está vazia e o caso não tem o que percorrer — ele
-    // existe para o dia em que tiver.
+    // onde não há.
+    //
+    // **Aceita 501 OU 4xx, e a frouxidão é medida, não preguiça.** Esta sonda bate
+    // sem querystring, e o 501 do `operationResolver` só existe DEPOIS da
+    // validação: dez das treze operações desta lista (os relatórios da web#314)
+    // exigem `from`/`month` e respondem **400 antes de chegar ao handler**. Cobrar
+    // 501 delas acusaria as dez todo dia, por um motivo que não é o desta guarda.
+    //
+    // É a mesma cegueira que `tests/inventario-de-501.test.ts` existe para cobrir:
+    // lá a querystring mínima é GERADA do próprio contrato e calibrada contra um
+    // espelho (87/87 alcançam o handler), e é lá que "responde 501 de verdade" é
+    // medido com rigor. Aqui basta o sinal grosso: **2xx significa servida**, e
+    // servida é o que esta lista não pode conter.
     for (const id of AINDA_SEM_HANDLER) {
       const op = operacoes.find((o) => o.operationId === id)
       expect(op, `${id} não está no contrato`).toBeDefined()
-      expect(await sondar(op as Operacao), `${id} não responde mais 501`).toBe(501)
+      const status = await sondar(op as Operacao)
+      expect(
+        status,
+        `${id} JÁ É SERVIDA (${status}) — a dívida foi paga, remova a linha`,
+      ).toBeGreaterThanOrEqual(400)
     }
   })
 })

@@ -1081,6 +1081,140 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_stock_movements_location')
   })
+
+  // --- pagamento (0048) -------------------------------------------------------
+
+  it('INSERT de condição de pagamento para a OUTRA empresa é recusado', async () => {
+    // `WITH CHECK` da política de INSERT. Sem ele, a abacaxi cadastraria uma
+    // condição de 12× dentro da uva — e ninguém na uva saberia de onde veio.
+    const { abacaxi, uva } = banco.cenario
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(`INSERT INTO payment_terms (tenant_id, name) VALUES ($1, 'Intrusa')`, [
+          uva,
+        ])
+      }),
+    )
+    expect(erro.code).toBe('42501')
+  })
+
+  it('UPDATE não renomeia nem desativa a condição da outra empresa', async () => {
+    // `USING` da política de UPDATE: quem pode escrever é quem pode escrever
+    // DEMAIS. Desativar a condição alheia tira do combo dela uma forma de venda.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await condicaoDeTeste(uva, 'Condição só da uva')
+
+    const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query('UPDATE payment_terms SET active = false WHERE id = $1', [
+        daUva,
+      ])
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaAtiva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ active: boolean }>(
+        'SELECT active FROM payment_terms WHERE id = $1',
+        [daUva],
+      )
+      return rows[0]?.active
+    })
+    expect(aindaAtiva).toBe(true)
+  })
+
+  it('a condição da outra empresa não aparece na consulta sem WHERE', async () => {
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await condicaoDeTeste(uva, 'Invisível para a abacaxi')
+
+    const vistas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM payment_terms')
+      return rows.map((r) => r.id)
+    })
+    expect(vistas).not.toContain(daUva)
+  })
+
+  it('as PARCELAS da condição alheia não vazam — a porta de baixo também fecha', async () => {
+    // `payment_term_installments` guarda percentual e prazo: quem as lê sabe a
+    // política comercial da outra empresa sem nunca tocar em `payment_terms`.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await condicaoDeTeste(uva, 'Com parcelas próprias')
+
+    const vistas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ payment_term_id: string }>(
+        'SELECT payment_term_id FROM payment_term_installments',
+      )
+      return rows.map((r) => r.payment_term_id)
+    })
+    expect(vistas).not.toContain(daUva)
+  })
+
+  it('a POLÍTICA de parcelamento não atravessa, e é singleton por empresa', async () => {
+    // Uma linha por empresa (`PRIMARY KEY (tenant_id)`). Ler a da outra é ler o
+    // limite de crédito que ela dá aos clientes dela.
+    const { abacaxi, uva } = banco.cenario
+    for (const [empresa, teto] of [
+      [abacaxi, 3],
+      [uva, 9],
+    ] as const) {
+      await comEmpresa(banco.dono, empresa, (cliente) =>
+        cliente.query(
+          `INSERT INTO installment_policy
+             (tenant_id, min_total_to_install_cents, min_installment_cents, max_installments)
+           VALUES ($1, 10000, 5000, $2)
+           ON CONFLICT (tenant_id) DO UPDATE SET max_installments = EXCLUDED.max_installments`,
+          [empresa, teto],
+        ),
+      )
+    }
+
+    for (const [empresa, esperado] of [
+      [abacaxi, 3],
+      [uva, 9],
+    ] as const) {
+      const linhas = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ max_installments: number }>(
+          'SELECT max_installments FROM installment_policy',
+        )
+        return rows
+      })
+      // Uma linha só, e é a da empresa declarada — nunca as duas.
+      expect(linhas).toHaveLength(1)
+      expect(linhas[0]?.max_installments).toBe(esperado)
+    }
+  })
+
+  it('o PLANO do documento alheio não vaza — quanto e quando o vizinho recebe', async () => {
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await orcamentoDeTeste(uva, 'Obra com plano da Uva')
+
+    const vistas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ quote_id: string }>(
+        'SELECT quote_id FROM quote_installments',
+      )
+      return rows.map((r) => r.quote_id)
+    })
+    expect(vistas).not.toContain(daUva)
+  })
+
+  it('a FK do plano é COMPOSTA: parcela não pende de documento da outra empresa', async () => {
+    // O RLS filtra LINHA e não valida REFERÊNCIA. Sem `tenant_id` nas duas pontas
+    // da FK, a parcela da abacaxi penduraria no orçamento da uva — e a integridade
+    // referencial ignora política SEMPRE, então nada mais pegaria isso.
+    const { abacaxi, uva } = banco.cenario
+    const daUva = await orcamentoDeTeste(uva, 'Obra alvo da FK composta')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO quote_installments (tenant_id, quote_id, number, due_date, amount_cents)
+           VALUES ($1, $2, 9, DATE '2026-12-01', 1000)`,
+          [abacaxi, daUva],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_quote_installments_quote')
+  })
 })
 
 // --- 4. a aplicação não desliga nem burla a política --------------------------
@@ -1264,6 +1398,24 @@ async function varianteNova(produto: string): Promise<string> {
  * O cliente sai de `partners`, que é cadastro do GRUPO — a FK aponta para lá e
  * não para nada recortado, então serve às duas empresas.
  */
+/** Uma condição de pagamento com uma parcela, semeada pelo DONO. */
+async function condicaoDeTeste(empresa: string, nome: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO payment_terms (tenant_id, name) VALUES ($1, $2) RETURNING id`,
+      [empresa, nome],
+    )
+    const id = rows[0]?.id as string
+    await cliente.query(
+      `INSERT INTO payment_term_installments
+         (tenant_id, payment_term_id, number, days_after_issue, percent)
+       VALUES ($1, $2, 1, 30, 1000000)`,
+      [empresa, id],
+    )
+    return id
+  })
+}
+
 async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> {
   return comEmpresa(banco.dono, empresa, async (cliente) => {
     const { rows } = await cliente.query<{ id: string }>(
@@ -1283,6 +1435,15 @@ async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> 
                                 description, quantity, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Pendente de teste', 2, 5000, 10000)`,
       [empresa, id, ambiente],
+    )
+    // O PLANO DE PAGAMENTO (`0048`). Semeado no mesmo helper e pelo mesmo motivo
+    // da linha de serviço: um recorte que valesse para o documento e falhasse na
+    // parcela seria uma QUINTA porta para o mesmo documento — uma consulta que
+    // nem cita `quotes` lê quanto e quando o vizinho vai receber.
+    await cliente.query(
+      `INSERT INTO quote_installments (tenant_id, quote_id, number, due_date, amount_cents)
+       VALUES ($1, $2, 1, DATE '2026-09-21', 10000)`,
+      [empresa, id],
     )
     // A linha de SERVIÇO (`0034`), com numeração própria: são duas abas no
     // documento, e a `1` da grade de produto não é a `1` da grade de serviço.

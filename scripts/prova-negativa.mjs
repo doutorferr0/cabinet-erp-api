@@ -102,8 +102,16 @@ import { join } from 'node:path'
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 28 },
-  { modo: 'sem-force', piso: 38 },
+  // Medido em 22/08/2026, com a `0048` (pagamento): 28 → 34 e 38 → 44.
+  //
+  // As cinco tabelas por empresa do bloco de pagamento (`payment_terms`,
+  // `payment_term_installments`, `installment_policy`, `quote_installments`,
+  // `order_installments`) trouxeram **seis asserções novas em cada modo** — os
+  // seis casos de `isolamento.test.ts` mais o plano semeado em todo documento de
+  // teste, que faz o recorte do orçamento ser conferido também pela porta das
+  // parcelas.
+  { modo: 'rls-off', piso: 34 },
+  { modo: 'sem-force', piso: 44 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

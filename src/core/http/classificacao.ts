@@ -128,6 +128,12 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // mostra por quê: ele vale lá porque obra TEM `tenant_id`, e o erro fica dentro
   // do tenant de quem errou. Aqui não fica.
   ['/api/catalog-lookups', 'lookups:gerenciar'],
+  // As duas do PAGAMENTO, e as duas com a mesma exigência de propósito: a
+  // condição e a política são a mesma decisão vista de dois lados — cadastrar um
+  // 12× e subir o teto para 12 têm exatamente o mesmo efeito na tela de quem
+  // vende, e separá-las daria a impressão de que uma é mais barata que a outra.
+  ['/api/payment-terms', 'pagamento:gerenciar'],
+  ['/api/installment-policy', 'pagamento:gerenciar'],
 
   // Operacional de venda.
   ['/api/quotes', 'orcamento:editar'],
@@ -156,6 +162,22 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // dia em que existir escrita aqui (permissão criada em runtime), a conta é de
   // quem a criar abrir a linha de propósito. A LEITURA não passa por esta coluna
   // em momento nenhum: quem tem vínculo lê.
+  // SERVIÇO — herdado do `sync:contract` da api#103, e NÃO deste trilho. O
+  // contrato publicou `/api/services` (web#308) e o handler ainda não existe: as
+  // três operações respondem 501, e estão nomeadas em `AINDA_SEM_HANDLER` com a
+  // **issue #101** como dona.
+  //
+  // Nasce FECHADA porque não há decisão de produto sobre quem escreve: o
+  // catálogo de serviço é da ORGANIZAÇÃO (a `0034` o desenhou como `products`),
+  // então `produtos:editar` é o palpite óbvio — e palpite não é decisão. Quem
+  // fechar a #101 abre a linha de propósito, que é a metade que a #66 mostrou
+  // faltar quando `catalog-lookups` ficou em `admin` por herança.
+  ['/api/services', PERMISSAO_RESERVADA],
+  // RELATÓRIOS de gestão (web#314), herdados pelo mesmo sync. Dono: issue #111.
+  // Fechada custa pouco aqui: as dez operações são GET, e esta coluna só governa
+  // ESCRITA — nenhuma delas passa por ela. A LEITURA continua sendo "quem tem
+  // vínculo lê", que é o desenho de todo o resto.
+  ['/api/reports', PERMISSAO_RESERVADA],
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
