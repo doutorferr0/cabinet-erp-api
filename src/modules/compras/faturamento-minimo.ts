@@ -56,6 +56,8 @@
  */
 
 /** Uma linha da ordem, reduzida ao que a regra precisa. */
+import { DESCONTO_TOTAL, dividirArredondando } from '../orcamento/calculo.ts'
+
 export type LinhaParaMinimo = {
   /** Total da linha em CENTAVOS, antes do desconto geral. */
   readonly totalCents: number
@@ -96,10 +98,18 @@ export type Falta = {
  * Exportada porque o total da ordem tem de ser calculado com a MESMA conta —
  * duas fórmulas para o mesmo desconto é como o total gravado e o total validado
  * divergem em um centavo, e ninguém descobre até o fornecedor reclamar.
+ *
+ * **`descontoPercent` está na escala do projeto: 10000 = 1%, 1000000 = 100%.**
+ * A `0038` nasceu com escala própria (0–100) e a `0057` a corrigiu; o número
+ * que entra aqui é o mesmo que entra em orçamento e pedido, e a conta é a mesma
+ * (`DESCONTO_TOTAL` e `dividirArredondando` vêm de lá, não de uma cópia). Em
+ * `bigint` porque `totalCents * 1_000_000` passa do inteiro seguro do
+ * JavaScript numa ordem grande, e passar dele arredonda em silêncio.
  */
 export function comDesconto(totalCents: number, descontoPercent: number): number {
   if (descontoPercent <= 0) return totalCents
-  return Math.round((totalCents * (100 - descontoPercent)) / 100)
+  const restante = DESCONTO_TOTAL - BigInt(descontoPercent)
+  return Number(dividirArredondando(BigInt(totalCents) * restante, DESCONTO_TOTAL))
 }
 
 /**
