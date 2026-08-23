@@ -19,6 +19,7 @@ Origem: https://github.com/apache/ofbiz-framework
         applications/datamodel/entitydef/product-entitymodel.xml
         applications/datamodel/entitydef/workeffort-entitymodel.xml
         applications/datamodel/entitydef/order-entitymodel.xml
+        applications/datamodel/entitydef/shipment-entitymodel.xml
         framework/security/entitydef/entitymodel.xml
 Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N papéis)
           `projects`, `plan_phases`, `plan_items` (WorkEffort — progresso e datas
@@ -35,6 +36,13 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           N atendentes na mesma venda; aqui o `roleTypeId` aberto vira vocabulário
           FECHADO de dois valores, e a linha carrega percentual e `is_principal`,
           que o OrderRole não tem)
+          `goods_receipts` (Shipment — o cabeçalho é o EVENTO de chegada, não a
+          nota fiscal; aqui com a transportadora no próprio cabeçalho e não em
+          `ShipmentRouteSegment`, e SEM `primaryOrderId`)
+          `goods_receipt_items` (ShipmentReceipt — o vínculo com a ordem é POR
+          LINHA, e a quantidade pedida vem separada da recebida; aqui SEM as
+          colunas da ordem, que ainda não existe, e com a divergência em UMA
+          quantidade mais o motivo, não em `quantityAccepted`/`quantityRejected`)
 
 --------------------------------------------------------------------------------
 InvenTree

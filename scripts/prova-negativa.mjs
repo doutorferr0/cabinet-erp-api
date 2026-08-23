@@ -131,8 +131,15 @@ const MODOS = [
   // Compras acrescenta mais UMA reprovação por modo. Os outros dois casos novos
   // medem FK composta e índice único, que continuam recusando mesmo sem RLS e
   // portanto não contam como cobertura de isolamento.
-  { modo: 'rls-off', piso: 37 },
-  { modo: 'sem-force', piso: 47 },
+  //
+  // Re-medido em 23/08/2026, com a `0047` (recebimento de compra): 37 → 38 e
+  // 47 → 48. **Três casos novos, UM ponto de piso**, e a diferença é a de
+  // sempre: sobe o piso só o que depende do RECORTE — a leitura do cabeçalho e
+  // da grade conferida da vizinha. Os outros dois (recebimento apontando
+  // depósito alheio · linha conferida pendurada em recebimento alheio) medem FK
+  // COMPOSTA, e a chave estrangeira recusa com o RLS desligado do mesmo jeito.
+  { modo: 'rls-off', piso: 38 },
+  { modo: 'sem-force', piso: 48 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
