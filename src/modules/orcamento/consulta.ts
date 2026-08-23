@@ -54,8 +54,21 @@ const FILTRAVEIS: MapaDeCampos = {
   workId: { coluna: 'q.work_id', variante: 'uuid' },
 }
 
-/** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
-const BUSCA_EM = ['q.number', 'q.customer_name', 'q.project_name'] as const
+/**
+ * Onde o `q` procura: o número, o cliente, o nome do projeto e a OBRA — o que o
+ * operador decorou.
+ *
+ * A obra entrou aqui depois das outras três, e a linha mede uma dívida que o
+ * comentário escondia: ele já prometia "o número, o cliente e a obra" quando
+ * `work_id` não existia em migração nenhuma, e `project_name` — texto livre do
+ * documento — fazia as vezes dela. São coisas diferentes: o projeto é como ESTE
+ * documento se chama, a obra é o lugar onde o móvel vai ser instalado, e o mesmo
+ * endereço costuma ter vários documentos.
+ *
+ * Custo zero de plano: `obra` já está no `DE` desta consulta, servindo
+ * `sortBy=workName`. O `q` só não olhava para ela.
+ */
+const BUSCA_EM = ['q.number', 'q.customer_name', 'q.project_name', 'obra.description'] as const
 
 const COLUNAS_DA_GRADE = `q.id, q.number, q.series,
        q.issued_at::text  AS issued_at,
