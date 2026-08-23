@@ -138,8 +138,18 @@ const MODOS = [
   // da grade conferida da vizinha. Os outros dois (recebimento apontando
   // depósito alheio · linha conferida pendurada em recebimento alheio) medem FK
   // COMPOSTA, e a chave estrangeira recusa com o RLS desligado do mesmo jeito.
-  { modo: 'rls-off', piso: 38 },
-  { modo: 'sem-force', piso: 48 },
+  // **38 → 40 e 48 → 50 (ciclo do documento, `0058`):** a
+  // `order_professional_assignments` trouxe DOIS casos próprios em
+  // `isolamento.test.ts` — a trilha do vizinho não é lida, e o `UPDATE` da
+  // abacaxi não fecha a vigência da uva. O segundo é o que só tabela com
+  // `UPDATE` no GRANT exercita: o `USING` da política de UPDATE.
+  //
+  // **RE-MEDIDO, não somado.** A primeira medição deste trilho deu 30/40 sobre
+  // uma `main` que ainda não tinha pagamento nem compras; somar o delta daria o
+  // número certo por coincidência aritmética, e o piso teria acertado sem
+  // ninguém ter medido. O piso é serial: quem rebaseia, re-mede.
+  { modo: 'rls-off', piso: 40 },
+  { modo: 'sem-force', piso: 50 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

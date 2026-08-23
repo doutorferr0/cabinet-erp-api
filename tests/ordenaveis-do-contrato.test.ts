@@ -62,6 +62,7 @@ import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
 import { CAMPOS as PEDIDOS } from '../src/modules/vendas/consulta.ts'
+import { CAMPOS_DA_TRILHA as TRILHA } from '../src/modules/vendas/indicacao.ts'
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
 
@@ -90,6 +91,9 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListStockLocations: DEPOSITOS,
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
+  // A trilha de indicação do pedido (`0058`) — whitelist de UM campo,
+  // `startedAt`, conferida contra `CAMPOS_DA_TRILHA`.
+  ListOrderProfessionalHistory: TRILHA,
   // OS DEZ RELATÓRIOS. Eles caem nesta guarda por publicarem `pageSize`, e isso é
   // correto e não acidente: relatório PAGINA, e por paginar precisa dizer por
   // onde ordena — sem `sortBy` declarado, a coluna que a tela desenhar clicável
@@ -125,7 +129,6 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListServices',
   // O histórico de profissional do pedido, do ciclo do documento — terceira leva
   // herdada nesta PR, sem trilho no api ainda.
-  'ListOrderProfessionalHistory',
   // Compras (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',

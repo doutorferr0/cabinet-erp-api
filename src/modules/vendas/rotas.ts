@@ -67,6 +67,7 @@ import {
   milesimosDaQuantidade,
   TETO_DE_DESCONTO,
 } from '../orcamento/calculo.ts'
+import { type CorpoDeCancelamento, conferirMotivo } from '../orcamento/cancelamento.ts'
 import {
   apagarPlano,
   type BlocoResolvido,
@@ -90,6 +91,8 @@ import {
   recorteDaListagem,
   situacaoDe,
 } from './consulta.ts'
+import { type AcaoDoCiclo, exigirTransicao } from './estado.ts'
+import { listarTrilha, paraDtoDaTrilha, recorteDaTrilha, trocarIndicacao } from './indicacao.ts'
 
 type AmbienteDoCorpo = { code?: string; name?: string; order?: number }
 
@@ -112,7 +115,11 @@ type ItemDoCorpo = {
   pieceType?: string | null
 }
 
+type CorpoDeTransferencia = { professionalId?: string | null; note?: string | null }
+
 type CorpoDeEscrita = {
+  type?: 'sale' | 'demo' | null
+  demoDueDate?: string | null
   series?: string | null
   issuedAt?: string | null
   customerId?: string
@@ -134,6 +141,8 @@ type CorpoDeEscrita = {
 
 /** O documento já validado e com tudo que o servidor decidiu, pronto para gravar. */
 type Documento = {
+  tipo: 'sale' | 'demo'
+  demoDueDate: string | null
   series: string | null
   issuedAt: string | null
   closedAt: string | null
@@ -204,8 +213,17 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
       // A ordem importa: existe? está cancelado? só então o corpo. Um corpo
       // inválido para um documento cancelado tem de sair 409, não 400 — o
       // documento não aceita alteração nenhuma, boa ou ruim.
-      await exigirAtivo(cliente, id, 'Pedido cancelado não aceita alteração.')
+      const antes = await exigirEstadoPara(cliente, id, 'edit')
       const documento = await conferir(cliente, req.body as CorpoDeEscrita)
+
+      // **O TIPO não muda por `PUT`.** Venda e demonstração movimentam estoque de
+      // formas diferentes; trocar a letra depois do movimento deixaria saldo sem
+      // documento que o explique. É 409 e não 400: o corpo está bem formado, o
+      // que não cabe é a operação neste documento.
+      if (documento.tipo !== antes.type) {
+        throw conflito('O tipo do pedido não muda depois de criado.', TIPO.transicaoInvalida)
+      }
+
       const bloco = await resolverBloco(
         cliente,
         (req.body as CorpoDeEscrita).paymentTermId,
@@ -223,8 +241,9 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
                            work_id = $8, folder_number = $9, salesperson_id = $10,
                            professional_id = $11, discount_mode = $12,
                            discount_percent = $13, total_cents = $14,
-                           payment_term_id = $15, policy_min_total_to_install_cents = $16,
-                           policy_min_installment_cents = $17, policy_max_installments = $18,
+                           type = $15, demo_due_date = $16,
+                           payment_term_id = $17, policy_min_total_to_install_cents = $18,
+                           policy_min_installment_cents = $19, policy_max_installments = $20,
                            updated_at = now()
           WHERE id = $1`,
         [id, ...valoresDoCabecalho(empresa, documento).slice(1), ...colunasDoCabecalho(bloco)],
@@ -240,20 +259,163 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
       return reply.send(await documentoInteiro(cliente, id))
     },
 
+    /**
+     * Cancelar, agora COM MOTIVO — e o corpo é opcional.
+     *
+     * O legado grava `Mod_codigo` junto de `ven_situacao='C'`, e sem ele os
+     * 3.354 cancelamentos de lá são um número sem explicação. Aqui o motivo é
+     * item de lista de apoio; a nota, o caso. **Exigir o corpo quebraria quem já
+     * cancela sem ele**, e o contrato o declara `required: false` por isso.
+     */
     CancelOrder: async (req, reply) => {
       const cliente = req.db as PoolClient
       const { id } = req.params as { id: string }
 
       // Cancelar duas vezes é 409, e não 200 silencioso: o segundo pedido
-      // significa que quem chamou não sabia do primeiro.
-      await exigirAtivo(cliente, id, 'Pedido já está cancelado.')
+      // significa que quem chamou não sabia do primeiro. Quem responde é a
+      // matriz — a mesma que recusa cancelar pedido CONCLUÍDO.
+      const motivo = await conferirMotivo(cliente, req.body as CorpoDeCancelamento | null)
+      await exigirEstadoPara(cliente, id, 'cancel')
       await cliente.query(
-        `UPDATE orders SET status = 'cancelled', updated_at = now() WHERE id = $1`,
-        [id],
+        `UPDATE orders SET status = 'cancelled', cancelled_at = now(),
+                           cancel_reason_id = $2, cancel_note = $3, updated_at = now()
+          WHERE id = $1`,
+        [id, motivo.reasonId, motivo.note],
       )
       // Mesmo motivo do cancelamento de orçamento: `POST` derivaria `create`.
       auditar(req, { acao: 'cancel' })
       return reply.send(await documentoInteiro(cliente, id))
+    },
+
+    /**
+     * A CONCLUSÃO — a opção "Conclusão do Pedido de Venda" do menu do legado.
+     *
+     * Carimba `closed_at` só quando ela está nula: a data que o operador digitou
+     * na tela é dele, e sobrescrevê-la aqui apagaria a informação que ele deu
+     * para trocá-la pela data em que alguém clicou no botão.
+     */
+    ConcludeOrder: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const { id } = req.params as { id: string }
+
+      const situacao = await exigirEstadoPara(cliente, id, 'conclude')
+      // A pré-condição FÍSICA que existe: a peça emprestada tem de ter voltado.
+      // É a mesma regra do `FrmFecha_projeto` ("entregas fechadas"), aplicada
+      // onde este servidor tem como conferi-la — entrega de venda não existe
+      // aqui, demonstração sim. URN própria porque a saída é acionável:
+      // registrar o retorno e concluir de novo.
+      if (situacao.type === 'demo' && situacao.demo_returned_at === null) {
+        throw conflito(
+          'A peça da demonstração ainda não voltou. Registre o retorno antes de concluir.',
+          TIPO.demonstracaoEmAberto,
+        )
+      }
+      await cliente.query(
+        `UPDATE orders SET status = 'concluded',
+                           closed_at = COALESCE(closed_at, current_date),
+                           updated_at = now()
+          WHERE id = $1`,
+        [id],
+      )
+      auditar(req, { acao: 'conclude' })
+      return reply.send(await documentoInteiro(cliente, id))
+    },
+
+    /**
+     * O RETORNO da demonstração — a segunda ponta do empréstimo.
+     *
+     * Não mexe no estado do documento de propósito: demonstração que voltou pode
+     * virar venda, e concluir é decisão de quem vendeu, não consequência de a
+     * peça ter voltado.
+     */
+    ReturnDemoOrder: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const { id } = req.params as { id: string }
+
+      const situacao = await exigirEstadoPara(cliente, id, 'demo-return')
+      if (situacao.type !== 'demo') {
+        throw conflito('Este pedido não é de demonstração.', TIPO.transicaoInvalida)
+      }
+      if (situacao.demo_returned_at !== null) {
+        throw conflito('Esta demonstração já voltou.', TIPO.transicaoInvalida)
+      }
+      await cliente.query(
+        'UPDATE orders SET demo_returned_at = now(), updated_at = now() WHERE id = $1',
+        [id],
+      )
+      auditar(req, { acao: 'return' })
+      return reply.send(await documentoInteiro(cliente, id))
+    },
+
+    /**
+     * A TRANSFERÊNCIA entre profissionais, com trilha.
+     *
+     * A troca é operação própria e não campo do `PUT` porque ela tem DATA, e a
+     * comissão pergunta por ela. Ver `indicacao.ts`.
+     */
+    TransferOrderProfessional: async (req, reply) => {
+      const cliente = req.db as PoolClient
+      const empresa = req.empresaAtiva as string
+      const { id } = req.params as { id: string }
+      const corpo = req.body as CorpoDeTransferencia
+      const novo = corpo.professionalId ?? null
+
+      await exigirEstadoPara(cliente, id, 'transfer')
+
+      const erros: ErroDeCampo[] = []
+      await conferirProfissional(cliente, novo, erros)
+      if ((corpo.note?.length ?? 0) > 200) {
+        erros.push({ path: 'note', message: 'A observação tem no máximo 200 caracteres.' })
+      }
+      if (erros.length > 0) throw camposInvalidos(erros)
+
+      const { rows } = await cliente.query<{ professional_id: string | null }>(
+        'SELECT professional_id FROM orders WHERE id = $1',
+        [id],
+      )
+      const anterior = rows[0]?.professional_id ?? null
+      // Transferir para quem já está lá é vigência de duração zero: ruído na
+      // trilha, com data e autor, dizendo que nada mudou.
+      if (anterior === novo) {
+        throw conflito('Este já é o profissional do pedido.', TIPO.transicaoInvalida)
+      }
+
+      await trocarIndicacao(cliente, empresa, id, {
+        professionalId: novo,
+        note: corpo.note ?? null,
+        porEmpregado: req.session.employeeId ?? null,
+        anterior,
+      })
+      await cliente.query(
+        'UPDATE orders SET professional_id = $2, updated_at = now() WHERE id = $1',
+        [id, novo],
+      )
+      auditar(req, { acao: 'transfer' })
+      return reply.send(await documentoInteiro(cliente, id))
+    },
+
+    ListOrderProfessionalHistory: async (req, reply) => {
+      const { id } = req.params as { id: string }
+      const pedido = req.query as PedidoDeLista
+      // **O RECORTE vem antes do 404**, e a ordem é a mesma de `ListOrders`:
+      // `sortBy` fora da whitelist é 400 mesmo para documento que não existe.
+      // Ao contrário, o mesmo pedido errado responderia 400 num id e 404 no
+      // outro — e a tela concluiria que a ordenação existe.
+      //
+      // A mais recente primeiro quando o cliente não escolhe: é assim que o
+      // contrato promete a trilha, e é como ela se lê.
+      const recorte = recorteDaTrilha({ ...pedido, sortDesc: pedido.sortDesc ?? true })
+      // **Documento que não existe devolve trilha VAZIA, e não 404** — é a mesma
+      // leitura de `/api/partners/{id}/contacts`, o sub-recurso vizinho. A
+      // listagem responde `{rows:[],total:0}` para pedido inexistente, de outra
+      // empresa ou sem empresa ativa, pelos três motivos que dão o mesmo
+      // resultado: sob a política, o documento do vizinho não existe deste lado,
+      // e "sem vigência registrada" é a resposta certa para um pedido que nunca
+      // trocou de profissional. Distinguir os três exigiria uma consulta a mais
+      // para dizer ao cliente algo que ele não pode usar.
+      if (req.db === undefined) return reply.send({ rows: [], total: 0 })
+      const { linhas, total } = await listarTrilha(req.db, id, recorte)
+      return reply.send({ rows: linhas.map(paraDtoDaTrilha), total })
     },
 
     /**
@@ -410,10 +572,24 @@ async function documentoInteiro(cliente: PoolClient, id: string): Promise<Record
 }
 
 /** Existe nesta empresa e não está cancelado. 404 antes de 409, nesta ordem. */
-async function exigirAtivo(cliente: PoolClient, id: string, seCancelado: string): Promise<void> {
+/**
+ * Existe nesta empresa, e a matriz deixa fazer isto com ele. **404 antes de
+ * 409**, nesta ordem: documento de outra empresa não é conflito, é ausência — e
+ * responder 409 diria que ele existe.
+ *
+ * Devolve a situação para quem precisa de mais que o estado (a conclusão olha o
+ * tipo e a devolução), evitando uma segunda leitura do mesmo documento na mesma
+ * transação.
+ */
+async function exigirEstadoPara(
+  cliente: PoolClient,
+  id: string,
+  acao: AcaoDoCiclo,
+): Promise<{ status: string; type: string; demo_returned_at: Date | null }> {
   const situacao = await situacaoDe(cliente, id)
   if (situacao === undefined) throw naoEncontrado('Pedido não encontrado.')
-  if (situacao.status === 'cancelled') throw conflito(seCancelado, TIPO.generico)
+  exigirTransicao(situacao.status, acao)
+  return situacao
 }
 
 // --- validação ----------------------------------------------------------------
@@ -433,8 +609,23 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   if ((corpo.serviceItems?.length ?? 0) > 0) {
     throw naoImplementado('linhas de serviço no pedido')
   }
+  // Ausente é `sale`, que é o que todo pedido de hoje é. O contrato declara o
+  // campo nulável por isso — e não porque exista um terceiro tipo.
+  const tipo: 'sale' | 'demo' = corpo.type === 'demo' ? 'demo' : 'sale'
+  const prazo = corpo.demoDueDate ?? null
 
   const erros: ErroDeCampo[] = []
+
+  // As duas metades da mesma regra, e as duas recusam em voz alta. Sem prazo,
+  // "emprestado" e "perdido" são a mesma linha; com prazo numa venda, a coluna
+  // passa a significar algo que só metade das linhas honra.
+  if (tipo === 'demo' && prazo === null) {
+    erros.push({ path: 'demoDueDate', message: 'Demonstração precisa de prazo de retorno.' })
+  }
+  if (tipo === 'sale' && prazo !== null) {
+    erros.push({ path: 'demoDueDate', message: 'Prazo de retorno só existe em demonstração.' })
+  }
+
   const modo: ModoDeDesconto = corpo.discountMode === 'general' ? 'general' : 'product'
   const descontoGeral = BigInt(corpo.discountPercent ?? 0)
 
@@ -467,6 +658,8 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
 
   const totais = calcularTotais(itens.paraCalculo, modo, descontoGeral)
   return {
+    tipo,
+    demoDueDate: prazo,
     series: corpo.series ?? null,
     // Sem `expiresAt`: pedido não vence. É a única diferença de cabeçalho em
     // relação ao orçamento, e o contrato a faz — `OrderWriteRequest` não tem o
@@ -719,6 +912,8 @@ function valoresDoCabecalho(empresa: string, doc: Documento): unknown[] {
     // BigInt, e mandar `Number` aqui reintroduziria o double que o cálculo
     // inteiro existe para evitar.
     doc.totalCents.toString(),
+    doc.tipo,
+    doc.demoDueDate,
   ]
 }
 
@@ -741,10 +936,12 @@ async function gravarCabecalho(
     `INSERT INTO orders (tenant_id, series, issued_at, closed_at,
                          customer_id, customer_name, project_name, work_id, folder_number,
                          salesperson_id, professional_id,
-                         discount_mode, discount_percent, total_cents, quote_id,
+                         discount_mode, discount_percent, total_cents, type, demo_due_date,
+                         quote_id,
                          payment_term_id, policy_min_total_to_install_cents,
                          policy_min_installment_cents, policy_max_installments)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+     RETURNING id`,
     [...valores, quoteId, ...colunasDoCabecalho(bloco)],
   )
   return rows[0]?.id as string
@@ -817,6 +1014,9 @@ function paraDtoDaGrade(linha: LinhaDaGrade): Record<string, unknown> {
     workId: linha.work_id,
     workName: linha.work_name,
     status: linha.status,
+    type: linha.type,
+    demoDueDate: linha.demo_due_date,
+    demoReturnedAt: linha.demo_returned_at,
     totalCents: Number(linha.total_cents),
     // `null` no pedido lançado direto — caso real, não dado faltando.
     quoteId: linha.quote_id,
@@ -835,6 +1035,12 @@ function paraDtoDoDocumento(
     quoteNumber: cabecalho.quote_number,
     folderNumber: cabecalho.folder_number,
     closedAt: cabecalho.closed_at,
+    cancelledAt: cabecalho.cancelled_at,
+    cancelReasonId: cabecalho.cancel_reason_id,
+    // Resolvido na LEITURA, e não congelado na gravação: é o nome de HOJE da
+    // lista de apoio, a mesma leitura que `salespersonName` faz.
+    cancelReasonName: cabecalho.cancel_reason_name,
+    cancelNote: cabecalho.cancel_note,
     salespersonId: cabecalho.salesperson_id,
     salespersonName: cabecalho.salesperson_name,
     professionalId: cabecalho.professional_id,

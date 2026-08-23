@@ -88,6 +88,12 @@ export const TABELAS_POR_EMPRESA = [
   'installment_policy',
   'quote_installments',
   'order_installments',
+  // A trilha de indicação do pedido (0058). Por empresa porque o documento é —
+  // a FK é COMPOSTA para `orders`, que é o que impede a vigência de uma empresa
+  // de pender do pedido da outra. Nasce sem `DELETE` no GRANT: vigência errada
+  // se corrige abrindo outra, e apagar a linha faria o pedido dizer que sempre
+  // foi de quem é hoje.
+  'order_professional_assignments',
   // Participação e comissão (0044). **`commission_tiers` é o percentual da
   // pessoa NESTA empresa** — o cadastro (`employees`, `partners`) é da
   // organização e não leva `tenant_id`, então as FKs para pessoa são SIMPLES,

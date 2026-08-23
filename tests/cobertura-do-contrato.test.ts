@@ -115,11 +115,6 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   // andou três vezes enquanto ela estava aberta. Concluir pedido, devolver
   // demonstração, transferir o profissional e revisar orçamento. Sem trilho no
   // api ainda; quem abrir remove estas cinco.
-  'ConcludeOrder',
-  'ReturnDemoOrder',
-  'TransferOrderProfessional',
-  'ListOrderProfessionalHistory',
-  'ReviseQuote',
   // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
   // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
   'ListPurchaseRequests',

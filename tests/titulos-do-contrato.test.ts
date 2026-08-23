@@ -64,9 +64,6 @@ const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
  * as três ao vocabulário do servidor e remove estas linhas no mesmo PR.
  */
 const AINDA_NAO_EMITIDAS: readonly string[] = [
-  'urn:cabinet:erro:demonstracao-em-aberto',
-  'urn:cabinet:erro:orcamento-ja-revisado',
-  'urn:cabinet:erro:transicao-invalida',
   // COMPRAS (G2), herdadas do `sync:contract` desta PR: a `web#316` publicou a
   // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
   // As quatro recusam operações de compra — fornecedor que não bate, item que já

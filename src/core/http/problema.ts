@@ -65,6 +65,9 @@ export const TIPO = {
    * chama de "o erro que ninguém vê até a compra sair dobrada".
    */
   pedidoJaConvertido: 'urn:cabinet:erro:pedido-ja-convertido',
+  transicaoInvalida: 'urn:cabinet:erro:transicao-invalida',
+  demonstracaoEmAberto: 'urn:cabinet:erro:demonstracao-em-aberto',
+  orcamentoJaRevisado: 'urn:cabinet:erro:orcamento-ja-revisado',
   codigoJaCadastrado: 'urn:cabinet:erro:codigo-ja-cadastrado',
   /**
    * `PUT`/desativação sobre `owner` ou `admin`, os papéis que toda organização
@@ -143,6 +146,9 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.emailJaCadastrado]: 'E-mail já cadastrado',
   [TIPO.vinculoJaExiste]: 'Vínculo já existe',
   [TIPO.pedidoJaConvertido]: 'Pedido já gerado',
+  [TIPO.transicaoInvalida]: 'Transição inválida',
+  [TIPO.demonstracaoEmAberto]: 'Demonstração em aberto',
+  [TIPO.orcamentoJaRevisado]: 'Orçamento já revisado',
   [TIPO.codigoJaCadastrado]: 'Código já cadastrado',
   [TIPO.papelDeSistema]: 'Papel de sistema',
   [TIPO.hierarquiaEmLaco]: 'Hierarquia em laço',

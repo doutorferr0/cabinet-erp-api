@@ -365,7 +365,6 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'GetPurchaseStockReplenishment',
   'UpdateService',
   // Terceira leva herdada nesta PR: o ciclo do documento.
-  'ListOrderProfessionalHistory',
 ]
 
 /**
@@ -637,18 +636,10 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
-      // OS DEZ RELATÓRIOS (`web#314`), que ganharam handler nesta PR. Eles caem
-      // nesta guarda por publicarem `pageSize`, e isso é correto: relatório
-      // PAGINA, e por paginar precisa dizer por onde ordena — sem `sortBy`
-      // declarado, a coluna que a tela desenhar clicável vira 400 no clique. A
-      // whitelist de cada um é conferida por IGUALDADE contra o `MapaDeCampos` do
-      // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
-      // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
-      // handlers no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
