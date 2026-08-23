@@ -34,9 +34,27 @@ export const CAMPOS: MapaDeCampos = {
   issuedAt: { coluna: 'o.issued_at', variante: 'date' },
   customerName: { coluna: 'o.customer_name', variante: 'text' },
   projectName: { coluna: 'o.project_name', variante: 'text' },
+  // A OBRA pelo NOME (`0055`) — ver o gêmeo em `orcamento/consulta.ts`.
   workName: { coluna: 'obra.description', variante: 'text' },
 }
 
+/**
+ * O `filters` deste recurso — e ele deixou de ser a MESMA constante do `sortBy`.
+ *
+ * As duas perguntas divergiram com o ciclo de vida (G13): `status` e `type`
+ * RECORTAM ("o que ainda está em aberto", "quais demonstrações estão na rua") e
+ * não ORDENAM — uma lista em ordem de situação não põe nada em ordem para quem
+ * lê, e o contrato publica os dois campos só em `filters`. Servir ordenação por
+ * campo que o contrato não publica é o defeito simétrico do que a whitelist
+ * existe para impedir: a tela não sabe que ele existe, e ele já entra na
+ * consulta.
+ *
+ * O vocabulário FECHADO de `status` e `type` (`valores`) é o que a listagem já
+ * fazia com `status` antes do ciclo: valor fora da lista é 400, e não lista
+ * vazia. Vazio faria "não há pedido concluído" e "esse estado não existe"
+ * responderem a mesma coisa — e quem digitou `concluded` errado concluiria que
+ * a empresa não tem nenhum.
+ */
 const FILTRAVEIS: MapaDeCampos = {
   ...CAMPOS,
   workId: { coluna: 'o.work_id', variante: 'uuid' },
@@ -45,6 +63,7 @@ const FILTRAVEIS: MapaDeCampos = {
     variante: 'text',
     valores: ['active', 'concluded', 'cancelled'],
   },
+  type: { coluna: 'o.type', variante: 'text', valores: ['sale', 'demo'] },
 }
 
 /** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
@@ -54,11 +73,13 @@ const COLUNAS_DA_GRADE = `o.id, o.number, o.series,
        o.issued_at::text AS issued_at,
        o.customer_id, o.customer_name, o.project_name,
        o.work_id, obra.description AS work_name,
-       o.status, o.total_cents, o.quote_id`
+       o.status, o.type, o.demo_due_date::text AS demo_due_date, o.demo_returned_at,
+       o.total_cents, o.quote_id`
 
 const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
        orc.number AS quote_number,
        o.folder_number, o.closed_at::text AS closed_at,
+       o.cancelled_at, o.cancel_reason_id, motivo.name AS cancel_reason_name, o.cancel_note,
        o.salesperson_id, pessoa.name AS salesperson_name,
        o.professional_id, prof.legal_name AS professional_name,
        o.discount_mode, o.discount_percent,
@@ -75,11 +96,12 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
  * interno faria sumir da tela exatamente os pedidos que nunca foram orçamento.
  */
 const DE = `FROM orders o
-       LEFT JOIN quotes    orc    ON orc.id    = o.quote_id
-       LEFT JOIN works     obra   ON obra.tenant_id = o.tenant_id AND obra.id = o.work_id
-       LEFT JOIN employees pessoa ON pessoa.id = o.salesperson_id
-       LEFT JOIN partners  prof   ON prof.id   = o.professional_id
-       LEFT JOIN payment_terms cond ON cond.id = o.payment_term_id`
+       LEFT JOIN quotes          orc    ON orc.id    = o.quote_id
+       LEFT JOIN works           obra   ON obra.tenant_id = o.tenant_id AND obra.id = o.work_id
+       LEFT JOIN employees       pessoa ON pessoa.id = o.salesperson_id
+       LEFT JOIN partners        prof   ON prof.id   = o.professional_id
+       LEFT JOIN catalog_lookups motivo ON motivo.id = o.cancel_reason_id
+       LEFT JOIN payment_terms   cond   ON cond.id   = o.payment_term_id`
 
 export type LinhaDaGrade = {
   id: string
@@ -92,6 +114,9 @@ export type LinhaDaGrade = {
   work_id: string | null
   work_name: string | null
   status: string
+  type: string
+  demo_due_date: string | null
+  demo_returned_at: Date | null
   total_cents: string
   quote_id: string | null
 }
@@ -101,6 +126,10 @@ export type LinhaDoDocumento = LinhaDaGrade &
     quote_number: string | null
     folder_number: string | null
     closed_at: string | null
+    cancelled_at: Date | null
+    cancel_reason_id: string | null
+    cancel_reason_name: string | null
+    cancel_note: string | null
     salesperson_id: string | null
     salesperson_name: string | null
     professional_id: string | null
@@ -140,8 +169,9 @@ export type LinhaDeItem = {
  * existe.
  */
 export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
-  // `workId` recorta os documentos de uma obra, mas fica fora do `sortBy`:
-  // ordenar uuid não produz uma ordem legível para a tela.
+  // `filters` deste recurso é a whitelist do `sortBy` MAIS `workId`, `status` e
+  // `type` — ver `FILTRAVEIS`. Os três recortam e nenhum ordena: uuid e situação
+  // não produzem ordem legível para a tela.
   return recortar(pedido, {
     campos: CAMPOS,
     filtraveis: FILTRAVEIS,
@@ -179,15 +209,24 @@ export async function porId(
   return rows[0]
 }
 
-/** Só o estado, para decidir 404 × 409 sem carregar o documento inteiro. */
+/**
+ * Só o que o CICLO DE VIDA precisa, para decidir 404 × 409 sem carregar o
+ * documento inteiro.
+ *
+ * Três colunas e não uma: a matriz de transição olha `status`, e a recusa de
+ * concluir demonstração em aberto olha as outras duas. Buscá-las em consultas
+ * separadas abriria janela entre a leitura do estado e a da devolução — na mesma
+ * transação, mas com o documento podendo ser lido em dois instantes lógicos.
+ */
 export async function situacaoDe(
   cliente: PoolClient,
   id: string,
-): Promise<{ status: string } | undefined> {
-  const { rows } = await cliente.query<{ status: string }>(
-    'SELECT status FROM orders WHERE id = $1',
-    [id],
-  )
+): Promise<{ status: string; type: string; demo_returned_at: Date | null } | undefined> {
+  const { rows } = await cliente.query<{
+    status: string
+    type: string
+    demo_returned_at: Date | null
+  }>('SELECT status, type, demo_returned_at FROM orders WHERE id = $1', [id])
   return rows[0]
 }
 

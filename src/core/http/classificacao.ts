@@ -188,6 +188,16 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
+  // COMPRAS (G2, web#316), que chegou entre dois `sync:contract` desta sessão.
+  // Nasce RESERVADA como as de cima: comprar move dinheiro para fora, e a
+  // permissão disso é decisão do trilho que implementar — não herança de quem
+  // sincronizou o contrato.
+  ['/api/purchase-requests', PERMISSAO_RESERVADA],
+  ['/api/purchase-orders', PERMISSAO_RESERVADA],
+  // As duas CONSULTAS de compra (previsão de chegada e reposição) moram num
+  // prefixo próprio, `/api/purchases`, e por isso não herdam as linhas de cima
+  // — é o mesmo caso que a guarda de prefixo já pegou em `/api/variants`.
+  ['/api/purchases', PERMISSAO_RESERVADA],
 ]
 
 export function classificar(caminho: string): Exigencia {

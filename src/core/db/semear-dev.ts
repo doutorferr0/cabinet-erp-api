@@ -293,6 +293,19 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
     ['MILAN', 'Linha Milano'],
     ['NORD', 'Linha Nórdica'],
   ],
+  // O motivo do cancelamento (G13). **Os rótulos são PROPOSTA, e é preciso dizer
+  // isto:** a tabela `Motivo` do legado não foi capturada, então o que existe é
+  // a COLUNA (`Mod_codigo`), não a lista. Semente de DEV é dado de instalação —
+  // a operação troca por PR ou pela própria tela. O que não pode é a lista
+  // nascer vazia: combo vazio na hora de cancelar faz o operador cancelar sem
+  // motivo, e aí a coluna existe e não guarda nada.
+  MOTIVO_CANCELAMENTO: [
+    ['DESIST', 'Desistência do cliente'],
+    ['PRECO', 'Preço'],
+    ['PRAZO', 'Prazo de entrega'],
+    ['ERRO', 'Erro de digitação'],
+    ['SUBST', 'Substituído por outro documento'],
+  ],
 }
 
 /** Achatado para a inserção — a forma de tabela que o `INSERT` pede. */

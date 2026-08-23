@@ -62,9 +62,11 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // mesmo quando a resposta é óbvia — herdar do pai em silêncio é o que a guarda
   // não distingue de esquecer.
   //
-  // `TransferOrderProfessional` grava em `orders` porque é lá que o profissional
-  // do documento mora hoje (`orders.professional_id`); se o trilho criar tabela
-  // de histórico, a linha muda com ele.
+  // `TransferOrderProfessional` grava em `orders`, e a `0037` mostrou que a
+  // escolha se sustenta: a transferência mexe em DUAS tabelas — fecha a vigência
+  // em `order_professional_assignments` e move `orders.professional_id`. O
+  // rastro diz `orders` porque é o DOCUMENTO que o operador acha que mudou; a
+  // trilha é o efeito, e quem a lê parte do pedido.
   ['/api/orders/:id/conclude', 'orders'],
   ['/api/orders/:id/demo-return', 'orders'],
   ['/api/orders/:id/professional', 'orders'],
@@ -113,6 +115,18 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/tasks', 'tasks'],
   ['/api/todos', 'todos'],
   ['/api/works', 'works'],
+
+  // --- as três famílias que o `sync:contract` do G13 trouxe ------------------
+  //
+  // Não são deste trilho: o contrato publicou serviços (web#308) e pagamento
+  // (web#307) antes de existir handler aqui, e a guarda cobra linha para todo
+  // caminho de MUTAÇÃO de domínio. Sem elas, a primeira escrita implementada
+  // gravaria rastro com `?` no lugar do nome da tabela — o improviso que este
+  // arquivo marca justamente para não passar por declaração.
+  //
+  // As tabelas são as que as migrações já criaram (`services`, `0034`) ou as
+  // que o trilho vai criar com o nome do recurso. Linha adiantada é barata; o
+  // que custa é rastro anônimo em tabela append-only, que não se corrige depois.
 ]
 
 /**

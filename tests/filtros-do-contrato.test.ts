@@ -364,30 +364,34 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
   'UpdateService',
-  // Terceira leva herdada nesta PR: o ciclo do documento.
-  'ListOrderProfessionalHistory',
+  // O bloco de COMPRAS (G2, web#316), herdado pelo `sync:contract` deste PR —
+  // quem sincroniza herda tudo o que o front publicou desde a última cópia.
+  // `git grep purchase` em `src/` devolve zero: não há módulo, tabela nem rota.
+  'ListPurchaseRequests',
+  'ListPurchaseOrders',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 /**
  * Campos que o contrato publica e o servidor ainda NÃO serve, com o motivo.
  *
- * `workId` e `workName` chegaram com a `web#306` (a obra no documento), nos DOIS
- * documentos e nas DUAS whitelists (`filters` e `sortBy`) — quatro entradas para
- * uma dívida só. E **não há coluna para eles**: nenhuma migração criou
- * `quotes.work_id` nem `orders.work_id`, conferido com `grep -rn work_id
- * migrations/`. Ordenar ou filtrar por um `LEFT JOIN works` que não existe não é
- * ajuste de whitelist — é o trilho da obra no documento inteiro (migração,
- * escrita e leitura).
+ * **VAZIA desde 2026-08-22, e é assim que ela deve terminar todo dia.** As
+ * quatro que moravam aqui eram `workId`/`workName` nos dois documentos: o
+ * contrato as publicava desde a `web#306` e não havia coluna para elas. A `0038`
+ * criou `quotes.work_id` e `orders.work_id`, com FK COMPOSTA para `works`, e o
+ * join entrou nas duas consultas — a promessa passou a ser cumprida, e a lista
+ * encolheu, que é o único movimento que ela deve fazer.
  *
- * Ficam aqui em vez de virar linha no `MapaDeCampos` de propósito: a linha lá
- * faria `sortBy=workName` responder **200 ordenando por nada**, que é pior que o
- * 400 honesto de hoje — o 400 diz que a promessa não é cumprida; o 200 mente.
+ * O critério para voltar a crescer: campo que o contrato publica e o servidor
+ * recusa. Ele fica AQUI e não vira linha no `MapaDeCampos`, porque a linha lá
+ * faria `sortBy=<campo>` responder **200 ordenando por nada** — pior que o 400
+ * honesto: o 400 diz que a promessa não é cumprida; o 200 mente.
  */
-const CAMPOS_NAO_SERVIDOS: readonly string[] = [
-  // O ciclo do documento publicou o tipo antes de a coluna/handler chegar.
-  // Dono: o mesmo trilho de `ConcludeOrder`/`ReturnDemoOrder`.
-  'ListOrders.type',
-]
+// **VAZIA de novo em 2026-08-23:** `ListOrders.type` saiu daqui porque a `0060`
+// criou a coluna e a listagem passou a filtrá-la. Promessa publicada virou
+// promessa cumprida, que é o único movimento que esta lista deve fazer.
+const CAMPOS_NAO_SERVIDOS: readonly string[] = []
 
 describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
   it('acha as listagens, e quantas publicam `filters`', () => {
