@@ -34,6 +34,11 @@ export const ORIGENS_COM_DOCUMENTO = [
   'purchase',
   'transfer',
   'return',
+  // O EMPRÉSTIMO da demonstração (`0037`), e ele é origem PRÓPRIA e não `sale`:
+  // a peça sai e VOLTA, e estornar uma demonstração procurando por `sale`
+  // acharia também as vendas do mesmo dia. O documento atrás é o pedido de
+  // demonstração, o mesmo id nas duas pontas.
+  'demo',
   'inventory',
 ] as const
 

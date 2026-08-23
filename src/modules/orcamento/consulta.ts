@@ -36,6 +36,22 @@ export const CAMPOS: MapaDeCampos = {
   expiresAt: { coluna: 'q.expires_at', variante: 'date' },
   customerName: { coluna: 'q.customer_name', variante: 'text' },
   projectName: { coluna: 'q.project_name', variante: 'text' },
+  // A OBRA pelo NOME (`0038`). Ordena pelo nome resolvido e não pelo
+  // `project_name` digitado: são dois dados, e ordenar pelo texto livre
+  // embaralha documentos da mesma obra.
+  workName: { coluna: 'obra.description', variante: 'text' },
+}
+
+/**
+ * O `filters` do orçamento — a whitelist do `sortBy` MAIS `workId`.
+ *
+ * As duas perguntas divergem, e o contrato as separa: ordenar por uuid não põe
+ * nada em ordem para quem lê, mas `workId` é COMO a tela pergunta "os documentos
+ * desta obra".
+ */
+export const FILTRAVEIS: MapaDeCampos = {
+  ...CAMPOS,
+  workId: { coluna: 'q.work_id', variante: 'text' },
 }
 
 /** Onde o `q` procura: o número, o cliente e a obra — o que o operador decorou. */
@@ -45,10 +61,13 @@ const COLUNAS_DA_GRADE = `q.id, q.number, q.series,
        q.issued_at::text  AS issued_at,
        q.expires_at::text AS expires_at,
        q.customer_id, q.customer_name, q.project_name,
-       q.status, q.total_cents`
+       q.status, q.revision, q.revision_of_id, q.total_cents,
+       q.work_id, obra.description AS work_name`
 
 const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
        q.folder_number, q.closed_at::text AS closed_at,
+       q.cancelled_at, q.cancel_reason_id, motivo.name AS cancel_reason_name, q.cancel_note,
+       anterior.number AS revision_of_number,
        q.salesperson_id, pessoa.name AS salesperson_name,
        q.professional_id, prof.legal_name AS professional_name,
        q.discount_mode, q.discount_percent,
@@ -61,9 +80,12 @@ const COLUNAS_DO_DOCUMENTO = `${COLUNAS_DA_GRADE},
 // resolvidos. O que É carimbado é o PLANO e a POLÍTICA — o nome é rótulo, e
 // renomear a condição não muda o que o documento cobra nem quando.
 const DE = `FROM quotes q
-       LEFT JOIN employees pessoa ON pessoa.id = q.salesperson_id
-       LEFT JOIN partners  prof   ON prof.id   = q.professional_id
-       LEFT JOIN payment_terms cond ON cond.id = q.payment_term_id`
+       LEFT JOIN employees       pessoa   ON pessoa.id   = q.salesperson_id
+       LEFT JOIN partners        prof     ON prof.id     = q.professional_id
+       LEFT JOIN catalog_lookups motivo   ON motivo.id   = q.cancel_reason_id
+       LEFT JOIN quotes          anterior ON anterior.id = q.revision_of_id
+       LEFT JOIN works           obra     ON obra.id     = q.work_id
+       LEFT JOIN payment_terms   cond     ON cond.id     = q.payment_term_id`
 
 export type LinhaDaGrade = {
   id: string
@@ -75,13 +97,22 @@ export type LinhaDaGrade = {
   customer_name: string
   project_name: string | null
   status: string
+  revision: number
+  revision_of_id: string | null
   total_cents: string
+  work_id: string | null
+  work_name: string | null
 }
 
 export type LinhaDoDocumento = LinhaDaGrade &
   CarimboDoDocumento & {
     folder_number: string | null
     closed_at: string | null
+    cancelled_at: Date | null
+    cancel_reason_id: string | null
+    cancel_reason_name: string | null
+    cancel_note: string | null
+    revision_of_number: string | null
     salesperson_id: string | null
     salesperson_name: string | null
     professional_id: string | null
@@ -126,7 +157,7 @@ export function recorteDaListagem(pedido: PedidoDeLista): Recorte {
   // está fora de `CAMPOS`, então aqui não há subtração a fazer.
   return recortar(pedido, {
     campos: CAMPOS,
-    filtraveis: CAMPOS,
+    filtraveis: FILTRAVEIS,
     buscaEm: BUSCA_EM,
     ordemPadrao: 'number',
   })

@@ -169,6 +169,15 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/roles',
   '/api/services',
   '/api/stock-locations',
+  // COMPRAS (G2, web#316), herdado pelo `sync:contract` deste PR. Nasce FECHADA
+  // pela mesma razão das de cima: comprar move dinheiro para fora, e a permissão
+  // disso é decisão do trilho que implementar — não herança de quem sincronizou
+  // o contrato. As duas CONSULTAS (`/api/purchases`) têm prefixo próprio e por
+  // isso não herdam as linhas do pedido nem da ordem.
+  // COMPRAS (G2, web#316) — reservadas pela mesma razão.
+  '/api/purchase-requests',
+  '/api/purchase-orders',
+  '/api/purchases',
 ]
 
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([

@@ -60,6 +60,7 @@ import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
 import { CAMPOS as PEDIDOS } from '../src/modules/vendas/consulta.ts'
+import { CAMPOS_DA_TRILHA as TRILHA } from '../src/modules/vendas/indicacao.ts'
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
 
@@ -88,6 +89,7 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListStockLocations: DEPOSITOS,
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
+  ListOrderProfessionalHistory: TRILHA,
 }
 
 /**
@@ -106,9 +108,6 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
 const AINDA_SEM_WHITELIST: readonly string[] = [
   // `ListServices` (web#308, issue #101) — mesma dívida, outro trilho.
   'ListServices',
-  // O histórico de profissional do pedido, do ciclo do documento — terceira leva
-  // herdada nesta PR, sem trilho no api ainda.
-  'ListOrderProfessionalHistory',
   'GetAbcCurveReport',
   'GetBirthdaysReport',
   'GetProductsSoldReport',
@@ -119,6 +118,13 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'GetStockAgingReport',
   'GetStockValuationReport',
   'GetSupplierMovementReport',
+  // COMPRAS (G2, web#316), herdado pelo `sync:contract` deste PR pela mesma
+  // razão dos relatórios: o contrato vem inteiro. Sem módulo, sem
+  // `PlanoDeLista`, e as catorze operações estão em `AINDA_SEM_HANDLER`.
+  'ListPurchaseRequests',
+  'ListPurchaseOrders',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 /**

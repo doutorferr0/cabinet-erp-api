@@ -126,16 +126,34 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
   GetSupplierMovementReport:
     'web#314 publicou os dez relatorios de gestao e nenhum tem handler. Herdado pelo sync:contract da api#103, que copia o contrato inteiro. Dono: issue #111.',
-  ConcludeOrder:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  ReturnDemoOrder:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  TransferOrderProfessional:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  ListOrderProfessionalHistory:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
-  ReviseQuote:
-    'web publicou o ciclo do documento (concluir, devolver demonstracao, transferir profissional, revisar orcamento) enquanto a PR de pagamento estava aberta. Handler nao existe. Sem trilho aberto no api ainda.',
+  ListPurchaseRequests:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  CreatePurchaseRequest:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  GetPurchaseRequest:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  UpdatePurchaseRequest:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  CancelPurchaseRequest:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  ListPurchaseOrders:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  CreatePurchaseOrder:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  GetPurchaseOrder:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  UpdatePurchaseOrder:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  CancelPurchaseOrder:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  SendPurchaseOrder:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  ReschedulePurchaseOrder:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  GetPurchaseArrivalForecast:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
+  GetPurchaseStockReplenishment:
+    'web#316 publicou o bloco de COMPRAS (G2) e nenhuma rota tem handler aqui. Herdado pelo sync:contract deste PR, que copia o contrato inteiro. Sem trilho aberto no api.',
 }
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */

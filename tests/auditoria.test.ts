@@ -473,8 +473,45 @@ describe('rastro que não entra desfaz a mutação', () => {
 describe('o mapa de entidades cobre o contrato', () => {
   const contrato = lerContrato()
 
+  /**
+   * Caminho de mutação PUBLICADO no contrato, sem handler e sem tabela.
+   *
+   * Não é o mesmo caso de "esqueci a linha": operação que responde **501** nunca
+   * chega a gravar rastro, então não há o que mentir. Declará-la no mapa
+   * exigiria escolher agora o nome da tabela do trilho alheio — e a outra guarda
+   * daqui reprova, com razão, nome que aponta para lugar nenhum.
+   *
+   * **Medição (2026-08-22, contrato sincronizado do web `885102c4`):** o bloco de
+   * pagamento entrou na cópia com o `sync` do G13; `payment_terms` e
+   * `installment_policy` não existem em `migrations/` (busca por `CREATE TABLE
+   * payment` devolve zero) e as cinco operações estão em `AINDA_SEM_HANDLER` de
+   * `tests/cobertura-do-contrato.test.ts`, com dono: **S4b, api#103**.
+   *
+   * Sai daqui junto com a migração — e é a guarda de cima que cobra: no dia em
+   * que o handler existir, o caminho volta a exigir linha no mapa.
+   */
+  const SEM_HANDLER_E_SEM_TABELA: readonly string[] = [
+    '/api/payment-terms',
+    '/api/payment-terms/:id',
+    '/api/installment-policy',
+    // O bloco de COMPRAS (G2, web#316) chegou entre dois `sync:contract` desta
+    // mesma sessão, pela mesma razão: quem sincroniza herda tudo o que o front
+    // publicou desde a última cópia. `git grep purchase` em `src/` devolve zero
+    // — não há módulo, não há tabela, e as catorze operações respondem 501.
+    '/api/purchase-requests',
+    '/api/purchase-requests/:id',
+    '/api/purchase-requests/:id/cancel',
+    '/api/purchase-orders',
+    '/api/purchase-orders/:id',
+    '/api/purchase-orders/:id/cancel',
+    '/api/purchase-orders/:id/send',
+    '/api/purchase-orders/:id/reschedule',
+  ]
+
   it('todo caminho de mutação de domínio tem linha declarada', async () => {
-    const semLinha = caminhosDeMutacao(contrato).filter((url) => !entidadeDoCaminho(url).declarada)
+    const semLinha = caminhosDeMutacao(contrato)
+      .filter((url) => !SEM_HANDLER_E_SEM_TABELA.includes(url))
+      .filter((url) => !entidadeDoCaminho(url).declarada)
     // Reprova NOMEANDO: caminho novo sem linha aqui grava rastro com a tabela
     // marcada por `?`, que funciona e mente. Reprovar em CI é o que impede que a
     // primeira notícia disso seja uma auditoria de verdade, meses depois.

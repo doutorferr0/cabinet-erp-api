@@ -127,15 +127,25 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'GetStockAgingReport',
   'GetStockValuationReport',
   'GetSupplierMovementReport',
-  // O CICLO DO DOCUMENTO, terceira leva herdada nesta MESMA PR — a `main` do web
-  // andou três vezes enquanto ela estava aberta. Concluir pedido, devolver
-  // demonstração, transferir o profissional e revisar orçamento. Sem trilho no
-  // api ainda; quem abrir remove estas cinco.
-  'ConcludeOrder',
-  'ReturnDemoOrder',
-  'TransferOrderProfessional',
-  'ListOrderProfessionalHistory',
-  'ReviseQuote',
+  // O bloco de COMPRAS (G2, web#316) chegou entre dois `sync:contract` desta
+  // mesma sessão — é a esteira serial do contrato em ação: quem sincroniza herda
+  // tudo o que o front publicou desde a última cópia. Pedido de compra, ordem de
+  // compra e as duas consultas de previsão não têm módulo aqui: `git grep
+  // purchase` em `src/` devolve zero.
+  'ListPurchaseRequests',
+  'CreatePurchaseRequest',
+  'GetPurchaseRequest',
+  'UpdatePurchaseRequest',
+  'CancelPurchaseRequest',
+  'ListPurchaseOrders',
+  'CreatePurchaseOrder',
+  'GetPurchaseOrder',
+  'UpdatePurchaseOrder',
+  'CancelPurchaseOrder',
+  'SendPurchaseOrder',
+  'ReschedulePurchaseOrder',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -145,20 +155,55 @@ const ID_INEXISTENTE = '00000000-0000-0000-0000-000000000000'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
-type Operacao = { operationId: string; metodo: string; caminho: string }
+type Operacao = {
+  operationId: string
+  metodo: string
+  caminho: string
+  /** Os parâmetros de QUERY obrigatórios — ver `queryDaSonda`. */
+  queryObrigatoria?: ParametroDeQuery[]
+}
+
+type ParametroDeQuery = {
+  nome: string
+  tipo?: string | undefined
+  formato?: string | undefined
+  enumerado?: string[] | undefined
+}
 
 const METODOS = ['get', 'post', 'put', 'patch', 'delete'] as const
 
 /** Toda operação declarada — `/api`, `/auth` e `/health`, sem exceção. */
 function operacoesDoContrato(especificacao: string): Operacao[] {
   const spec = JSON.parse(especificacao) as {
-    paths: Record<string, Record<string, { operationId?: string }>>
+    paths: Record<
+      string,
+      Record<
+        string,
+        {
+          operationId?: string
+          parameters?: Array<{
+            name: string
+            in: string
+            required?: boolean
+            schema?: { type?: string; format?: string; enum?: string[] }
+          }>
+        }
+      >
+    >
   }
   return Object.entries(spec.paths).flatMap(([caminho, item]) =>
     METODOS.filter((metodo) => item[metodo]).map((metodo) => ({
       caminho,
       metodo,
       operationId: item[metodo]?.operationId ?? `${metodo.toUpperCase()} ${caminho}`,
+      queryObrigatoria: (item[metodo]?.parameters ?? [])
+        .filter((p) => p.in === 'query' && p.required === true)
+        .map((p) => ({
+          nome: p.name,
+          tipo: p.schema?.type,
+          formato: p.schema?.format,
+          enumerado: p.schema?.enum,
+        })),
     })),
   )
 }
@@ -416,13 +461,44 @@ describe('4. a guarda sabe reprovar (falsificada com mapas de mentira)', () => {
         '/api/coisas/{id}': { parameters: [], put: { operationId: 'UpdateCoisa' } },
       },
     })
+    // `queryObrigatoria` vazia nas três: nenhuma declara parâmetro `required`.
+    // A lista vem SEMPRE, e não `undefined` quando vazia — ausência e vazio
+    // leriam igual aqui e diferente no `queryDaSonda`.
     expect(operacoesDoContrato(spec)).toEqual([
-      { caminho: '/api/coisas', metodo: 'get', operationId: 'ListCoisas' },
-      { caminho: '/api/coisas', metodo: 'post', operationId: 'CreateCoisa' },
-      { caminho: '/api/coisas/{id}', metodo: 'put', operationId: 'UpdateCoisa' },
+      { caminho: '/api/coisas', metodo: 'get', operationId: 'ListCoisas', queryObrigatoria: [] },
+      { caminho: '/api/coisas', metodo: 'post', operationId: 'CreateCoisa', queryObrigatoria: [] },
+      {
+        caminho: '/api/coisas/{id}',
+        metodo: 'put',
+        operationId: 'UpdateCoisa',
+        queryObrigatoria: [],
+      },
     ])
   })
 })
+
+/**
+ * Um valor qualquer que PASSA no schema do parâmetro.
+ *
+ * Não precisa fazer sentido de negócio: a sonda não mede resposta, mede se a
+ * requisição CHEGA ao handler. Precisa só passar pela validação.
+ */
+function valorDaSonda(p: ParametroDeQuery): string {
+  if (p.enumerado?.[0] !== undefined) return p.enumerado[0]
+  if (p.tipo === 'integer' || p.tipo === 'number') return '1'
+  if (p.tipo === 'boolean') return 'false'
+  if (p.formato === 'date') return '2026-01-01'
+  if (p.formato === 'date-time') return '2026-01-01T00:00:00Z'
+  if (p.formato === 'uuid') return ID_INEXISTENTE
+  return 'x'
+}
+
+/** A query mínima que faz a requisição atravessar a validação de schema. */
+function queryDaSonda(op: Operacao): string {
+  const obrigatorios = op.queryObrigatoria ?? []
+  if (obrigatorios.length === 0) return ''
+  return `?${obrigatorios.map((p) => `${p.nome}=${encodeURIComponent(valorDaSonda(p))}`).join('&')}`
+}
 
 /**
  * Bate na operação e devolve o status.
@@ -432,12 +508,21 @@ describe('4. a guarda sabe reprovar (falsificada com mapas de mentira)', () => {
  * que ela mede sem ambiguidade é o 501, que só existe quando o glue não achou
  * handler.
  *
+ * **A QUERY obrigatória vai junto, e isso fechou um buraco medido.** Enquanto a
+ * sonda mandava só o caminho, operação com parâmetro `required` em query saía
+ * **400 na validação, antes do handler** — e um 400 é indistinguível de "chegou
+ * ao handler e foi recusado". Os dez relatórios (web#310) entraram exatamente
+ * assim: `from` e `to` obrigatórios, 400 na sonda, e a guarda não conseguia
+ * provar o 501 que a allowlist afirma. O corpo continua fora de propósito: ali o
+ * 400 é do schema do CORPO, e inventar corpo válido para toda escrita seria
+ * reimplementar a validação dentro do teste.
+ *
  * `AuthLogout` ganha sessão PRÓPRIA: sondado com o cookie compartilhado, ele
  * destruiria a sessão e todas as operações seguintes responderiam 401 — 501
  * mascarado por 401, que é o oposto do que este arquivo existe para medir.
  */
 async function sondar(op: Operacao): Promise<number> {
-  const url = op.caminho.replace(/\{[^}]+\}/g, ID_INEXISTENTE)
+  const url = op.caminho.replace(/\{[^}]+\}/g, ID_INEXISTENTE) + queryDaSonda(op)
   const cabecalho = op.operationId === 'AuthLogout' ? await entrar() : cookie
   const r = await app.inject({
     method: op.metodo.toUpperCase() as 'GET',

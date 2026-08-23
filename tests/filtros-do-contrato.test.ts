@@ -314,31 +314,31 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'GetSupplierMovementReport',
   'ListServices',
   'UpdateService',
-  // Terceira leva herdada nesta PR: o ciclo do documento.
-  'ListOrderProfessionalHistory',
+  // O bloco de COMPRAS (G2, web#316), herdado pelo `sync:contract` deste PR —
+  // quem sincroniza herda tudo o que o front publicou desde a última cópia.
+  // `git grep purchase` em `src/` devolve zero: não há módulo, tabela nem rota.
+  'ListPurchaseRequests',
+  'ListPurchaseOrders',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 /**
  * Campos que o contrato publica e o servidor ainda NÃO serve, com o motivo.
  *
- * `workId` e `workName` chegaram com a `web#306` (a obra no documento), nos DOIS
- * documentos e nas DUAS whitelists (`filters` e `sortBy`) — quatro entradas para
- * uma dívida só. E **não há coluna para eles**: nenhuma migração criou
- * `quotes.work_id` nem `orders.work_id`, conferido com `grep -rn work_id
- * migrations/`. Ordenar ou filtrar por um `LEFT JOIN works` que não existe não é
- * ajuste de whitelist — é o trilho da obra no documento inteiro (migração,
- * escrita e leitura).
+ * **VAZIA desde 2026-08-22, e é assim que ela deve terminar todo dia.** As
+ * quatro que moravam aqui eram `workId`/`workName` nos dois documentos: o
+ * contrato as publicava desde a `web#306` e não havia coluna para elas. A `0038`
+ * criou `quotes.work_id` e `orders.work_id`, com FK COMPOSTA para `works`, e o
+ * join entrou nas duas consultas — a promessa passou a ser cumprida, e a lista
+ * encolheu, que é o único movimento que ela deve fazer.
  *
- * Ficam aqui em vez de virar linha no `MapaDeCampos` de propósito: a linha lá
- * faria `sortBy=workName` responder **200 ordenando por nada**, que é pior que o
- * 400 honesto de hoje — o 400 diz que a promessa não é cumprida; o 200 mente.
+ * O critério para voltar a crescer: campo que o contrato publica e o servidor
+ * recusa. Ele fica AQUI e não vira linha no `MapaDeCampos`, porque a linha lá
+ * faria `sortBy=<campo>` responder **200 ordenando por nada** — pior que o 400
+ * honesto: o 400 diz que a promessa não é cumprida; o 200 mente.
  */
-const CAMPOS_NAO_SERVIDOS: readonly string[] = [
-  'ListOrders.workId',
-  'ListOrders.workName',
-  'ListQuotes.workId',
-  'ListQuotes.workName',
-]
+const CAMPOS_NAO_SERVIDOS: readonly string[] = []
 
 describe('1. o contrato é lido de verdade (a guarda se guarda)', () => {
   it('acha as listagens, e quantas publicam `filters`', () => {
@@ -557,7 +557,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-    ).toBe(29)
+    ).toBe(33)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -582,23 +582,18 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
-      // --- os dez RELATÓRIOS (web#314), sem handler: issue #111 ----------------
-      //
-      // Entram nesta lista porque ela mede o CONTRATO, não o servidor — quem
-      // publica whitelist entra, tenha handler ou não. O que eles NÃO fazem é
-      // passar pelos casos de comportamento: `servidas()` os tira de lá, porque
-      // 501 não é recusa.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
+      'GetPurchaseArrivalForecast',
+      'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
       'GetSalesComparisonReport',
       'GetSalespersonReport',
       'GetStockAgingReport',
       'GetStockValuationReport',
       'GetSupplierMovementReport',
-      // -------------------------------------------------------------------------
       'ListActivities',
       'ListCatalogLookups',
       'ListCrmLostReasons',
@@ -609,19 +604,12 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListOrders',
       'ListPartnerContacts',
       'ListPartners',
-      // A `web#307` trouxe a condição de pagamento, e a whitelist (`name`,
-      // `active`, `installmentCount`) foi conferida campo a campo contra o
-      // `CAMPOS` de `src/modules/pagamento/consulta.ts` neste PR. `installmentCount`
-      // é DERIVADO e ordena assim mesmo — a consulta o materializa antes.
       'ListPaymentTerms',
       'ListProducts',
+      'ListPurchaseOrders',
+      'ListPurchaseRequests',
       'ListQuotes',
-      // A `web#292` trouxe a décima quarta, e ela passou por esta trava como as
-      // onze da `web#286`: o `sync:contract` reprovou aqui, e a whitelist
-      // (`name`, `active`) foi conferida contra `CAMPOS_DE_PAPEL` em
-      // `src/modules/papeis/rotas.ts` antes deste número subir.
       'ListRoles',
-      // Sem handler: issue #101 (web#308).
       'ListServices',
       'ListStockBalances',
       'ListStockLocations',

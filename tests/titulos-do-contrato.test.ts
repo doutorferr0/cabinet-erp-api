@@ -52,21 +52,26 @@ const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
  * diferença tem de ficar visível — por isso lista própria, e não uma segunda
  * entrada naquela constante.
  *
- * As três chegaram com o ciclo do documento (concluir pedido, devolver
- * demonstração, revisar orçamento), publicado no web enquanto a PR de pagamento
- * (api#103) estava aberta — a TERCEIRA leva herdada pelo mesmo `sync:contract`.
- * As operações que as emitiriam estão em `AINDA_SEM_HANDLER` e respondem 501.
+ * **As três do ciclo do documento SAÍRAM daqui neste commit** (`transicao-invalida`,
+ * `demonstracao-em-aberto`, `orcamento-ja-revisado`): elas eram dívida enquanto o
+ * contrato ia à frente do servidor, e agora o servidor as emite — `estado.ts` e os
+ * handlers de conclusão, devolução e revisão. É assim que esta lista encolhe, e o
+ * caso do espelho abaixo é quem cobra que ela encolha.
+ *
+ * As quatro que ficam são do bloco de COMPRAS (G2, web#316), herdado pelo mesmo
+ * `sync:contract` — as catorze operações estão em `AINDA_SEM_HANDLER` e respondem
+ * 501.
  *
  * **Elas NÃO entram em `TIPO`/`TITULO_POR_TIPO` de propósito.** Declarar o título
  * de um erro que nenhum handler lança faria esta guarda ficar verde sem que nada
  * fosse emitido — a tabela passaria a descrever intenção, não comportamento, e é
- * exatamente isso que ela existe para impedir. Quem implementar o ciclo acrescenta
- * as três ao vocabulário do servidor e remove estas linhas no mesmo PR.
+ * exatamente isso que ela existe para impedir.
  */
 const AINDA_NAO_EMITIDAS: readonly string[] = [
-  'urn:cabinet:erro:demonstracao-em-aberto',
-  'urn:cabinet:erro:orcamento-ja-revisado',
-  'urn:cabinet:erro:transicao-invalida',
+  'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  'urn:cabinet:erro:fornecedor-divergente',
+  'urn:cabinet:erro:item-ja-em-ordem',
+  'urn:cabinet:erro:ordem-ja-enviada',
 ]
 
 type Tabela = {
