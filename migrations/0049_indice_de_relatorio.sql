@@ -1,5 +1,12 @@
 -- Índice para os RELATÓRIOS de gestão — um, e só um.
 --
+-- Nasceu como `0037` (número reservado na issue #111) e virou `0049` no rebase:
+-- a `main` andou até a `0048` enquanto este trilho media. O migrador aplicaria a
+-- `0037` mesmo assim — ele pula por VERSÃO, não por ordem —, e o índice é sobre
+-- uma tabela da `0016`, então funcionaria em qualquer posição. Renumerado porque
+-- um índice que se lê "aplicado antes do pagamento" e que foi escrito depois
+-- dele é uma linha do tempo que mente para quem for ler a pasta.
+--
 -- Medido em 2026-08-22 num Testcontainers inflado a 40.000 pedidos, 120.000
 -- linhas de item, 30.000 parceiros e 4.000 produtos numa empresa só, com o
 -- `EXPLAIN (ANALYZE, BUFFERS)` colhido pelo papel de RUNTIME, dentro de

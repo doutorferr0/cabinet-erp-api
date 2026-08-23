@@ -59,6 +59,8 @@ import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
+import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
+import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
 import { CAMPOS as PEDIDOS } from '../src/modules/vendas/consulta.ts'
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -88,6 +90,21 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListStockLocations: DEPOSITOS,
   ListStockMovements: MOVIMENTOS,
   ListWorks: OBRAS,
+  // OS DEZ RELATÓRIOS. Eles caem nesta guarda por publicarem `pageSize`, e isso é
+  // correto e não acidente: relatório PAGINA, e por paginar precisa dizer por
+  // onde ordena — sem `sortBy` declarado, a coluna que a tela desenhar clicável
+  // vira 400 no primeiro clique. A whitelist do contrato é conferida contra o
+  // `MapaDeCampos` de cada um, por IGUALDADE, como em toda listagem.
+  GetAbcCurveReport: CAMPOS_DE_VENDA.abc,
+  GetProductsSoldReport: CAMPOS_DE_VENDA.vendidos,
+  GetSalesComparisonReport: CAMPOS_DE_VENDA.comparativo,
+  GetSalespersonReport: CAMPOS_DE_VENDA.atendente,
+  GetProfessionalRankingReport: CAMPOS_DE_VENDA.profissional,
+  GetSupplierMovementReport: CAMPOS_DE_VENDA.fornecedor,
+  GetStockValuationReport: CAMPOS_DE_ESTOQUE.valorizado,
+  GetStockAgingReport: CAMPOS_DE_ESTOQUE.parado,
+  GetQuoteVsStockReport: CAMPOS_DE_ESTOQUE.orcado,
+  GetBirthdaysReport: CAMPOS_DE_ESTOQUE.aniversario,
 }
 
 /**
@@ -109,16 +126,14 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   // O histórico de profissional do pedido, do ciclo do documento — terceira leva
   // herdada nesta PR, sem trilho no api ainda.
   'ListOrderProfessionalHistory',
-  'GetAbcCurveReport',
-  'GetBirthdaysReport',
-  'GetProductsSoldReport',
-  'GetProfessionalRankingReport',
-  'GetQuoteVsStockReport',
-  'GetSalesComparisonReport',
-  'GetSalespersonReport',
-  'GetStockAgingReport',
-  'GetStockValuationReport',
-  'GetSupplierMovementReport',
+  // COMPRAS (G2), herdadas do `sync:contract` desta PR: a `web#316` publicou a
+  // família e a `main` deste repo ficou vermelha em `check:contract` até alguém
+  // sincronizar. Não há módulo de compras — `git grep` por `purchase` em `src/`
+  // devolve zero fora do contrato gerado. Saem daqui quando o módulo nascer.
+  'ListPurchaseRequests',
+  'ListPurchaseOrders',
+  'GetPurchaseArrivalForecast',
+  'GetPurchaseStockReplenishment',
 ]
 
 /**

@@ -178,36 +178,22 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // ESCRITA — nenhuma delas passa por ela. A LEITURA continua sendo "quem tem
   // vínculo lê", que é o desenho de todo o resto.
   ['/api/reports', PERMISSAO_RESERVADA],
+  // COMPRAS (G2) — herdadas do `sync:contract` desta PR, e de outro trilho: a
+  // `web#316` publicou a família e a `main` deste repo ficou VERMELHA em
+  // `check:contract` desde então, sem ninguém tocá-la. A matriz precisa da linha
+  // AGORA porque caminho de domínio sem linha cai em `owner`, e a regra deste
+  // bloco é que isso seja DECISÃO e não herança.
+  //
+  // Nascem FECHADAS, e as duas famílias TÊM escrita: quem implementar o módulo
+  // abre a linha com o argumento de quem pode comprar — que não é o mesmo de quem
+  // pode vender, e é justamente a decisão que não se herda de uma linha genérica.
+  // Fechar até lá não bloqueia ninguém: as catorze operações respondem 501.
+  ['/api/purchase-requests', PERMISSAO_RESERVADA],
+  ['/api/purchase-orders', PERMISSAO_RESERVADA],
+  ['/api/purchases', PERMISSAO_RESERVADA],
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
-  // Os RELATÓRIOS são LEITURA e nada mais — o módulo não escreve, não tem tabela
-  // e não tem migração de domínio. A linha existe porque caminho de domínio sem
-  // linha cai em `owner` (fecha, não abre), e fechar um relatório de leitura
-  // esconderia o número da gerência do `Visualizador`, que é justamente quem o
-  // papel foi criado para servir.
-  //
-  // Nasce FECHADA para escrita, como as de cima: o dia em que existir POST aqui
-  // — um relatório salvo, uma exportação agendada —, a conta é de quem o criar
-  // abrir a linha de propósito, não de quem esqueceu.
-  //
-  // **Isolamento não depende desta linha**, e é o que a torna segura: quem
-  // recorta cada consulta é a política do Postgres sobre a empresa declarada na
-  // transação. A leitura sem vínculo já é barrada antes, pela borda.
-  ['/api/reports', PERMISSAO_RESERVADA],
-
-  // HERDADAS DO `sync:contract` da `web#310`, e de outro trilho: serviços
-  // (`web#308` → api#101) e pagamento (`web#309` → api#103). O contrato as
-  // publica, o servidor ainda responde 501, e a matriz precisa da linha AGORA —
-  // caminho de domínio sem linha cai em `owner`, e a regra deste bloco é que
-  // isso seja DECISÃO e não herança.
-  //
-  // Nascem FECHADAS, como as de cima, e as duas TÊM escrita no contrato: quem
-  // implementar o handler abre a linha de propósito, com o argumento de quem
-  // pode escrever. Fechar até lá não bloqueia ninguém — não há o que escrever.
-  ['/api/services', PERMISSAO_RESERVADA],
-  ['/api/payment-terms', PERMISSAO_RESERVADA],
-  ['/api/installment-policy', PERMISSAO_RESERVADA],
 ]
 
 export function classificar(caminho: string): Exigencia {
