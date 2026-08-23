@@ -57,8 +57,10 @@
  * viva, espera de decisão do front, ou sobra de renomeação. O motivo é cobrado
  * por um caso próprio — texto vazio ou de enfeite (`todo`, `wip`, `-`) reprova.
  *
- * O inventário de hoje está **VAZIO, e isso foi MEDIDO**, não presumido: as 87
- * operações foram batidas com corpo e query gerados, e nenhuma respondeu 501.
+ * O inventário atual nomeia as pendências de serviço, ciclo do documento e
+ * compras. A sonda bate todas as operações com corpo e query gerados e exige
+ * que cada 501 esteja aqui com motivo — e que cada item deixe a lista assim que
+ * ganhar handler.
  *
  * ## Os dois sentidos, que são o pedido
  *
@@ -96,8 +98,9 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  *   ListStockTransfers: 'contrato publicou em web#301; a regra de transferência
  *                        entre depósitos depende da migração 0031 — api#95',
  *
- * Vazio hoje, e medido: em 2026-08-22 as 87 operações foram batidas com corpo e
- * query gerados do contrato e nenhuma respondeu 501.
+ * As pendências atuais são as famílias de serviço, ciclo do documento e
+ * compras; cada uma permanece aqui somente enquanto responde 501 e carrega o
+ * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
   ListServices:

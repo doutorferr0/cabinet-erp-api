@@ -279,18 +279,18 @@ export const installment_policy = pgTable(
       foreignColumns: [tenants.id],
       name: 'installment_policy_tenant_id_fkey',
     }),
-    pgPolicy('installment_policy_sel', {
+    pgPolicy('installment_policy_del', {
       as: 'permissive',
-      for: 'select',
+      for: 'delete',
       to: ['public'],
       using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
     }),
+    pgPolicy('installment_policy_sel', { as: 'permissive', for: 'select', to: ['public'] }),
     pgPolicy('installment_policy_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('installment_policy_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('installment_policy_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_installment_policy_min_total', sql`min_total_to_install_cents >= 0`),
     check('ck_installment_policy_min_parcela', sql`min_installment_cents >= 0`),
     check('ck_installment_policy_teto', sql`max_installments >= 1`),
+    check('ck_installment_policy_min_total', sql`min_total_to_install_cents >= 0`),
   ],
 )
 
@@ -492,6 +492,9 @@ export const partners = pgTable(
     identity_issuer_state: varchar({ length: 2 }),
     gender: varchar({ length: 30 }),
     birth_date: date(),
+    delivery_days: integer(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    minimum_billing_cents: bigint({ mode: 'number' }),
     website: varchar({ length: 160 }),
     short_name: varchar({ length: 30 }),
     special_name: varchar({ length: 160 }),
@@ -532,6 +535,14 @@ export const partners = pgTable(
       'ck_partners_tipo_de_pessoa',
       sql`(person_type IS NULL) OR ((person_type)::text = ANY ((ARRAY['individual'::character varying, 'company'::character varying])::text[]))`,
     ),
+    check(
+      'ck_partners_prazo_entrega_nao_negativo',
+      sql`(delivery_days IS NULL) OR (delivery_days >= 0)`,
+    ),
+    check(
+      'ck_partners_faturamento_minimo_nao_negativo',
+      sql`(minimum_billing_cents IS NULL) OR (minimum_billing_cents >= 0)`,
+    ),
   ],
 )
 
@@ -550,6 +561,33 @@ export const org_role_permissions = pgTable(
     }).onDelete('cascade'),
     primaryKey({ columns: [table.role_id, table.permission], name: 'pk_org_role_permissions' }),
     check('ck_org_role_permissions_formato', sql`(permission)::text ~ '^[a-z]+:[a-z]+$'::text`),
+  ],
+)
+
+export const partner_group_minimum = pgTable(
+  'partner_group_minimum',
+  {
+    partner_id: uuid().notNull(),
+    product_group_id: uuid().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    minimum_billing_cents: bigint({ mode: 'number' }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'partner_group_minimum_partner_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'partner_group_minimum_product_group_id_fkey',
+    }),
+    primaryKey({
+      columns: [table.partner_id, table.product_group_id],
+      name: 'pk_partner_group_minimum',
+    }),
+    check('ck_partner_group_minimum_nao_negativo', sql`minimum_billing_cents >= 0`),
   ],
 )
 
@@ -585,6 +623,44 @@ export const service_tenant = pgTable(
     pgPolicy('service_tenant_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('service_tenant_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_service_tenant_preco_nao_negativo', sql`(price_cents IS NULL) OR (price_cents >= 0)`),
+  ],
+)
+
+export const partner_buying_company = pgTable(
+  'partner_buying_company',
+  {
+    partner_id: uuid().notNull(),
+    buying_tenant_id: uuid().notNull(),
+    valid_from: date().notNull(),
+    valid_to: date(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_partner_buying_company_tenant').using(
+      'btree',
+      table.buying_tenant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('uq_partner_buying_company_vigente')
+      .using('btree', table.partner_id.asc().nullsLast().op('uuid_ops'))
+      .where(sql`(valid_to IS NULL)`),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'partner_buying_company_partner_id_fkey',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.buying_tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'partner_buying_company_buying_tenant_id_fkey',
+    }),
+    primaryKey({
+      columns: [table.partner_id, table.buying_tenant_id, table.valid_from],
+      name: 'pk_partner_buying_company',
+    }),
+    check(
+      'ck_partner_buying_company_vigencia',
+      sql`(valid_to IS NULL) OR (valid_to >= valid_from)`,
+    ),
   ],
 )
 
@@ -855,6 +931,7 @@ export const payment_term_installments = pgTable(
     pgPolicy('payment_term_installments_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('payment_term_installments_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('payment_term_installments_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_payment_term_installments_um_modo', sql`(percent IS NULL) <> (amount_cents IS NULL)`),
     check('ck_payment_term_installments_numero', sql`number >= 1`),
     check('ck_payment_term_installments_dias', sql`days_after_issue >= 0`),
     check(
@@ -862,7 +939,6 @@ export const payment_term_installments = pgTable(
       sql`(percent IS NULL) OR ((percent >= 0) AND (percent <= 1000000))`,
     ),
     check('ck_payment_term_installments_valor', sql`(amount_cents IS NULL) OR (amount_cents >= 0)`),
-    check('ck_payment_term_installments_um_modo', sql`(percent IS NULL) <> (amount_cents IS NULL)`),
   ],
 )
 
@@ -1333,6 +1409,63 @@ export const stock_locations = pgTable(
   ],
 )
 
+export const purchase_requests = pgTable(
+  'purchase_requests',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    number: varchar({ length: 30 }).notNull(),
+    status: varchar({ length: 20 }).default('open').notNull(),
+    issued_at: date().notNull(),
+    order_id: uuid(),
+    notes: text(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_purchase_requests_order').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_purchase_requests_status').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.status.asc().nullsLast().op('date_ops'),
+      table.issued_at.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('uq_purchase_requests_numero').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.number.asc().nullsLast().op('text_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'purchase_requests_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_purchase_requests_order',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_purchase_requests' }),
+    pgPolicy('purchase_requests_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('purchase_requests_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('purchase_requests_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('purchase_requests_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_purchase_requests_status',
+      sql`(status)::text = ANY ((ARRAY['open'::character varying, 'partially_ordered'::character varying, 'ordered'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+  ],
+)
+
 export const commission_closings = pgTable(
   'commission_closings',
   {
@@ -1637,99 +1770,6 @@ export const stock_movements = pgTable(
   ],
 )
 
-export const order_participants = pgTable(
-  'order_participants',
-  {
-    tenant_id: uuid().notNull(),
-    id: uuid().defaultRandom().notNull(),
-    order_id: uuid().notNull(),
-    role: varchar({ length: 12 }).notNull(),
-    employee_id: uuid(),
-    partner_id: uuid(),
-    percent: integer().notNull(),
-    is_principal: boolean().default(false).notNull(),
-    valid_from: date(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_order_participants_colaborador')
-      .using(
-        'btree',
-        table.tenant_id.asc().nullsLast().op('uuid_ops'),
-        table.employee_id.asc().nullsLast().op('uuid_ops'),
-      )
-      .where(sql`(employee_id IS NOT NULL)`),
-    index('ix_order_participants_documento').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
-      table.order_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    index('ix_order_participants_profissional')
-      .using(
-        'btree',
-        table.tenant_id.asc().nullsLast().op('uuid_ops'),
-        table.partner_id.asc().nullsLast().op('uuid_ops'),
-      )
-      .where(sql`(partner_id IS NOT NULL)`),
-    uniqueIndex('ux_order_participants_pessoa').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('text_ops'),
-      table.order_id.asc().nullsLast().op('uuid_ops'),
-      table.role.asc().nullsLast().op('uuid_ops'),
-      table.employee_id.asc().nullsLast().op('text_ops'),
-      table.partner_id.asc().nullsLast().op('text_ops'),
-    ),
-    uniqueIndex('ux_order_participants_principal')
-      .using(
-        'btree',
-        table.tenant_id.asc().nullsLast().op('uuid_ops'),
-        table.order_id.asc().nullsLast().op('uuid_ops'),
-        table.role.asc().nullsLast().op('uuid_ops'),
-      )
-      .where(sql`is_principal`),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'order_participants_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.employee_id],
-      foreignColumns: [employees.id],
-      name: 'order_participants_employee_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.partner_id],
-      foreignColumns: [partners.id],
-      name: 'order_participants_partner_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.tenant_id, table.order_id],
-      foreignColumns: [orders.id, orders.tenant_id],
-      name: 'fk_order_participants_order',
-    }).onDelete('cascade'),
-    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_order_participants' }),
-    pgPolicy('order_participants_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('order_participants_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('order_participants_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('order_participants_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check(
-      'ck_order_participants_role',
-      sql`(role)::text = ANY ((ARRAY['attendant'::character varying, 'professional'::character varying])::text[])`,
-    ),
-    check(
-      'ck_order_participants_pessoa_do_papel',
-      sql`(((role)::text = 'attendant'::text) AND (employee_id IS NOT NULL) AND (partner_id IS NULL)) OR (((role)::text = 'professional'::text) AND (partner_id IS NOT NULL) AND (employee_id IS NULL))`,
-    ),
-    check('ck_order_participants_percent', sql`(percent >= 0) AND (percent <= 1000000)`),
-  ],
-)
-
 export const quote_service_items = pgTable(
   'quote_service_items',
   {
@@ -1852,6 +1892,99 @@ export const order_service_items = pgTable(
   ],
 )
 
+export const order_participants = pgTable(
+  'order_participants',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    order_id: uuid().notNull(),
+    role: varchar({ length: 12 }).notNull(),
+    employee_id: uuid(),
+    partner_id: uuid(),
+    percent: integer().notNull(),
+    is_principal: boolean().default(false).notNull(),
+    valid_from: date(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_order_participants_colaborador')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.employee_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(employee_id IS NOT NULL)`),
+    index('ix_order_participants_documento').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_order_participants_profissional')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.partner_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(partner_id IS NOT NULL)`),
+    uniqueIndex('ux_order_participants_pessoa').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+      table.role.asc().nullsLast().op('uuid_ops'),
+      table.employee_id.asc().nullsLast().op('text_ops'),
+      table.partner_id.asc().nullsLast().op('text_ops'),
+    ),
+    uniqueIndex('ux_order_participants_principal')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.order_id.asc().nullsLast().op('uuid_ops'),
+        table.role.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`is_principal`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_participants_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'order_participants_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.partner_id],
+      foreignColumns: [partners.id],
+      name: 'order_participants_partner_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_order_participants_order',
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_order_participants' }),
+    pgPolicy('order_participants_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_participants_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('order_participants_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_participants_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_order_participants_role',
+      sql`(role)::text = ANY ((ARRAY['attendant'::character varying, 'professional'::character varying])::text[])`,
+    ),
+    check(
+      'ck_order_participants_pessoa_do_papel',
+      sql`(((role)::text = 'attendant'::text) AND (employee_id IS NOT NULL) AND (partner_id IS NULL)) OR (((role)::text = 'professional'::text) AND (partner_id IS NOT NULL) AND (employee_id IS NULL))`,
+    ),
+    check('ck_order_participants_percent', sql`(percent >= 0) AND (percent <= 1000000)`),
+  ],
+)
+
 export const commission_tiers = pgTable(
   'commission_tiers',
   {
@@ -1961,6 +2094,11 @@ export const commission_closing_entries = pgTable(
       table.partner_id.asc().nullsLast().op('text_ops'),
     ),
     foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'commission_closing_entries_tenant_id_fkey',
+    }),
+    foreignKey({
       columns: [table.employee_id],
       foreignColumns: [employees.id],
       name: 'commission_closing_entries_employee_id_fkey',
@@ -1975,28 +2113,23 @@ export const commission_closing_entries = pgTable(
       foreignColumns: [commission_closings.id, commission_closings.tenant_id],
       name: 'fk_commission_closing_entries_closing',
     }),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'commission_closing_entries_tenant_id_fkey',
-    }),
     primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_commission_closing_entries' }),
-    pgPolicy('commission_closing_entries_del', {
+    pgPolicy('commission_closing_entries_sel', {
       as: 'permissive',
-      for: 'delete',
+      for: 'select',
       to: ['public'],
       using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
     }),
-    pgPolicy('commission_closing_entries_sel', { as: 'permissive', for: 'select', to: ['public'] }),
     pgPolicy('commission_closing_entries_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
     pgPolicy('commission_closing_entries_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    check(
-      'ck_commission_closing_entries_uma_pessoa',
-      sql`num_nonnulls(employee_id, partner_id) = 1`,
-    ),
+    pgPolicy('commission_closing_entries_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check(
       'ck_commission_closing_entries_source',
       sql`(source_type)::text = ANY ((ARRAY['order'::character varying, 'technical_reserve'::character varying])::text[])`,
+    ),
+    check(
+      'ck_commission_closing_entries_uma_pessoa',
+      sql`num_nonnulls(employee_id, partner_id) = 1`,
     ),
     check(
       'ck_commission_closing_entries_valores',
@@ -2096,7 +2229,7 @@ export const technical_reserves = pgTable(
     ),
     index('ix_technical_reserves_profissional').using(
       'btree',
-      table.tenant_id.asc().nullsLast().op('date_ops'),
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.partner_id.asc().nullsLast().op('uuid_ops'),
       table.issued_at.asc().nullsLast().op('uuid_ops'),
     ),
@@ -2134,17 +2267,96 @@ export const technical_reserves = pgTable(
     pgPolicy('technical_reserves_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('technical_reserves_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check(
-      'ck_technical_reserves_nao_negativo',
-      sql`(product_cents >= 0) AND (service_cents >= 0) AND (total_cents >= 0)`,
-    ),
-    check('ck_technical_reserves_total', sql`total_cents = (product_cents + service_cents)`),
-    check(
       'ck_technical_reserves_kind',
       sql`(kind)::text = ANY ((ARRAY['project'::character varying, 'standalone'::character varying])::text[])`,
     ),
     check(
       'ck_technical_reserves_status',
       sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check(
+      'ck_technical_reserves_nao_negativo',
+      sql`(product_cents >= 0) AND (service_cents >= 0) AND (total_cents >= 0)`,
+    ),
+    check('ck_technical_reserves_total', sql`total_cents = (product_cents + service_cents)`),
+  ],
+)
+
+export const purchase_request_items = pgTable(
+  'purchase_request_items',
+  {
+    tenant_id: uuid().notNull(),
+    purchase_request_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    finish: varchar({ length: 60 }),
+    size: varchar({ length: 60 }),
+    unit: varchar({ length: 10 }),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    destination: varchar({ length: 10 }).notNull(),
+    supplier_id: uuid().notNull(),
+    source_order_item_line: integer(),
+    status: varchar({ length: 20 }).default('open').notNull(),
+    notes: text(),
+  },
+  (table) => [
+    index('ix_purchase_request_items_fornecedor').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.supplier_id.asc().nullsLast().op('uuid_ops'),
+      table.status.asc().nullsLast().op('text_ops'),
+    ),
+    index('ix_purchase_request_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'purchase_request_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'purchase_request_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'purchase_request_items_supplier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.purchase_request_id],
+      foreignColumns: [purchase_requests.id, purchase_requests.tenant_id],
+      name: 'fk_purchase_request_items_pedido',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.purchase_request_id, table.line_number],
+      name: 'pk_purchase_request_items',
+    }),
+    pgPolicy('purchase_request_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('purchase_request_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('purchase_request_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('purchase_request_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_purchase_request_items_destino',
+      sql`(destination)::text = ANY ((ARRAY['stock'::character varying, 'sale'::character varying])::text[])`,
+    ),
+    check(
+      'ck_purchase_request_items_status',
+      sql`(status)::text = ANY ((ARRAY['open'::character varying, 'ordered'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check('ck_purchase_request_items_qtd_positiva', sql`quantity > (0)::numeric`),
+    check(
+      'ck_purchase_request_items_destino_e_origem',
+      sql`((destination)::text = 'sale'::text) = (source_order_item_line IS NOT NULL)`,
     ),
   ],
 )
@@ -2195,6 +2407,92 @@ export const works = pgTable(
     pgPolicy('works_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('works_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_works_description_nao_vazia', sql`length(btrim((description)::text)) > 0`),
+  ],
+)
+
+export const purchase_order_items = pgTable(
+  'purchase_order_items',
+  {
+    tenant_id: uuid().notNull(),
+    purchase_order_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    source_request_id: uuid().notNull(),
+    source_line_number: integer().notNull(),
+    variant_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    finish: varchar({ length: 60 }),
+    size: varchar({ length: 60 }),
+    unit: varchar({ length: 10 }),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_cost_cents: bigint({ mode: 'number' }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).notNull(),
+    destination: varchar({ length: 10 }).notNull(),
+    product_group_id: uuid(),
+  },
+  (table) => [
+    index('ix_purchase_order_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+      table.destination.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('uq_purchase_order_items_origem').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('int4_ops'),
+      table.source_request_id.asc().nullsLast().op('int4_ops'),
+      table.source_line_number.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'purchase_order_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'purchase_order_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'purchase_order_items_product_group_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.purchase_order_id],
+      foreignColumns: [purchase_orders.id, purchase_orders.tenant_id],
+      name: 'fk_purchase_order_items_ordem',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.tenant_id, table.source_request_id, table.source_line_number],
+      foreignColumns: [
+        purchase_request_items.line_number,
+        purchase_request_items.purchase_request_id,
+        purchase_request_items.tenant_id,
+      ],
+      name: 'fk_purchase_order_items_origem',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.purchase_order_id, table.line_number],
+      name: 'pk_purchase_order_items',
+    }),
+    pgPolicy('purchase_order_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('purchase_order_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('purchase_order_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('purchase_order_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_purchase_order_items_destino',
+      sql`(destination)::text = ANY ((ARRAY['stock'::character varying, 'sale'::character varying])::text[])`,
+    ),
+    check('ck_purchase_order_items_qtd_positiva', sql`quantity > (0)::numeric`),
+    check('ck_purchase_order_items_custo_nao_negativo', sql`unit_cost_cents >= 0`),
+    check('ck_purchase_order_items_total_nao_negativo', sql`total_cents >= 0`),
   ],
 )
 
@@ -2476,6 +2774,122 @@ export const crm_opportunities = pgTable(
     check(
       'ck_crm_opportunities_valor_nao_negativo',
       sql`(expected_value_cents IS NULL) OR (expected_value_cents >= 0)`,
+    ),
+  ],
+)
+
+export const purchase_orders = pgTable(
+  'purchase_orders',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    number: varchar({ length: 30 }).notNull(),
+    status: varchar({ length: 20 }).default('draft').notNull(),
+    supplier_id: uuid().notNull(),
+    buying_tenant_id: uuid().notNull(),
+    ordered_at: date().notNull(),
+    sent_at: date(),
+    expected_at: date(),
+    rescheduled_at: date(),
+    reschedule_reason: text(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    minimum_billing_cents: bigint({ mode: 'number' }),
+    carrier_id: uuid(),
+    payment_term_id: uuid(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    surcharge_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    subtotal_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    notes: text(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_purchase_orders_fornecedor').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.supplier_id.asc().nullsLast().op('uuid_ops'),
+      table.status.asc().nullsLast().op('text_ops'),
+    ),
+    index('ix_purchase_orders_payment_term').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.payment_term_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_purchase_orders_previsao')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('date_ops'),
+        table.expected_at.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`((status)::text = 'sent'::text)`),
+    uniqueIndex('uq_purchase_orders_numero').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.number.asc().nullsLast().op('text_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'purchase_orders_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'purchase_orders_supplier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.buying_tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'purchase_orders_buying_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.carrier_id],
+      foreignColumns: [partners.id],
+      name: 'purchase_orders_carrier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_purchase_orders_payment_term',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_purchase_orders' }),
+    pgPolicy('purchase_orders_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('purchase_orders_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('purchase_orders_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('purchase_orders_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_purchase_orders_status',
+      sql`(status)::text = ANY ((ARRAY['draft'::character varying, 'sent'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+    check(
+      'ck_purchase_orders_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 100)`,
+    ),
+    check('ck_purchase_orders_acrescimo_nao_negativo', sql`surcharge_cents >= 0`),
+    check(
+      'ck_purchase_orders_envio_e_estado',
+      sql`((status)::text <> 'draft'::text) OR (sent_at IS NULL)`,
+    ),
+    check(
+      'ck_purchase_orders_enviada_tem_data',
+      sql`((status)::text <> 'sent'::text) OR (sent_at IS NOT NULL)`,
+    ),
+    check(
+      'ck_purchase_orders_reagendamento',
+      sql`(rescheduled_at IS NULL) = (reschedule_reason IS NULL)`,
+    ),
+    check(
+      'ck_purchase_orders_reagenda_o_prometido',
+      sql`(rescheduled_at IS NULL) OR (expected_at IS NOT NULL)`,
     ),
   ],
 )

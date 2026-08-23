@@ -14,13 +14,13 @@ afterAll(async () => {
   await banco?.encerrar()
 })
 
-describe('0052 — papel do vínculo por identificador', () => {
+describe('0054 — papel do vínculo por identificador', () => {
   it('preserva vínculos de empresas distintas ao migrar sem GUC e restaura FORCE RLS', async () => {
     const primeiro = await criarVinculoAntigo(banco.cenario.abacaxi, 'viewer')
     const segundo = await criarVinculoAntigo(banco.cenario.uva, 'operator-full')
 
     // A conexão do migrador é `cabinet_owner`, aberta sem `app.current_tenant`.
-    // Se o backfill depender do GUC, a própria 0052 tem de falhar aqui.
+    // Se o backfill depender do GUC, a própria 0054 tem de falhar aqui.
     await migrar(banco.urlDono)
 
     const { rows: colunas } = await banco.dono.query<{

@@ -22,6 +22,7 @@
  * contrário do desenho.
  */
 
+import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { comEmpresa, declararEmpresa } from '../src/core/tenancy/contexto.ts'
@@ -1188,6 +1189,28 @@ describe('3. escrita não atravessa a fronteira', () => {
     // distingue esta recusa das outras e responde a URN certa.
     expect(erro.code).toBe('23505')
     expect(erro.message).toContain('uq_purchase_order_items_origem')
+  })
+
+  it('ordem de compra só aponta para condição de pagamento da própria empresa', async () => {
+    const { abacaxi, uva, parceiroAbacaxi } = banco.cenario
+    const { ordem } = await compraDeTeste(abacaxi, parceiroAbacaxi, 'PC-PAGAMENTO')
+    const condicaoAlheia = await condicaoDeTeste(uva, 'Condição só da uva para compra')
+
+    for (const [caso, paymentTermId] of [
+      ['outra empresa', condicaoAlheia],
+      ['inexistente', randomUUID()],
+    ] as const) {
+      const erro = await capturar(() =>
+        comEmpresa(banco.dono, abacaxi, (cliente) =>
+          cliente.query('UPDATE purchase_orders SET payment_term_id = $1 WHERE id = $2', [
+            paymentTermId,
+            ordem,
+          ]),
+        ),
+      )
+      expect(erro.code, caso).toBe('23503')
+      expect(erro.message, caso).toContain('fk_purchase_orders_payment_term')
+    }
   })
 
   it('preço de serviço só existe para serviço que existe — a FK simples segue valendo', async () => {

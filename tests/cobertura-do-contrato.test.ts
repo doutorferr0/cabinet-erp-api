@@ -82,10 +82,10 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
 /**
  * As operações que este servidor AINDA NÃO implementa, de propósito e com dono.
  *
- * Hoje está vazia, e é assim que ela deve terminar todo dia: **encolhe, nunca
- * cresce em silêncio**. Nome só entra aqui com o porquê e o número da issue no
- * commit que o acrescenta — a lista existe para tornar a dívida NOMEADA, não
- * para calar a guarda.
+ * A lista contém apenas dívidas nomeadas de serviço, ciclo do documento e
+ * compras. Ela deve **encolher, nunca crescer em silêncio**. Nome só entra aqui
+ * com o porquê e o número da issue no commit que o acrescenta — a lista existe
+ * para tornar a dívida NOMEADA, não para calar a guarda.
  *
  * Os dois sentidos são conferidos: nome que não existe no contrato reprova
  * (lixo de renomeação), e nome JÁ implementado reprova pedindo que saia daqui.

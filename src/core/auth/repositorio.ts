@@ -114,7 +114,7 @@ export async function vinculosDe(pool: Pool, employeeId: string): Promise<Vincul
  * empresa declarada, lido sob a política. Vindo do cookie ou do corpo, seria
  * afirmação do cliente sobre o próprio poder.
  *
- * **`JOIN`, e não texto solto.** Desde a `0052` a FK garante que todo `role_id`
+ * **`JOIN`, e não texto solto.** Desde a `0054` a FK garante que todo `role_id`
  * existe em `org_roles`; só uma definição de papel real resolve poder. Banco em
  * estado que este código não sabe interpretar não vira permissão: adivinhar aqui
  * seria escolher entre negar tudo e liberar algo, sem base para nenhum dos dois.
