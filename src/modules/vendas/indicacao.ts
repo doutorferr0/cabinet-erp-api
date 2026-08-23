@@ -9,7 +9,7 @@
  * memória de quem estava na sala.
  *
  * O legado já sabia disso: `VendaIndicacao` tem percentual, principal e
- * **vigência**. A `0037` toma a vigência e deixa o percentual de fora — a
+ * **vigência**. A `0060` toma a vigência e deixa o percentual de fora — a
  * participação é assunto do Financeiro, e trazê-la agora seria modelar comissão
  * pela porta da venda.
  *
@@ -74,7 +74,7 @@ export async function vigenciaCorrente(
  * antes deixa o índice ver uma aberta de cada vez.
  *
  * **O pedido que nunca teve vigência não ganha uma linha vazia retroativa.** A
- * `0037` nasce sobre documentos que já existem, e inventar `started_at` para
+ * `0060` nasce sobre documentos que já existem, e inventar `started_at` para
  * eles seria afirmar uma data que ninguém registrou: a trilha começa quando a
  * primeira transferência acontece, e a ausência de linhas diz "nunca trocou".
  */
@@ -95,7 +95,7 @@ export async function trocarIndicacao(
     [orderId],
   )
   // A vigência que FECHOU precisa existir para a trilha ter as duas pontas. Se o
-  // pedido não tinha nenhuma aberta (documento anterior à `0037`, ou que nunca
+  // pedido não tinha nenhuma aberta (documento anterior à `0060`, ou que nunca
   // trocou), a linha do estado ANTERIOR nasce aqui, já fechada — senão a trilha
   // diria que o pedido sempre foi de quem é agora, que é a mentira que ela
   // existe para impedir.

@@ -144,8 +144,16 @@ const MODOS = [
   // Compras acrescenta mais UMA reprovação por modo. Os outros dois casos novos
   // medem FK composta e índice único, que continuam recusando mesmo sem RLS e
   // portanto não contam como cobertura de isolamento.
-  { modo: 'rls-off', piso: 37 },
-  { modo: 'sem-force', piso: 47 },
+  //
+  // Re-medido em 23/08/2026, com a `0060` (ciclo do documento de venda): 37 → 39
+  // e 47 → 49. **Dois casos novos, DOIS pontos em cada modo**, e desta vez os
+  // dois contam: a trilha de indicação entra com a LEITURA da vizinha e com o
+  // `UPDATE` que fecharia a vigência dela — os dois dependem do recorte, e é o
+  // recorte que a sabotagem desliga. Tabela com `UPDATE` no GRANT é o que
+  // exercita o `USING` da política de UPDATE, o eixo que as tabelas
+  // append-only (`audit_log`, fechamento de comissão) não alcançam.
+  { modo: 'rls-off', piso: 39 },
+  { modo: 'sem-force', piso: 49 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

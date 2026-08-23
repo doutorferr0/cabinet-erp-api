@@ -34,7 +34,7 @@
 
 import { conflito, TIPO } from '../../core/http/problema.ts'
 
-/** Os três estados de `orders.status`. O CHECK da `0037` tem estes e mais nenhum. */
+/** Os três estados de `orders.status`. O CHECK da `0060` tem estes e mais nenhum. */
 export type EstadoDoPedido = 'active' | 'concluded' | 'cancelled'
 
 /** As ações que perguntam à matriz antes de tocar no documento. */

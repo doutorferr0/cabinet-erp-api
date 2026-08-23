@@ -62,7 +62,7 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // mesmo quando a resposta é óbvia — herdar do pai em silêncio é o que a guarda
   // não distingue de esquecer.
   //
-  // `TransferOrderProfessional` grava em `orders`, e a `0037` mostrou que a
+  // `TransferOrderProfessional` grava em `orders`, e a `0060` mostrou que a
   // escolha se sustenta: a transferência mexe em DUAS tabelas — fecha a vigência
   // em `order_professional_assignments` e move `orders.professional_id`. O
   // rastro diz `orders` porque é o DOCUMENTO que o operador acha que mudou; a

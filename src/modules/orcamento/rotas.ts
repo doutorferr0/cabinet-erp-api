@@ -275,7 +275,7 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         throw conflito('Orçamento cancelado não se revisa.', TIPO.transicaoInvalida)
       }
       // Conferido ANTES de gravar, para a resposta ser 409 com frase em vez do
-      // 500 da violação de índice. O índice único parcial da `0037`
+      // 500 da violação de índice. O índice único parcial da `0060`
       // (`uq_quotes_revision_of`) continua sendo o que segura dois cliques
       // simultâneos — conferência sem unicidade é corrida de dois passos.
       const { rows: jaTem } = await cliente.query<{ id: string }>(

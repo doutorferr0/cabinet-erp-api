@@ -278,7 +278,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('a TRILHA de indicação não atravessa — quem indicou o pedido do vizinho', async () => {
-    // `order_professional_assignments` (`0037`) é a tabela nova do ciclo de vida,
+    // `order_professional_assignments` (`0060`) é a tabela nova do ciclo de vida,
     // e ela precisa do caso PRÓPRIO pelo mesmo motivo da grade de serviço: sem
     // ele, entraria na prova negativa sem nunca ter ficado vermelha por si.
     //
