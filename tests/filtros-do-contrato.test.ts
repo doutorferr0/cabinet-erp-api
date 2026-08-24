@@ -374,6 +374,13 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListCommissionClosings',
   'ListCommissionClosingEntries',
   'ListCostProfiles',
+  // G3, G4 e G9, do mesmo `sync`: as quatro publicam `sortBy` e respondem 501 —
+  // recebimento e entrega têm tabela (`0047`, `0062`) e não têm handler; índice
+  // de preço não tem nem uma coisa nem outra.
+  'ListGoodsReceipts',
+  'ListPickingQueue',
+  'ListDeliveries',
+  'ListPriceIndexes',
 ]
 
 /**
@@ -615,9 +622,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-      // 33 -> 41 no `sync:contract` da FASE A do G8 (web#337): sete listagens de
-      // COMISSÃO e uma de PERFIL DE CUSTO (web#335, que veio junto porque o sync
-      // traz o arquivo inteiro).
+      // 33 -> 45 no `sync:contract` da FASE A do G8 (web#337): sete listagens de
+      // COMISSÃO e mais cinco de TRÊS trilhos que o front mergeou enquanto esta PR
+      // estava aberta — perfil de custo e índice de preço (G9), recebimento (G3),
+      // fila de separação e entrega (G4). O sync traz o arquivo INTEIRO, e por
+      // isso a conta sobe de quatro trilhos de uma vez.
       //
       // 29 -> 33 antes disso: quatro listagens de COMPRAS
       // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
@@ -625,7 +634,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
       // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
       // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
-    ).toBe(41)
+    ).toBe(45)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -688,8 +697,10 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      'ListDeliveries', // G4
       'ListEmployeeCommissionTiers', // G8
       'ListEmployees',
+      'ListGoodsReceipts', // G3
       'ListOrderParticipants', // G8
       'ListOrderProfessionalHistory',
       'ListOrders',
@@ -697,6 +708,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
+      'ListPickingQueue', // G4
+      'ListPriceIndexes', // G9
       'ListProducts',
       'ListPurchaseOrders',
       'ListPurchaseRequests',

@@ -143,6 +143,13 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListCommissionClosings',
   'ListCommissionClosingEntries',
   'ListCostProfiles',
+  // G3, G4 e G9, do mesmo `sync`: as quatro publicam `sortBy` e respondem 501 —
+  // recebimento e entrega têm tabela (`0047`, `0062`) e não têm handler; índice
+  // de preço não tem nem uma coisa nem outra.
+  'ListGoodsReceipts',
+  'ListPickingQueue',
+  'ListDeliveries',
+  'ListPriceIndexes',
 ]
 
 /**

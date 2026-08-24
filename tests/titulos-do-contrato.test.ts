@@ -90,6 +90,15 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:participante-ja-apurado',
   'urn:cabinet:erro:profissional-exige-transferencia',
   'urn:cabinet:erro:reserva-ja-lancada',
+  // SEPARAÇÃO E ENTREGA (G4), do mesmo `sync`. As seis recusam gestos de
+  // liberação, separação e romaneio; a `0062` criou `deliveries` e
+  // `order_fulfillments`, e os dez handlers ainda não existem.
+  'urn:cabinet:erro:liberacao-acima-do-vendido',
+  'urn:cabinet:erro:separacao-sem-liberacao',
+  'urn:cabinet:erro:entrega-fechada',
+  'urn:cabinet:erro:entrega-vazia',
+  'urn:cabinet:erro:entrega-de-outro-pedido',
+  'urn:cabinet:erro:entrega-sem-separacao',
 ]
 
 type Tabela = {

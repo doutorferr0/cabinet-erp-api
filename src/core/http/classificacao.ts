@@ -206,6 +206,14 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/commissions', PERMISSAO_RESERVADA],
   ['/api/technical-reserves', PERMISSAO_RESERVADA],
   ['/api/cost-profiles', PERMISSAO_RESERVADA],
+  // G3 (recebimento), G4 (separação/entrega) e G9 (índice de preço), do mesmo
+  // `sync`. RESERVADAS pelo padrão da casa: caminho sem decisão de produto fecha,
+  // não abre. Quem ligar o handler decide a ação e move a linha.
+  ['/api/goods-receipts', PERMISSAO_RESERVADA],
+  ['/api/deliveries', PERMISSAO_RESERVADA],
+  ['/api/picking-queue', PERMISSAO_RESERVADA],
+  ['/api/price-indexes', PERMISSAO_RESERVADA],
+  ['/api/table-prices', PERMISSAO_RESERVADA],
   ['/api/reports', PERMISSAO_RESERVADA],
   // COMPRAS (web#316/api#129). A fundação de dados está integrada, mas os 14
   // handlers ainda respondem 501. O contrato pede `compras:editar`; essa ação

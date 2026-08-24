@@ -207,6 +207,13 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/commissions',
   '/api/technical-reserves',
   '/api/cost-profiles',
+  // G3 (recebimento), G4 (separação/entrega) e G9 (índice de preço), do mesmo
+  // `sync`. Fechadas pelo padrão: caminho sem decisão de produto fecha, não abre.
+  '/api/goods-receipts',
+  '/api/deliveries',
+  '/api/picking-queue',
+  '/api/price-indexes',
+  '/api/table-prices',
   '/api/installment-policy',
   '/api/payment-terms',
   '/api/permissions',

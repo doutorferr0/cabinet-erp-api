@@ -573,6 +573,13 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/cost-profiles',
     '/api/cost-profiles/:id',
     '/api/cost-profiles/:id/simulate',
+    // ÍNDICE DE PREÇO e PREÇO DE TABELA (G9), do mesmo `sync`. `grep price_index`
+    // e `grep table_price` em `migrations/` devolvem zero — ao contrário de
+    // recebimento e entrega, que TÊM tabela (`0047`, `0062`) e por isso ganharam
+    // linha no mapa em vez de entrar nesta lista.
+    '/api/price-indexes',
+    '/api/price-indexes/:id',
+    '/api/table-prices/:variantId',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {

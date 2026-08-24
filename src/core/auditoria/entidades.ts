@@ -93,6 +93,19 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // para tabela que existe. `cost-profiles` (G9) não tem migração, e por isso
   // está em `SEM_HANDLER_E_SEM_TABELA`, em `tests/auditoria.test.ts`.
   ['/api/orders/:id/participants', 'order_participants'],
+  // G3 (recebimento) e G4 (separação/entrega), do mesmo `sync`. As tabelas
+  // EXISTEM (`0047` e `0062`), então estas são linhas DECLARADAS e não exceção.
+  // As três de entrega gravam em `order_fulfillments` e não numa lista própria:
+  // a `0062` diz por escrito que "o conteúdo do romaneio são os FATOS de entrega
+  // de `order_fulfillments`", e liberar, separar e entregar são o mesmo verbo com
+  // quantidades diferentes.
+  ['/api/orders/:id/items/:lineNumber/release', 'order_fulfillments'],
+  ['/api/orders/:id/items/:lineNumber/pick', 'order_fulfillments'],
+  ['/api/deliveries/:id/items', 'order_fulfillments'],
+  ['/api/deliveries/:id/close', 'deliveries'],
+  ['/api/deliveries/:id/cancel', 'deliveries'],
+  ['/api/goods-receipts/:id/check', 'goods_receipts'],
+  ['/api/goods-receipts/:id/post', 'goods_receipts'],
   ['/api/employees/:id/commission-tiers', 'commission_tiers'],
   ['/api/partners/:id/commission-tiers', 'commission_tiers'],
   ['/api/technical-reserves/:id/cancel', 'technical_reserves'],
@@ -107,6 +120,8 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/installment-policy', 'installment_policy'],
   ['/api/orders', 'orders'],
   ['/api/commissions/closings', 'commission_closings'],
+  ['/api/goods-receipts', 'goods_receipts'],
+  ['/api/deliveries', 'deliveries'],
   ['/api/technical-reserves', 'technical_reserves'],
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],

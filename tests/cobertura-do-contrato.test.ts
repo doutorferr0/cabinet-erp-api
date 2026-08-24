@@ -142,6 +142,32 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'GetCostProfile',
   'UpdateCostProfile',
   'SimulateCostProfile',
+  // G3 RECEBIMENTO, G4 SEPARAÇÃO/ENTREGA e G9 PREÇOS, herdados do
+  // `sync:contract` desta PR — o sync traz o arquivo INTEIRO, e o front mergeou
+  // quatro PRs de contrato enquanto esta estava aberta. Nenhuma delas é deste
+  // trilho; entram aqui porque a guarda cobra no primeiro sync depois da
+  // publicação, e calar seria pior.
+  'ListGoodsReceipts',
+  'CreateGoodsReceipt',
+  'GetGoodsReceipt',
+  'UpdateGoodsReceipt',
+  'CheckGoodsReceipt',
+  'PostGoodsReceipt',
+  'GetOrderFulfillment',
+  'ReleaseOrderItem',
+  'PickOrderItem',
+  'ListPickingQueue',
+  'ListDeliveries',
+  'CreateDelivery',
+  'GetDelivery',
+  'AddDeliveryItem',
+  'CloseDelivery',
+  'CancelDelivery',
+  'ListPriceIndexes',
+  'CreatePriceIndex',
+  'UpdatePriceIndex',
+  'ListVariantTablePrices',
+  'ReplaceVariantTablePrices',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')

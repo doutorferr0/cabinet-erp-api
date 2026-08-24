@@ -131,6 +131,87 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   GetPurchaseStockReplenishment:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  // QUATRO TRILHOS herdados do `sync:contract` da FASE A do G8: o sync traz o
+  // arquivo INTEIRO, e o front mergeou quatro PRs de contrato enquanto esta PR
+  // estava aberta. Cada linha nomeia o dono; nenhuma sai daqui sem o handler.
+  ListOrderParticipants:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ReplaceOrderParticipants:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ListEmployeeCommissionTiers:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ReplaceEmployeeCommissionTiers:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ListPartnerCommissionTiers:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ReplacePartnerCommissionTiers:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ListTechnicalReserves:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  CreateTechnicalReserve:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  CancelTechnicalReserve:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  GetCommissionEarnings:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ListCommissionClosings:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  CreateCommissionClosing:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ListCommissionClosingEntries:
+    'web#337 publicou a FASE A do G8; a `0044` e `src/modules/comissoes/` (calculo) existem e falta `rotas.ts` — o modulo esta pronto e sem porta. Dono: api#118.',
+  ListCostProfiles:
+    'web#335 publicou perfil de custo; nao ha migracao nem modulo neste repo — o trilho do preco e quem os traz. Dono: G9.',
+  CreateCostProfile:
+    'web#335 publicou perfil de custo; nao ha migracao nem modulo neste repo — o trilho do preco e quem os traz. Dono: G9.',
+  GetCostProfile:
+    'web#335 publicou perfil de custo; nao ha migracao nem modulo neste repo — o trilho do preco e quem os traz. Dono: G9.',
+  UpdateCostProfile:
+    'web#335 publicou perfil de custo; nao ha migracao nem modulo neste repo — o trilho do preco e quem os traz. Dono: G9.',
+  SimulateCostProfile:
+    'web#335 publicou perfil de custo; nao ha migracao nem modulo neste repo — o trilho do preco e quem os traz. Dono: G9.',
+  ListGoodsReceipts:
+    'web publicou o recebimento de compra; a `0047` criou `goods_receipts`, e os handlers ainda nao existem. Dono: G3.',
+  CreateGoodsReceipt:
+    'web publicou o recebimento de compra; a `0047` criou `goods_receipts`, e os handlers ainda nao existem. Dono: G3.',
+  GetGoodsReceipt:
+    'web publicou o recebimento de compra; a `0047` criou `goods_receipts`, e os handlers ainda nao existem. Dono: G3.',
+  UpdateGoodsReceipt:
+    'web publicou o recebimento de compra; a `0047` criou `goods_receipts`, e os handlers ainda nao existem. Dono: G3.',
+  CheckGoodsReceipt:
+    'web publicou o recebimento de compra; a `0047` criou `goods_receipts`, e os handlers ainda nao existem. Dono: G3.',
+  PostGoodsReceipt:
+    'web publicou o recebimento de compra; a `0047` criou `goods_receipts`, e os handlers ainda nao existem. Dono: G3.',
+  GetOrderFulfillment:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  ReleaseOrderItem:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  PickOrderItem:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  ListPickingQueue:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  ListDeliveries:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  CreateDelivery:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  GetDelivery:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  AddDeliveryItem:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  CloseDelivery:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  CancelDelivery:
+    'web publicou separacao e entrega; a `0062` criou `deliveries` e `order_fulfillments`, e os handlers ainda nao existem. Dono: G4.',
+  ListPriceIndexes:
+    'web#338 publicou indice de preco e preco de tabela; nao ha migracao nem modulo aqui. Dono: G9.',
+  CreatePriceIndex:
+    'web#338 publicou indice de preco e preco de tabela; nao ha migracao nem modulo aqui. Dono: G9.',
+  UpdatePriceIndex:
+    'web#338 publicou indice de preco e preco de tabela; nao ha migracao nem modulo aqui. Dono: G9.',
+  ListVariantTablePrices:
+    'web#338 publicou indice de preco e preco de tabela; nao ha migracao nem modulo aqui. Dono: G9.',
+  ReplaceVariantTablePrices:
+    'web#338 publicou indice de preco e preco de tabela; nao ha migracao nem modulo aqui. Dono: G9.',
 }
 
 /**
@@ -346,6 +427,26 @@ function exemploDe(
   }
 }
 
+/**
+ * O caminho com os parâmetros preenchidos pelo schema de cada um.
+ *
+ * `ID_INEXISTENTE` continua sendo o padrão — a sonda quer ALCANÇAR o handler, e
+ * id que não existe é o jeito de não depender de dado semeado. O que muda é que
+ * parâmetro cujo schema NÃO é uuid recebe um valor do tipo dele.
+ */
+function urlComParametros(
+  contrato: Contrato,
+  caminho: string,
+  parametros: readonly Parametro[],
+): string {
+  return caminho.replace(/\{([^}]+)\}/g, (_todo, nome: string) => {
+    const p = parametros.find((q) => q.in === 'path' && q.name === nome)
+    if (p?.schema === undefined) return ID_INEXISTENTE
+    const valor = exemploDe(contrato, p.schema)
+    return valor === null || valor === undefined ? ID_INEXISTENTE : String(valor)
+  })
+}
+
 /** Toda operação declarada, já com URL e corpo prontos para a sonda. */
 function operacoesDoContrato(contrato: Contrato): Operacao[] {
   return Object.entries(contrato.paths).flatMap(([caminho, item]) =>
@@ -366,7 +467,16 @@ function operacoesDoContrato(contrato: Contrato): Operacao[] {
         metodo,
         operationId: op.operationId ?? `${metodo.toUpperCase()} ${caminho}`,
         url:
-          caminho.replace(/\{[^}]+\}/g, ID_INEXISTENTE) +
+          // **Cada parâmetro de caminho vale pelo SCHEMA DELE**, e não um uuid
+          // para todos. Trocar `{lineNumber}` (inteiro) por uuid faz a validação
+          // do contrato responder 400 ANTES do handler — e 400 esconde o 501
+          // exatamente como o corpo ausente esconde, que é o defeito que a linha
+          // do `busca` acima já documenta para a query. Medido em 2026-08-24:
+          // `POST /api/orders/{id}/items/{lineNumber}/pick` e o `release` irmão
+          // (G4) foram os primeiros caminhos com parâmetro não-uuid a chegar ao
+          // contrato, e a sonda os leu como "não responde 501" sem que houvesse
+          // handler nenhum.
+          urlComParametros(contrato, caminho, parametros) +
           (busca.length ? `?${busca.join('&')}` : ''),
         payload: esquemaDoCorpo
           ? (exemploDe(contrato, esquemaDoCorpo) as Record<string, unknown>)
