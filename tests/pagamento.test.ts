@@ -49,12 +49,19 @@ type Parcela = {
   percent: number | null
   amountCents: number | null
 }
+type Ajuste = {
+  productGroupId: string
+  productGroupName: string
+  discountPercent: number
+  surchargePercent: number
+}
 type Condicao = {
   id: string
   name: string
   active: boolean
   installmentCount: number
   installments: Parcela[]
+  groupAdjustments: Ajuste[]
 }
 type Politica = {
   minTotalToInstallCents: number
@@ -507,6 +514,242 @@ type DocumentoComPagamento = {
   installmentPolicy?: Politica
 }
 
+// --- 7. o ajuste por grupo de produto -------------------------------------------
+
+/**
+ * `Forma_PagamentoGrupProd` do legado — o desconto/acréscimo que a condição dá a
+ * um GRUPO DE PRODUTO.
+ *
+ * **Ele é o PADRÃO que a condição sugere, não o carimbo.** O que vale no
+ * documento é `groupDiscounts` (`VendaDesconto`), congelado na emissão. O legado
+ * não tem essa garantia: `frmPreview_orcamento` lê esta tabela na hora de
+ * IMPRIMIR, e o orçamento impresso hoje sai diferente do de ontem sem ninguém ter
+ * tocado no documento.
+ */
+describe('7. o ajuste por GRUPO DE PRODUTO', () => {
+  it('grava os dois lados e a listagem os traz embutidos, em ordem de NOME', async () => {
+    const pendentes = await grupoDeProduto('AJ-PENDENTES', 'Pendentes')
+    const arandelas = await grupoDeProduto('AJ-ARANDELAS', 'Arandelas')
+
+    const criada = await criar({
+      name: 'Com ajuste por grupo',
+      active: true,
+      installments: A_VISTA,
+      // Mandados fora de ordem alfabética de propósito: a resposta tem de vir
+      // por NOME, que é o que o contrato publica. Por id seria por uuid, e a
+      // grade mudaria de ordem a cada empresa.
+      groupAdjustments: [
+        { productGroupId: pendentes, discountPercent: 50_000, surchargePercent: 0 },
+        { productGroupId: arandelas, discountPercent: 0, surchargePercent: 120_000 },
+      ],
+    })
+
+    expect(criada.groupAdjustments.map((a) => a.productGroupName)).toEqual([
+      'Arandelas',
+      'Pendentes',
+    ])
+    // Desconto E acréscimo sobrevivem à ida e volta: publicar só o desconto
+    // perderia o lado que dá sentido à tabela (à vista desconta, 6x acresce).
+    expect(criada.groupAdjustments[0]?.surchargePercent).toBe(120_000)
+    expect(criada.groupAdjustments[1]?.discountPercent).toBe(50_000)
+
+    const naLista = (await listar()).rows.find((c) => c.id === criada.id)
+    expect(naLista?.groupAdjustments).toHaveLength(2)
+  })
+
+  it('condição sem ajuste nenhum lê ARRAY VAZIO, não ausente', async () => {
+    // "Esta condição não ajusta grupo nenhum" é o caso COMUM, e é `[]`. Omitir
+    // obrigaria cada tela a tratar `undefined` como estado próprio.
+    const criada = await criar({ name: 'Sem ajuste', active: true, installments: A_VISTA })
+    expect(criada.groupAdjustments).toEqual([])
+  })
+
+  it('grupo que não existe é 400 com o campo apontado, e não 500 de integridade', async () => {
+    // A FK da `0080` recusaria com `23503`, que chegaria à tela como erro de
+    // SERVIDOR e mandaria quem integra procurar defeito onde não há. O módulo
+    // traduz: o que está errado é um campo do corpo.
+    const r = await escreverCondicao({
+      name: 'Grupo fantasma',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [
+        { productGroupId: UUID_QUE_NAO_EXISTE, discountPercent: 50_000, surchargePercent: 0 },
+      ],
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(camposDe(r)).toContain('groupAdjustments[0].productGroupId')
+  })
+
+  it('lookup de OUTRO kind é 400 — grupo de produto não é qualquer lista de apoio', async () => {
+    // O id existe em `catalog_lookups`, então a FK aceitaria. Quem recusa é o
+    // `kind` na consulta do módulo — sem ele, um MOTIVO_CANCELAMENTO viraria
+    // grupo de produto e o desconto iria para uma linha que nenhuma peça casa.
+    const marca = await lookupDeApoio('MARCA', 'AJ-MARCA-INTRUSA', 'Marca intrusa')
+    const r = await escreverCondicao({
+      name: 'Kind errado',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [{ productGroupId: marca, discountPercent: 50_000, surchargePercent: 0 }],
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(camposDe(r)).toContain('groupAdjustments[0].productGroupId')
+  })
+
+  it('o mesmo grupo duas vezes é 400 — a chave da linha é o grupo', async () => {
+    const grupo = await grupoDeProduto('AJ-REPETIDO', 'Repetido')
+    const r = await escreverCondicao({
+      name: 'Grupo repetido',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [
+        { productGroupId: grupo, discountPercent: 50_000, surchargePercent: 0 },
+        { productGroupId: grupo, discountPercent: 100_000, surchargePercent: 0 },
+      ],
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    // Aponta a SEGUNDA linha: é a que sobra, e é nela que a tela põe o foco.
+    expect(camposDe(r)).toContain('groupAdjustments[1].productGroupId')
+  })
+
+  it('desconto acima de 100% é 400 — a linha do grupo valeria negativo', async () => {
+    const grupo = await grupoDeProduto('AJ-TETO', 'Teto')
+    const r = await escreverCondicao({
+      name: 'Desconto grande demais',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [
+        { productGroupId: grupo, discountPercent: 1_000_001, surchargePercent: 0 },
+      ],
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(camposDe(r)).toContain('groupAdjustments[0].discountPercent')
+  })
+
+  it('acréscimo acima de 100% PASSA — dobrar o preço é estranho e é legítimo', async () => {
+    // A assimetria é decisão, e ela tem caso para não ser "corrigida" depois: um
+    // teto no acréscimo recusaria dado real do legado na importação.
+    const grupo = await grupoDeProduto('AJ-DOBRO', 'Dobro')
+    const criada = await criar({
+      name: 'Acrescimo alto',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [
+        { productGroupId: grupo, discountPercent: 0, surchargePercent: 2_000_000 },
+      ],
+    })
+    expect(criada.groupAdjustments[0]?.surchargePercent).toBe(2_000_000)
+  })
+
+  it('percentual negativo é 400 — o outro lado tem campo próprio', async () => {
+    const grupo = await grupoDeProduto('AJ-NEGATIVO', 'Negativo')
+    const r = await escreverCondicao({
+      name: 'Desconto negativo',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [{ productGroupId: grupo, discountPercent: -1, surchargePercent: 0 }],
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(camposDe(r)).toContain('groupAdjustments[0].discountPercent')
+  })
+
+  it('desconto E acréscimo no mesmo grupo é 400 — não há ordem de aplicação decidida', async () => {
+    const grupo = await grupoDeProduto('AJ-DOIS-LADOS', 'Dois lados')
+    const r = await escreverCondicao({
+      name: 'Dois lados',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [
+        { productGroupId: grupo, discountPercent: 50_000, surchargePercent: 50_000 },
+      ],
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(camposDe(r)).toContain('groupAdjustments[0]')
+  })
+
+  it('PUT SEM o campo CONSERVA os ajustes; com [] apaga', async () => {
+    const grupo = await grupoDeProduto('AJ-CONSERVA', 'Conserva')
+    const criada = await criar({
+      name: 'Conserva no PUT',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [{ productGroupId: grupo, discountPercent: 50_000, surchargePercent: 0 }],
+    })
+
+    // Uma tela ANTIGA — que não conhece o campo — salvando só o nome. Se o corpo
+    // integral apagasse aqui, o operador perderia a configuração com 200, sem
+    // erro em lugar nenhum.
+    const conservada = await atualizar(criada.id, {
+      name: 'Conserva no PUT (renomeada)',
+      active: true,
+      installments: A_VISTA,
+    })
+    expect(conservada.groupAdjustments).toHaveLength(1)
+    expect(conservada.groupAdjustments[0]?.discountPercent).toBe(50_000)
+
+    // E `[]` é o pedido EXPLÍCITO de apagar, que é outra coisa que não mandar.
+    const apagada = await atualizar(criada.id, {
+      name: 'Conserva no PUT (renomeada)',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [],
+    })
+    expect(apagada.groupAdjustments).toEqual([])
+  })
+
+  it('`null` no campo é 400, e quem recusa é o SCHEMA — não o módulo', async () => {
+    // `undefined` conserva e `[]` apaga; `null` não é nenhum dos dois, e o
+    // contrato publica o campo como array e mais nada. **A recusa vem do
+    // validador do glue, ANTES do handler** — por isso não há `fields[]` aqui,
+    // e afirmar um seria descrever a camada errada.
+    //
+    // O ramo de `null` em `conferirAjustes` continua existindo assim mesmo, e não
+    // é código morto por acaso: ele é o que impede a aparadura silenciosa no dia
+    // em que o campo chegar por um caminho sem schema. O que este caso trava é o
+    // que o cliente VÊ — 400, e a condição NÃO gravada.
+    const r = await escreverCondicao({
+      name: 'Null nos ajustes',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: null,
+    })
+    expect(r.statusCode, r.body).toBe(400)
+
+    // O 400 não pode ter deixado meia condição no banco: sem isto, uma recusa
+    // depois do INSERT passaria por "recusou" e teria gravado.
+    expect((await listar()).rows.some((c) => c.name === 'Null nos ajustes')).toBe(false)
+  })
+
+  it('trocar a condição NÃO reescreve o ajuste da OUTRA condição', async () => {
+    // O `DELETE` do `PUT` recorta por `payment_term_id`. Sem o `WHERE`, salvar
+    // uma condição apagaria os ajustes de todas as outras da empresa — e a
+    // resposta da que foi salva sairia perfeita.
+    const grupo = await grupoDeProduto('AJ-VIZINHA', 'Vizinha')
+    const vizinha = await criar({
+      name: 'Vizinha intocada',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [{ productGroupId: grupo, discountPercent: 70_000, surchargePercent: 0 }],
+    })
+    const outra = await criar({
+      name: 'Outra que sera salva',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [{ productGroupId: grupo, discountPercent: 10_000, surchargePercent: 0 }],
+    })
+
+    await atualizar(outra.id, {
+      name: 'Outra que sera salva',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [],
+    })
+
+    const aindaLa = (await listar()).rows.find((c) => c.id === vizinha.id)
+    expect(aindaLa?.groupAdjustments).toHaveLength(1)
+    expect(aindaLa?.groupAdjustments[0]?.discountPercent).toBe(70_000)
+  })
+})
+
 async function entrar(email: string): Promise<string> {
   const r = await app.inject({
     method: 'POST',
@@ -533,6 +776,7 @@ async function criar(corpo: {
   name: string
   active: boolean
   installments: Parcela[]
+  groupAdjustments?: { productGroupId: string; discountPercent: number; surchargePercent: number }[]
 }): Promise<Condicao> {
   const r = await app.inject({
     method: 'POST',
@@ -542,6 +786,60 @@ async function criar(corpo: {
   })
   expect(r.statusCode, r.body).toBe(201)
   return r.json() as Condicao
+}
+
+/**
+ * A escrita CRUA da condição — devolve a resposta, não o DTO.
+ *
+ * `criar` exige 201 e serve aos casos felizes; os de recusa precisam ver o 400 e
+ * o `fields[]`, e um helper que já afirma o status não os deixa existir.
+ */
+async function escreverCondicao(corpo: Record<string, unknown>) {
+  return app.inject({
+    method: 'POST',
+    url: '/api/payment-terms',
+    headers: { cookie },
+    payload: corpo,
+  })
+}
+
+/** Os `path` do `fields[]` de um problem+json de validação. */
+function camposDe(r: { body: string }): string[] {
+  const corpo = JSON.parse(r.body) as { fields?: { path: string }[] }
+  return (corpo.fields ?? []).map((f) => f.path)
+}
+
+async function atualizar(id: string, corpo: Record<string, unknown>): Promise<Condicao> {
+  const r = await app.inject({
+    method: 'PUT',
+    url: `/api/payment-terms/${id}`,
+    headers: { cookie },
+    payload: corpo,
+  })
+  expect(r.statusCode, r.body).toBe(200)
+  return r.json() as Condicao
+}
+
+/**
+ * Um item de `catalog_lookups`, que é tabela GLOBAL — sem `tenant_id` e sem RLS.
+ *
+ * Semeado pela conexão do DONO e DENTRO do caso, não no cenário base: o cenário
+ * é contado por `lookups.test.ts`, que espera um número exato de linhas de apoio
+ * e reprovaria sem nada de errado com ele. `code` único por caso porque
+ * `uq_catalog_lookups_kind_code` é global.
+ */
+async function lookupDeApoio(kind: string, code: string, nome: string): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name) VALUES ($1, $2, $3)
+     ON CONFLICT (kind, code) DO UPDATE SET name = EXCLUDED.name
+     RETURNING id`,
+    [kind, code, nome],
+  )
+  return rows[0]?.id as string
+}
+
+function grupoDeProduto(code: string, nome: string): Promise<string> {
+  return lookupDeApoio('GRUPO_PRODUTO', code, nome)
 }
 
 async function listar(): Promise<{ rows: Condicao[]; total: number }> {

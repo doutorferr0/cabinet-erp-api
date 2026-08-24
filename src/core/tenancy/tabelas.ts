@@ -89,6 +89,12 @@ export const TABELAS_POR_EMPRESA = [
   // que impede o plano de uma empresa de pender do documento da outra.
   'payment_terms',
   'payment_term_installments',
+  // O ajuste por GRUPO DE PRODUTO (0080) — `Forma_PagamentoGrupProd`. A FK para
+  // `catalog_lookups` é SIMPLES porque aquela tabela é global; a FK para a
+  // condição é COMPOSTA, e é ela que impede o ajuste da empresa A de pender da
+  // condição da empresa B — coisa que o RLS não pega, porque ele filtra LINHA e
+  // integridade referencial ignora política sempre.
+  'payment_term_group_adjustments',
   'installment_policy',
   'quote_installments',
   'order_installments',

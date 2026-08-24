@@ -206,6 +206,36 @@ export type CorpoDaCondicao = {
   name?: string | null
   active?: boolean | null
   installments?: readonly CorpoDeParcela[] | null
+  /**
+   * **Ausente CONSERVA, `[]` apaga** — a única assimetria deste corpo, e o
+   * contrato a declara. Ela existe porque o campo nasce DEPOIS das telas que já
+   * gravam condição: sem ela, a primeira tela antiga a salvar um nome apagaria
+   * em silêncio os ajustes configurados na tela nova, com 200.
+   *
+   * `undefined` e `null` NÃO são a mesma coisa aqui, e é o único lugar do módulo
+   * onde isso importa: `undefined` é "não mandei o campo", `null` é o cliente
+   * dizendo `null` explicitamente — que o contrato não permite, e cai em 400.
+   */
+  groupAdjustments?: readonly CorpoDeAjuste[] | null
+}
+
+/** Uma linha de `PaymentTermGroupAdjustmentWriteRequest`. */
+export type CorpoDeAjuste = {
+  productGroupId?: string | null
+  discountPercent?: number | null
+  surchargePercent?: number | null
+}
+
+/**
+ * Um ajuste da condição por GRUPO DE PRODUTO, já normalizado.
+ *
+ * Percentual é `bigint` pelo mesmo motivo das parcelas: ele multiplica o total
+ * ANTES de dividir, e é a multiplicação que estoura primeiro.
+ */
+export type AjustePorGrupo = {
+  productGroupId: string
+  discountPercent: bigint
+  surchargePercent: bigint
 }
 
 export type CorpoDeParcela = {
@@ -237,7 +267,16 @@ export type CorpoDeParcela = {
 export function conferirCorpoDaCondicao(
   corpo: CorpoDaCondicao,
   teto: number,
-): { nome: string; ativo: boolean; parcelas: ParcelaDaCondicao[] } {
+): {
+  nome: string
+  ativo: boolean
+  parcelas: ParcelaDaCondicao[]
+  /**
+   * `undefined` quer dizer "o corpo não mandou o campo, conserve o que está
+   * gravado". `[]` quer dizer "apague todos". Ver `CorpoDaCondicao`.
+   */
+  ajustes: AjustePorGrupo[] | undefined
+} {
   const nome = (corpo.name ?? '').trim()
   const parcelas = corpo.installments ?? []
 
@@ -308,9 +347,12 @@ export function conferirCorpoDaCondicao(
     }
   }
 
+  const ajustes = conferirAjustes(corpo.groupAdjustments, erros)
+
   if (erros.length > 0) throw camposInvalidos(erros)
 
   return {
+    ajustes,
     nome,
     ativo: corpo.active === true,
     parcelas: parcelas
@@ -323,6 +365,117 @@ export function conferirCorpoDaCondicao(
       }))
       .sort((a, b) => a.number - b.number),
   }
+}
+
+/**
+ * As recusas do AJUSTE POR GRUPO, e nenhuma delas apara em silêncio.
+ *
+ * Empilha em `erros` em vez de lançar, porque quem chama já está montando um
+ * `fields[]`: a tela que recebe um erro por vez conserta um campo, salva, e
+ * descobre o seguinte — e o operador conclui que o formulário está quebrado.
+ *
+ * **A recusa por grupo INEXISTENTE não está aqui, e é decisão.** Ela precisa do
+ * banco (`catalog_lookups` com `kind = 'GRUPO_PRODUTO'`), e este arquivo é a
+ * regra SEM banco — é o que o deixa exercitável com aritmética e nada mais. Quem
+ * a faz é a FK da `0080`, e o módulo a traduz para 400 no lugar de 500.
+ *
+ * **Os dois lados maiores que zero é 400, e é DÍVIDA e não regra** — mesma
+ * família da condição mista: não está decidido se o acréscimo incide antes ou
+ * depois do desconto, nem sobre qual base. Dado real do legado não é recusado,
+ * porque os três `UPDATE` em massa que preenchem `Forma_PagamentoGrupProd`
+ * gravam sempre um dos dois zerado.
+ */
+function conferirAjustes(
+  linhas: readonly CorpoDeAjuste[] | null | undefined,
+  erros: { path: string; message: string }[],
+): AjustePorGrupo[] | undefined {
+  // `undefined` CONSERVA; `null` é o cliente afirmando ausência, que o contrato
+  // não publica — e tratá-lo como `undefined` faria um corpo inválido apagar
+  // nada em silêncio, que é justamente a aparadura que este módulo recusa.
+  if (linhas === undefined) return undefined
+  if (linhas === null) {
+    erros.push({
+      path: 'groupAdjustments',
+      message: 'Para apagar os ajustes por grupo, mande uma lista vazia — não `null`.',
+    })
+    return undefined
+  }
+
+  const vistos = new Set<string>()
+  for (const [i, linha] of linhas.entries()) {
+    const grupo = (linha.productGroupId ?? '').trim()
+    if (!grupo) {
+      erros.push({
+        path: `groupAdjustments[${i}].productGroupId`,
+        message: 'Informe o grupo de produto.',
+      })
+    } else if (vistos.has(grupo)) {
+      // A chave da linha é o grupo, como no legado (PK `(Fpg_codigo,
+      // GrupoProduto_Codigo)`). Duas linhas do mesmo grupo não dizem qual ajuste
+      // vale, e a segunda é a que sobra — é nela que a tela põe o foco.
+      erros.push({
+        path: `groupAdjustments[${i}].productGroupId`,
+        message: 'Cada grupo de produto aparece uma vez só na condição.',
+      })
+    }
+    vistos.add(grupo)
+
+    const desconto = linha.discountPercent
+    const acrescimo = linha.surchargePercent
+    // Os dois são obrigatórios no contrato: "sem ajuste" é `0`, que é dado. Um
+    // ausente aqui viraria zero por acidente, e o operador que digitou 5% e
+    // esqueceu o outro campo receberia 200 com a linha gravada errada.
+    if (desconto === null || desconto === undefined) {
+      erros.push({
+        path: `groupAdjustments[${i}].discountPercent`,
+        message: 'Informe o desconto do grupo — sem desconto é 0.',
+      })
+    }
+    if (acrescimo === null || acrescimo === undefined) {
+      erros.push({
+        path: `groupAdjustments[${i}].surchargePercent`,
+        message: 'Informe o acréscimo do grupo — sem acréscimo é 0.',
+      })
+    }
+    if (desconto === null || desconto === undefined) continue
+    if (acrescimo === null || acrescimo === undefined) continue
+
+    if (desconto < 0) {
+      erros.push({
+        path: `groupAdjustments[${i}].discountPercent`,
+        message: 'Desconto não pode ser negativo — o acréscimo tem campo próprio.',
+      })
+    }
+    if (acrescimo < 0) {
+      erros.push({
+        path: `groupAdjustments[${i}].surchargePercent`,
+        message: 'Acréscimo não pode ser negativo — o desconto tem campo próprio.',
+      })
+    }
+    // Teto SÓ no desconto: acima de 100% a linha do grupo valeria negativo. O
+    // acréscimo não tem teto de propósito — dobrar o preço de um grupo é
+    // estranho e é legítimo, e um teto inventado recusaria dado real do legado
+    // no dia da importação.
+    if (desconto > Number(PERCENTUAL_TOTAL)) {
+      erros.push({
+        path: `groupAdjustments[${i}].discountPercent`,
+        message: 'Desconto não passa de 100%.',
+      })
+    }
+    if (desconto > 0 && acrescimo > 0) {
+      erros.push({
+        path: `groupAdjustments[${i}]`,
+        message:
+          'Desconto e acréscimo no mesmo grupo ainda não é suportado — a ordem de aplicação não foi decidida.',
+      })
+    }
+  }
+
+  return linhas.map((linha) => ({
+    productGroupId: (linha.productGroupId ?? '').trim(),
+    discountPercent: BigInt(linha.discountPercent ?? 0),
+    surchargePercent: BigInt(linha.surchargePercent ?? 0),
+  }))
 }
 
 /**

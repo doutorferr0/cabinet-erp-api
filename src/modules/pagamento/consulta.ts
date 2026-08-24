@@ -108,6 +108,80 @@ export async function parcelasDe(
   return porCondicao
 }
 
+/** Uma linha de `payment_term_group_adjustments`, com o nome do grupo ecoado. */
+export type LinhaDeAjuste = {
+  payment_term_id: string
+  product_group_id: string
+  product_group_name: string
+  discount_percent: number
+  surcharge_percent: number
+}
+
+/**
+ * Os ajustes por grupo de N condições, em UMA ida — mesmo argumento de
+ * `parcelasDe`: uma consulta por linha faria a página de 100 condições virar 101
+ * idas ao banco.
+ *
+ * **O `JOIN` com `catalog_lookups` é INNER e não LEFT, e é decisão.** O contrato
+ * declara `productGroupName` obrigatório, e a FK da `0080` garante que a linha
+ * existe — um `LEFT` esconderia, com `null`, exatamente o caso que não pode
+ * acontecer: ajuste apontando para grupo que sumiu. Se algum dia sumir, some a
+ * linha da resposta e o teste de contagem acusa; com `LEFT` ela viria com nome
+ * vazio e ninguém veria.
+ *
+ * **A ordem é por NOME**, que é a que o contrato publica. Ordenar por id seria
+ * ordenar por uuid, e a grade da tela mudaria de ordem a cada empresa.
+ */
+export async function ajustesDe(
+  cliente: PoolClient,
+  ids: readonly string[],
+): Promise<Map<string, LinhaDeAjuste[]>> {
+  const porCondicao = new Map<string, LinhaDeAjuste[]>()
+  if (ids.length === 0) return porCondicao
+
+  const { rows } = await cliente.query<LinhaDeAjuste>(
+    `SELECT a.payment_term_id,
+            a.product_group_id,
+            g.name AS product_group_name,
+            a.discount_percent,
+            a.surcharge_percent
+       FROM payment_term_group_adjustments a
+       JOIN catalog_lookups g ON g.id = a.product_group_id
+      WHERE a.payment_term_id = ANY($1::uuid[])
+      ORDER BY a.payment_term_id, g.name`,
+    [[...ids]],
+  )
+  for (const linha of rows) {
+    const lista = porCondicao.get(linha.payment_term_id)
+    if (lista) lista.push(linha)
+    else porCondicao.set(linha.payment_term_id, [linha])
+  }
+  return porCondicao
+}
+
+/**
+ * Os ids de `catalog_lookups` que SÃO grupo de produto ativo, dentre os pedidos.
+ *
+ * Existe para o módulo poder recusar com **400 e o campo apontado** o que a FK da
+ * `0080` recusaria com `23503` — erro de integridade que chegaria à tela como 500
+ * e mandaria quem integra procurar defeito no servidor.
+ *
+ * **`active` entra na condição**, como em `condicaoAtivaComParcelas`: grupo
+ * desativado não é "encontrado e recusado", ele não é escolhível.
+ */
+export async function gruposDeProdutoValidos(
+  cliente: PoolClient,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const { rows } = await cliente.query<{ id: string }>(
+    `SELECT id FROM catalog_lookups
+      WHERE id = ANY($1::uuid[]) AND kind = 'GRUPO_PRODUTO' AND active`,
+    [[...ids]],
+  )
+  return new Set(rows.map((r) => r.id))
+}
+
 /** `undefined` = não existe NESTA empresa. Condição de outra não é visível. */
 export async function condicaoPorId(
   cliente: PoolClient,

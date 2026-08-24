@@ -1298,6 +1298,8 @@ export interface paths {
          *     **E não é lista de apoio.** `catalog_lookups` guarda `kind`/`name`/`active` e nada mais; condição de pagamento carrega parcela, dias e percentual. Enfiá-la lá daria o rótulo sem os dados que decidem o vencimento — a regra do ADR-011 (`kind` novo é linha no servidor, nunca PR de contrato) vale nos dois sentidos: o que carrega dado não vira `kind`.
          *
          *     **Não publica `filters` de propósito**, pela razão de `/api/stock-locations`: sobre um punhado de linhas que já vieram inteiras, o filtro estruturado seria parâmetro sem consumidor, cobrando whitelist dos dois lados.
+         *
+         *     **Os ajustes por grupo viajam junto**, em `groupAdjustments`, pela mesma razão das parcelas: a linha não tem identidade fora da condição. Não se ordena por eles, e o argumento é o de `installments` — ordenar a coleção por um campo do filho é ordenar por qual dos N.
          */
         get: operations["ListPaymentTerms"];
         put?: never;
@@ -1309,6 +1311,16 @@ export interface paths {
          *     400 quando o plano não fecha — os modos estão em `PaymentTermInstallmentWriteRequest`, e nenhum deles é aparado em silêncio. Mais parcelas que o teto da empresa é 400 com `type` PRÓPRIO (`urn:cabinet:erro:parcelas-acima-do-teto`): a tela recorta o formulário pelo número que cabe, e para isso precisa distinguir esse caso dos erros de campo.
          *
          *     409 quando a empresa já tem condição com o mesmo `name`: no legado a PK é `(Fpg_codigo, Fpg_descricao)`, e nome repetido num combo é escolha que não dá para fazer certo — as duas linhas parecem a mesma para quem escolhe.
+         *
+         *     ---
+         *
+         *     **As recusas de `groupAdjustments`, e nenhuma apara em silêncio** (400 com `fields[]` apontando `groupAdjustments.<n>.<campo>`):
+         *
+         *     1. `productGroupId` REPETIDO na mesma condição. A chave da linha é o grupo — duas linhas do mesmo grupo não dizem qual ajuste vale. Mesma recusa de `groupDiscounts` no documento.
+         *     2. `productGroupId` que não é um `catalog-lookups` **ativo** de kind `GRUPO_PRODUTO`. Id de outro `kind` é 400 e não 404: o que está errado é o campo do corpo, não o recurso pedido.
+         *     3. Percentual NEGATIVO em qualquer um dos dois. Desconto negativo é acréscimo escrito ao contrário, e a coluna do acréscimo existe ao lado.
+         *     4. `discountPercent` acima de `1000000` (100%). Desconto que passa do total faz a linha do grupo valer negativo. **`surchargePercent` não tem teto de propósito** — dobrar o preço de um grupo é estranho e é legítimo, e um teto inventado aqui recusaria dado real do legado na importação.
+         *     5. Os DOIS maiores que zero na mesma linha. Não é aparadura, é falta de leitura única: não está decidido se o acréscimo incide antes ou depois do desconto, nem sobre qual base. É a mesma recusa que este contrato já faz a percentual misturado com valor fixo na parcela — e, como lá, ela é DÍVIDA e não regra: o legado permite os dois na linha, mas os três `UPDATE` em massa que a preenchem gravam sempre um deles zerado, então dado real não é recusado. Publicar uma ordem de aplicação aqui a fixaria no servidor para sempre; recusar deixa a falta visível.
          */
         post: operations["CreatePaymentTerm"];
         delete?: never;
@@ -1333,6 +1345,16 @@ export interface paths {
          *     404 quando o `id` não é condição da empresa ativa: do ponto de vista de quem pergunta, ela não está lá. 409 no `name` repetido, como no `POST`.
          *
          *     **Não há `DELETE`** — aqui nem em lugar nenhum do contrato. Condição usada por documento antigo não pode sumir; `active: false` a tira do combo e deixa o passado legível (padrão 8).
+         *
+         *     ---
+         *
+         *     **As recusas de `groupAdjustments`, e nenhuma apara em silêncio** (400 com `fields[]` apontando `groupAdjustments.<n>.<campo>`):
+         *
+         *     1. `productGroupId` REPETIDO na mesma condição. A chave da linha é o grupo — duas linhas do mesmo grupo não dizem qual ajuste vale. Mesma recusa de `groupDiscounts` no documento.
+         *     2. `productGroupId` que não é um `catalog-lookups` **ativo** de kind `GRUPO_PRODUTO`. Id de outro `kind` é 400 e não 404: o que está errado é o campo do corpo, não o recurso pedido.
+         *     3. Percentual NEGATIVO em qualquer um dos dois. Desconto negativo é acréscimo escrito ao contrário, e a coluna do acréscimo existe ao lado.
+         *     4. `discountPercent` acima de `1000000` (100%). Desconto que passa do total faz a linha do grupo valer negativo. **`surchargePercent` não tem teto de propósito** — dobrar o preço de um grupo é estranho e é legítimo, e um teto inventado aqui recusaria dado real do legado na importação.
+         *     5. Os DOIS maiores que zero na mesma linha. Não é aparadura, é falta de leitura única: não está decidido se o acréscimo incide antes ou depois do desconto, nem sobre qual base. É a mesma recusa que este contrato já faz a percentual misturado com valor fixo na parcela — e, como lá, ela é DÍVIDA e não regra: o legado permite os dois na linha, mas os três `UPDATE` em massa que a preenchem gravam sempre um deles zerado, então dado real não é recusado. Publicar uma ordem de aplicação aqui a fixaria no servidor para sempre; recusar deixa a falta visível.
          */
         put: operations["UpdatePaymentTerm"];
         post?: never;
@@ -2363,6 +2385,79 @@ export interface components {
             /** @description Proposto. Ficha técnica (§6.2). `null` quando o produto não tem nenhuma medida cadastrada. */
             specs?: null | components["schemas"]["ProductSpecs"];
             variants: components["schemas"]["ProductVariantDto"][];
+            /**
+             * @description Proposto. A grade multi-fornecedor da aba `Dados Principais` (§6.1) — de QUEM se compra esta peça, com o código e a descrição que o fornecedor usa. Ver `ProductSupplierDto`.
+             *
+             *     Vem no DETALHE e não em `ProductDto`: é grade de FORMULÁRIO, e servi-la em cada linha de uma página de 50 produtos custaria dois JOINs por linha para uma coluna que a listagem não mostra.
+             *
+             *     **FORA de `required`, e isso é regra desta fila e não descuido:** campo obrigatório em resposta que servidor nenhum emite ainda troca "não implementado" por "contrato quebrado" — 500 em rota que ninguém tocou, o preço já pago duas vezes (`paymentInstallments`, `serviceItems`). Ausente = o servidor não serve a grade; `[]` = o produto não tem fornecedor cadastrado. São coisas diferentes, e a tela precisa distinguir as duas.
+             */
+            suppliers?: components["schemas"]["ProductSupplierDto"][];
+            /**
+             * @description Proposto. Os produtos relacionados (§6.4) — kit e sugestão na MESMA coleção, porque `quantity` é o que os separa: preenchida = KIT (o item entra no documento junto, nesta quantidade por unidade do pai), nula = SUGESTÃO (a tela oferece, o vendedor decide). Ver `ProductRelatedDto`.
+             *
+             *     Não há campo de tipo ao lado: enum de dois valores duplicaria o que a quantidade já diz, e duas verdades sobre a mesma coisa divergem na primeira gravação que atualize uma e esqueça a outra.
+             *
+             *     Fora de `required` pelo mesmo motivo de `suppliers`.
+             */
+            relatedProducts?: components["schemas"]["ProductRelatedDto"][];
+        };
+        /**
+         * @description Proposto. Uma linha da grade de fornecedores do produto (§6.1). O par código/descrição é o do FORNECEDOR — o que ele imprime no catálogo dele —, e é o que a linha do documento de compra carimba.
+         *
+         *     O carimbo na linha do documento continua sendo VALOR (`supplierCode`/`supplierDescription` do item): esta grade é a ORIGEM no momento da digitação, nunca a verdade retroativa. Trocar o código aqui não pode reescrever o pedido do ano passado.
+         *
+         *     **A ESCRITA não está publicada, e a ausência é deliberada.** O `PUT` do produto substitui o registro inteiro; publicar `suppliers` em `ProductWriteRequest` antes de a aba existir faria a primeira gravação da tela de produto APAGAR uma grade que o operador nunca viu. Ela entra junto com a aba.
+         */
+        ProductSupplierDto: {
+            /**
+             * Format: uuid
+             * @description Id da LINHA da grade — não do fornecedor. É ele que distingue duas linhas do mesmo fornecedor enquanto a tela edita.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O PARCEIRO de papel fornecedor (`PartnerDto.id`, o mesmo id que `GET /api/partners?role=supplier` devolve) — não um id de `catalog-lookups`. Uuid não diz o alvo sozinho, e apontar para a lista errada só apareceria na tela, em branco.
+             */
+            supplierId: string;
+            /** @description Razão social do fornecedor, para exibição — o mesmo par id×nome de `productTypeId`/`productTypeName`. Não é escrita: a grade grava o id. */
+            supplierName: string;
+            /** @description `Cód. Prod. Fornecedor` (§6.1) — o código desta peça no catálogo de quem vende. `null` quando o fornecedor não tem código próprio. */
+            supplierCode?: null | string;
+            /** @description `Descrição Fornecedor` (§6.1) — como a peça se chama no catálogo dele, que raramente é como ela se chama aqui. */
+            supplierDescription?: null | string;
+            /** @description `Padrão` (§6.1): o fornecedor que o documento carimba sem perguntar. No máximo UM por produto, e só o ATIVO conta — padrão desativado carimbaria quem não se compra mais, e desativar é justamente o gesto de parar de comprar dele. */
+            isDefault: boolean;
+            /** @description `Ativo` — desativação lógica da linha (§9). Fornecedor que saiu não some da grade: perde o `Ativo`, e os documentos antigos continuam explicáveis. */
+            active: boolean;
+        };
+        /** @description Proposto. Uma linha da grade de produtos relacionados (§6.4) — o kit que sai junto ou a sugestão que a tela oferece. */
+        ProductRelatedDto: {
+            /**
+             * Format: uuid
+             * @description Id da LINHA da grade.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O OUTRO produto (`ProductDto.id`), nunca o próprio: kit de si mesmo é recursão infinita, e a escrita recusa com 400 dizendo qual linha.
+             */
+            relatedProductId: string;
+            /** @description Código do produto relacionado, para exibição — a grade mostra código e descrição, e sem eles a tela teria de buscar cada item para desenhar uma linha. */
+            relatedProductCode: string;
+            /** @description Descrição do produto relacionado, para exibição. */
+            relatedProductDescription: string;
+            /**
+             * @description Decimal em string, até 3 casas — a mesma regra de `unitInQty`, pelo mesmo motivo (float perde centésimo).
+             *
+             *     **É o DISCRIMINADOR:** preenchida = kit, `null` = sugestão. Zero e negativo o servidor recusa, e o `0` é o que engana — um kit "de zero unidades" passa na tela e leva nada para o documento.
+             */
+            quantity?: null | string;
+            /**
+             * Format: int32
+             * @description A ordem em que a grade mostra. É do DADO e não da tela: o operador arruma a lista uma vez e ela abre igual para o próximo.
+             */
+            sortOrder: number;
         };
         /** @description Proposto. Medidas de uma caixa: as quatro do bloco §6.2, em string decimal pelo mesmo motivo da quantidade — 3 casas, e float perde centésimo. Sem unidade no valor: a unidade é do CAMPO (cm), não do dado; guardar "10 cm" tornaria o número inutilizável para conta e para filtro. */
         ProductDimensions: {
@@ -4610,9 +4705,7 @@ export interface components {
         /**
          * @description Proposto. Uma CONDIÇÃO DE PAGAMENTO da empresa ativa — `Forma_Pagamento` do legado.
          *
-         *     **O que ficou de fora, e por quê.** O legado carrega na condição seis colunas de desconto/acréscimo (`Fpg_desconto`, `Fpg_acrescimo` e os pares `_lu`/`_ma`/`_se`) e mais a tabela `Forma_PagamentoGrupProd`, com desconto e acréscimo por GRUPO DE PRODUTO. **Nada disso entra aqui, e a razão é que não há em que pendurar:** grupo de produto não é entidade neste contrato — ele existe como `QuoteItemDto.productGroup`, TEXTO livre digitado na linha do orçamento. Um ajuste por grupo precisaria de um id, e casar por texto faria "PENDENTES" e "Pendentes" renderem descontos diferentes no mesmo documento.
-         *
-         *     Fica como dívida DECLARADA, não como esquecimento: quando o grupo de produto virar cadastro com id, o ajuste por grupo entra pendurado nele — e é lá que ele pertence, porque o desconto é do par (condição, grupo) e não da condição.
+         *     **O ajuste por GRUPO DE PRODUTO entra aqui, em `groupAdjustments`** — `Forma_PagamentoGrupProd` do legado. Esta descrição declarava a dívida e o motivo de ela esperar (grupo de produto sem id, e casar por texto faria "PENDENTES" e "Pendentes" renderem descontos diferentes no mesmo documento); o id chegou com `QuoteItemDto.productGroupId`, e a dívida foi paga. Ver `PaymentTermGroupAdjustmentDto` para o que entrou e o que continua fora — as SEIS colunas de desconto/acréscimo do cabeçalho (`Fpg_desconto`, `Fpg_acrescimo` e os pares `_lu`/`_ma`/`_se`) não entram porque são o GERADOR destas linhas, medido no SQL do executável.
          *
          *     **E há uma SEGUNDA verdade sobre condição de pagamento neste contrato, hoje:** `PartnerDto.paymentTerms` é `string` livre, sem descrição — a condição habitual do parceiro, digitada. Ela NÃO foi trocada por `paymentTermId` aqui de propósito: o campo é do VÍNCULO do parceiro com a empresa, converter texto em id é migração de dado (e escolha de para qual condição cada texto aponta), e fazer as duas coisas na mesma PR deixaria a segunda sem quem a revisasse. Enquanto isso não acontece, as duas convivem e o documento manda: quem grava orçamento escolhe `paymentTermId`, e o texto do parceiro é sugestão para quem digita.
          */
@@ -4632,6 +4725,12 @@ export interface components {
             installmentCount: number;
             /** @description As parcelas, em ordem de `number`. */
             installments: components["schemas"]["PaymentTermInstallmentDto"][];
+            /**
+             * @description Os ajustes por grupo de produto desta condição, em ordem de `productGroupName`. Lista **vazia** quando a condição não ajusta grupo nenhum — que é o caso comum, e não ausência de dado.
+             *
+             *     Viajam embutidos pela razão de `installments`: a linha não tem identidade fora da condição, e gravá-las uma a uma faria um `Gravar` virar N requisições sem transação entre elas.
+             */
+            groupAdjustments?: components["schemas"]["PaymentTermGroupAdjustmentDto"][];
         };
         /**
          * @description Proposto. Uma parcela no corpo de escrita.
@@ -4665,6 +4764,12 @@ export interface components {
             name: null | string;
             active: null | boolean;
             installments: components["schemas"]["PaymentTermInstallmentWriteRequest"][];
+            /**
+             * @description SUBSTITUI as linhas de ajuste por grupo, como `installments` substitui as parcelas — `PUT` troca a condição INTEIRA.
+             *
+             *     **Omitir o campo é diferente de mandá-lo vazio, e essa é a única assimetria deste corpo:** ausente quer dizer "não mexi nos ajustes" e conserva os que estão gravados; `[]` quer dizer "apague todos". A distinção existe porque este campo nasce DEPOIS das telas que já gravam condição — sem ela, a primeira tela antiga a salvar um nome apagaria em silêncio os ajustes que alguém configurou na tela nova. `installments` não precisa disso: é obrigatório desde o primeiro dia.
+             */
+            groupAdjustments?: components["schemas"]["PaymentTermGroupAdjustmentWriteRequest"][];
         };
         PagedResultOfPaymentTermDto: {
             rows: components["schemas"]["PaymentTermDto"][];
@@ -6050,6 +6155,67 @@ export interface components {
             rows: components["schemas"]["PurchaseReplenishmentRowDto"][];
             /** Format: int32 */
             total: number;
+        };
+        /**
+         * @description Proposto. O AJUSTE que esta condição de pagamento dá a um GRUPO DE PRODUTO — `Forma_PagamentoGrupProd` do legado, PK `(Fpg_codigo, GrupoProduto_Codigo)`, **169 linhas** com `Emp_codigo` na coluna. É a dívida que `PaymentTermDto` declarou por escrito e que `SupplierGroupMinimumDto` registrou como ainda aberta: *"ela é sobre desconto na CONDIÇÃO DE PAGAMENTO, não sobre mínimo do fornecedor"*.
+         *
+         *     **O argumento que a adiava está vencido, e é por isso que ela entra agora.** Ele era que grupo de produto não tinha id — *"casar por texto faria PENDENTES e Pendentes renderem descontos diferentes no mesmo documento"*. Há id desde `QuoteItemDto.productGroupId` (kind `GRUPO_PRODUTO` de `catalog-lookups`), e é nele que esta linha pendura, como já penduram `QuoteGroupDiscountDto` e `SupplierGroupMinimumDto`.
+         *
+         *     **Não tem id próprio**, pela razão de `PaymentTermInstallmentDto`: a identidade é o par (condição, grupo), e é assim no legado. Por isso ela viaja EMBUTIDA na condição, e o `PUT` substitui a coleção inteira.
+         *
+         *     ---
+         *
+         *     **O QUE ESTA LINHA É, e o que ela NÃO é.** Ela é o PADRÃO que a condição sugere — não o que ficou gravado no documento. Quem grava é `QuoteDetailDto.groupDiscounts` (`VendaDesconto` do legado), e as duas coisas convivem no legado exatamente assim: `frmPreview_orcamento` abre as DUAS queries lado a lado, `QryFormaPagGrupProd` sobre esta tabela e `QryVendaGrupo` sobre `VendaDesconto`.
+         *
+         *     **Trocar o ajuste NÃO reescreve documento gravado** — mesma garantia de `UpdatePaymentTerm` e do carimbo em `installmentPolicy`. O legado não tem essa garantia: ele lê esta tabela na hora de IMPRIMIR, então o orçamento impresso hoje sai diferente do impresso ontem sem ninguém ter tocado no documento. Aqui o que vale no documento é o que `groupDiscounts` carimbou.
+         *
+         *     **Os seis campos de desconto/acréscimo do CABEÇALHO da condição continuam de fora, e agora com motivo medido:** `Fpg_desconto_lu`/`_ma`/`_se` e os pares de acréscimo são o **GERADOR** destas linhas, não dado a mais. `docs/legado/exe/sql-do-codigo.sql:379-381` são três `UPDATE ... FROM` em massa que copiam `_lu` para o grupo 1, `_ma` para os grupos 2..999 e `_se` para o grupo 1000. Mesmo argumento que manteve `Fpg_DiasPrimeiraParcela`/`Fpg_DiasEntreParcelas` fora: guardar os dois lados deixaria duas verdades sobre o mesmo número, e a tela que editasse uma linha do meio quebraria a fórmula sem ninguém ver.
+         */
+        PaymentTermGroupAdjustmentDto: {
+            /**
+             * Format: uuid
+             * @description O grupo — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`. O mesmo id que a linha do documento carrega em `productGroupId`. É a CHAVE da linha: um grupo aparece uma vez só na condição, como no legado, cuja PK é `(Fpg_codigo, GrupoProduto_Codigo)`.
+             */
+            productGroupId: string;
+            /**
+             * @description Nome do grupo, ecoado pelo servidor. NÃO é chave — ver `QuoteItemDto.productGroupId`.
+             *
+             *     **E aqui ele NÃO é congelado**, ao contrário de `QuoteGroupDiscountDto.productGroupName`: isto é CADASTRO, não documento emitido. Renomear o grupo no catálogo tem de mudar o que esta tela mostra, senão a condição fica exibindo um nome que não existe mais no combo ao lado.
+             */
+            productGroupName: string;
+            /**
+             * Format: int32
+             * @description Desconto que a condição dá a este grupo — `Fpgprod_desconto`. Percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%, `1000000` = 100%. Mesma unidade de `QuoteGroupDiscountDto.discountPercent` e de `QuoteDetailDto.discountPercent` — os três se encontram no mesmo rodapé, e uma segunda escala ali seria dois jeitos de calcular no mesmo documento.
+             *
+             *     `0` quer dizer "sem desconto", e é valor legítimo — não ausência de dado.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description Acréscimo que a condição cobra neste grupo — `Fpgprod_acrescimo`. Percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%, `1000000` = 100%. Mesma unidade de `QuoteGroupDiscountDto.discountPercent` e de `QuoteDetailDto.discountPercent` — os três se encontram no mesmo rodapé, e uma segunda escala ali seria dois jeitos de calcular no mesmo documento.
+             *
+             *     **É o par do desconto, e é por isso que ele entra junto:** condição à vista desconta, condição em 6× acresce — o juro embutido, por grupo. Publicar só metade das 169 linhas perderia o lado que dá sentido à tabela e faria a próxima PR reabrir o mesmo schema.
+             *
+             *     **DÍVIDA DECLARADA: o acréscimo ainda não tem onde pousar no DOCUMENTO.** `QuoteDetailDto.groupDiscounts` carimba desconto e mais nada — e não é omissão deste contrato: `VendaDesconto` do legado também só tem `VenDesc_DescontoPorc`/`_DescontoValor`, sem acréscimo. Ou seja, no legado o acréscimo por grupo nunca foi carimbado em documento nenhum. Onde ele entra na conta do documento é decisão que ninguém tomou; inventar um `surchargePercent` em `QuoteGroupDiscountDto` sem fonte a fixaria no servidor para sempre. Enquanto isso ele é dado do CADASTRO, e a tela o lê ao montar o plano.
+             *
+             *     `0` quer dizer "sem acréscimo".
+             */
+            surchargePercent: number;
+        };
+        /**
+         * @description Proposto. Uma linha de ajuste por grupo no corpo de escrita da condição.
+         *
+         *     **Sem `productGroupName`** — ele é ecoado, e a tela que o mandasse estaria propondo o nome do catálogo. Mesmo motivo de `QuoteGroupDiscountWriteRequest` não mandar `subtotalCents`.
+         *
+         *     **Os dois percentuais são obrigatórios**, e nenhum é anulável — mesma decisão de `InstallmentPolicyWriteRequest`: "sem ajuste" é `0`, que é dado. Um `null` seria um segundo modo de ler o mesmo campo, e o legado não o tem — os três `UPDATE` em massa gravam `0` explicitamente (`case when ... > 0 then ... else 0 end`).
+         */
+        PaymentTermGroupAdjustmentWriteRequest: {
+            /** Format: uuid */
+            productGroupId: string;
+            /** Format: int32 */
+            discountPercent: number;
+            /** Format: int32 */
+            surchargePercent: number;
         };
     };
     responses: {
