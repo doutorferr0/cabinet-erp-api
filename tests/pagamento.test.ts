@@ -748,6 +748,44 @@ describe('7. o ajuste por GRUPO DE PRODUTO', () => {
     expect(aindaLa?.groupAdjustments).toHaveLength(1)
     expect(aindaLa?.groupAdjustments[0]?.discountPercent).toBe(70_000)
   })
+
+  // O ciclo INTEIRO, e é o único caso deste arquivo que não semeia o grupo por
+  // `INSERT`. Os outros usam `grupoDeProduto`, que escreve pela conexão do DONO —
+  // um contorno que existia por necessidade: `GRUPO_PRODUTO` estava fora do
+  // vocabulário de `catalog_lookups`, então `POST /api/catalog-lookups` recusava
+  // com 400 e não havia como um grupo NASCER pela mesma porta que a tela usa.
+  //
+  // Enquanto isso valeu, todos os casos acima passavam verdes medindo um estado
+  // que nenhum operador conseguia produzir: o servidor aceitava `productGroupId`
+  // de linhas que só o dono do banco sabia criar. Semear por dentro e cobrar por
+  // fora mede meia costura, e a metade que falta é justamente a que o front usa.
+  //
+  // Por isso este caso vai pela ROTA nas duas pontas — cadastra o grupo como o
+  // combo `+...` cadastra, e o usa na condição como a tela usa.
+  it('grupo cadastrado pela ROTA serve de ajuste — o ciclo sem `INSERT` por dentro', async () => {
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/catalog-lookups',
+      headers: { cookie },
+      payload: { kind: 'GRUPO_PRODUTO', name: 'Perfis de aluminio', active: true },
+    })
+    expect(r.statusCode, r.body).toBe(201)
+    const grupo = r.json() as { id: string; kind: string }
+    expect(grupo.kind).toBe('GRUPO_PRODUTO')
+
+    const criada = await criar({
+      name: 'Ajuste com grupo da rota',
+      active: true,
+      installments: A_VISTA,
+      groupAdjustments: [
+        { productGroupId: grupo.id, discountPercent: 35_000, surchargePercent: 0 },
+      ],
+    })
+
+    expect(criada.groupAdjustments).toHaveLength(1)
+    expect(criada.groupAdjustments[0]?.productGroupName).toBe('Perfis de aluminio')
+    expect(criada.groupAdjustments[0]?.discountPercent).toBe(35_000)
+  })
 })
 
 async function entrar(email: string): Promise<string> {

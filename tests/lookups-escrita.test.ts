@@ -193,6 +193,34 @@ describe('1. o que a inclusão aceita', () => {
     expect(criada.kind).toBe('MOTIVO_DEVOLUCAO')
   })
 
+  // `GRUPO_PRODUTO` é a chave que faltava ao `PaymentTermDto.groupAdjustments`
+  // (api#161, trilho G1). O contrato publicou o ajuste por grupo na condição de
+  // pagamento e a `0080` criou a tabela, mas o grupo NÃO era cadastrável: o kind
+  // ficou fora deste vocabulário, e `criarLookup` recusava com 400. O efeito era
+  // uma feature inteira inalcançável pela tela — `gruposDeProdutoValidos` exige
+  // `kind = 'GRUPO_PRODUTO'` ATIVO, e nenhuma linha desse kind podia nascer.
+  //
+  // Medido no legado antes de portar (`GrupoProduto` da `bdprincipal`): 12 linhas
+  // vivas e ONZE tabelas com FK para ele — `VendaDesconto`, `FornecedorGrupProd`,
+  // `Forma_PagamentoGrupProd` (169 linhas), `TipoPeca`, `MetaVendaGrupProd`, as
+  // três de comissão. Não é lista que alguém desenhou e ninguém usou.
+  //
+  // Caso PRÓPRIO, como o do motivo: o que se mede aqui não é "mais um item do
+  // vocabulário", é que a única porta pela qual um `productGroupId` pode existir
+  // continua aberta. No dia em que este kind sumir, `groupAdjustments`,
+  // `groupDiscounts` e `SupplierGroupMinimumDto` voltam a apontar para ids que
+  // ninguém consegue criar, e o sintoma é 400 num campo de corpo que a tela
+  // preencheu com o que o próprio combo ofereceu.
+  it('`GRUPO_PRODUTO` é cadastrável — sem ele o ajuste por grupo é inalcançável', async () => {
+    expect(KINDS).toContain('GRUPO_PRODUTO')
+    const criada = await criar({
+      kind: 'GRUPO_PRODUTO',
+      name: nomeNovo('GRUPO_PRODUTO'),
+      active: true,
+    })
+    expect(criada.kind).toBe('GRUPO_PRODUTO')
+  })
+
   it('nome em branco e `active` ausente são 400, cada um com o SEU campo', async () => {
     const erro = await recusa(criar({ kind: 'MARCA', name: '   ' }))
     expect(erro.status).toBe(400)

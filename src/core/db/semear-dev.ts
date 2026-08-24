@@ -373,6 +373,23 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
     ['3', 'Despesa com pessoal'],
     ['4', 'Movimentação entre contas'],
   ],
+  // O GRUPO DE PRODUTO (api#161). É o kind que mais tem gente pendurada nele —
+  // `groupAdjustments` da condição de pagamento, `groupDiscounts` do documento e
+  // o mínimo por grupo do fornecedor —, e até agora o par local não tinha um só
+  // para oferecer: o kind nem existia no vocabulário.
+  //
+  // **Quatro nomes de mentira, como os de cima, e NÃO os 12 do legado.** A
+  // `bdprincipal` tem 12 linhas em `GrupoProduto`, mas só a CONTAGEM está neste
+  // repositório — os nomes não estão em fonte nenhuma daqui. Semear doze rótulos
+  // adivinhados daria ao par local a aparência do dado real e a substância de um
+  // chute; estes quatro são declaradamente do domínio de iluminação, como
+  // `TIPO_PRODUTO` logo acima, e o ETL traz os verdadeiros quando trouxer.
+  GRUPO_PRODUTO: [
+    ['PEND', 'Pendentes'],
+    ['ARAN', 'Arandelas'],
+    ['EMB', 'Embutidos'],
+    ['TRIL', 'Trilhos e Spots'],
+  ],
 }
 
 /** Achatado para a inserção — a forma de tabela que o `INSERT` pede. */
