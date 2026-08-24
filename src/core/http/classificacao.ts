@@ -183,6 +183,29 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Fechada custa pouco aqui: as dez operações são GET, e esta coluna só governa
   // ESCRITA — nenhuma delas passa por ela. A LEITURA continua sendo "quem tem
   // vínculo lê", que é o desenho de todo o resto.
+  // COMISSÕES (G8, api#118) e PERFIL DE CUSTO (G9) — as duas famílias chegaram
+  // pelo `sync:contract` de 2026-08-24 e nascem RESERVADAS, que é o padrão de
+  // quem ainda não teve a política decidida: fecha, não abre.
+  //
+  // Para comissões a reserva não é só o padrão, é a política: quem edita
+  // participação decide quanto sai do caixa para quem indicou a venda, e o erro
+  // só aparece no fechamento, com o título já nascido. É o que o contrato
+  // publica ("Papel: `admin` ou superior — e é INTERINO"), a mesma linha de
+  // corte de `/api/payment-terms`.
+  //
+  // **DÍVIDA PARA A FASE B, e ela não é teórica:** os três sub-recursos de
+  // comissão NÃO caem nestas linhas — `/api/orders/{id}/participants` casa
+  // `/api/orders` (`pedidos:editar`) e os dois `commission-tiers` casam
+  // `/api/employees`/`/api/partners` antes de chegar aqui. Hoje é inofensivo
+  // (todos respondem 501), mas no dia em que o handler entrar, um Vendedor
+  // poderia escrever o próprio percentual de comissão. A linha específica não
+  // entra AGORA porque ela teria de vir na forma `:id` do
+  // `req.routeOptions.url`, enquanto `tests/papeis.test.ts` varre o contrato na
+  // forma `{id}` — uma linha que passa num e não no outro é pior que a dívida
+  // declarada. Quem ligar o handler acerta as duas na mesma PR.
+  ['/api/commissions', PERMISSAO_RESERVADA],
+  ['/api/technical-reserves', PERMISSAO_RESERVADA],
+  ['/api/cost-profiles', PERMISSAO_RESERVADA],
   ['/api/reports', PERMISSAO_RESERVADA],
   // COMPRAS (web#316/api#129). A fundação de dados está integrada, mas os 14
   // handlers ainda respondem 501. O contrato pede `compras:editar`; essa ação

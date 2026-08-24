@@ -114,6 +114,34 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'CancelPurchaseOrder',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // COMISSÕES (G8, api#118), publicadas pela web#337. **O módulo existe e não
+  // tem porta:** a `0044` está aplicada e `src/modules/comissoes/` tem os quatro
+  // arquivos do cálculo (`participacao`, `faixas`, `apuracao`, `fechamento`).
+  // Falta `rotas.ts` — o próprio `fechamento.ts` diz por escrito que "quem
+  // traduz para Problem Details é o handler, no dia em que o contrato publicar a
+  // rota". A FASE B liga os treze, e a dívida sai daqui inteira.
+  'ListOrderParticipants',
+  'ReplaceOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ReplaceEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ReplacePartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'CreateTechnicalReserve',
+  'CancelTechnicalReserve',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'CreateCommissionClosing',
+  'ListCommissionClosingEntries',
+  // PERFIL DE CUSTO (G9), publicado pela web#335. Não é deste trilho: entrou na
+  // mesma cópia do contrato porque `sync:contract` traz o arquivo INTEIRO, e a
+  // guarda cobra no primeiro sync depois da publicação. Não há migração de
+  // `cost_profiles` na `main` de hoje — o trilho do preço é quem a traz.
+  'ListCostProfiles',
+  'CreateCostProfile',
+  'GetCostProfile',
+  'UpdateCostProfile',
+  'SimulateCostProfile',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')

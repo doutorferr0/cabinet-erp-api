@@ -83,6 +83,19 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/partners/:partnerId/contacts', 'partner_contacts'],
   ['/api/products/:productId/variants', 'product_variants'],
   ['/api/variants/:variantId/stock-movements', 'stock_movements'],
+  // COMISSÕES (G8) e PERFIL DE CUSTO (G9), publicados em 2026-08-24. Linhas
+  // PRÓPRIAS e não herdadas: `/api/orders/:id/participants` gravaria `orders` e
+  // `/api/technical-reserves/:id/cancel` só existe como ação — herdar do pai em
+  // silêncio é indistinguível de esquecer, e é o que a guarda cobra.
+  //
+  // As tabelas de comissão são as que a `0044` já criou — por isso elas entram no
+  // mapa e não no inventário de exceção: linha declarada só vale quando aponta
+  // para tabela que existe. `cost-profiles` (G9) não tem migração, e por isso
+  // está em `SEM_HANDLER_E_SEM_TABELA`, em `tests/auditoria.test.ts`.
+  ['/api/orders/:id/participants', 'order_participants'],
+  ['/api/employees/:id/commission-tiers', 'commission_tiers'],
+  ['/api/partners/:id/commission-tiers', 'commission_tiers'],
+  ['/api/technical-reserves/:id/cancel', 'technical_reserves'],
 
   // --- as famílias, uma linha cada -------------------------------------------
   ['/api/activities', 'activities'],
@@ -93,6 +106,8 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/employees', 'employees'],
   ['/api/installment-policy', 'installment_policy'],
   ['/api/orders', 'orders'],
+  ['/api/commissions/closings', 'commission_closings'],
+  ['/api/technical-reserves', 'technical_reserves'],
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],
   ['/api/products', 'products'],

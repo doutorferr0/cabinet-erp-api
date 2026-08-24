@@ -562,6 +562,17 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/purchase-orders/:id/cancel',
     '/api/purchase-orders/:id/send',
     '/api/purchase-orders/:id/reschedule',
+    // PERFIL DE CUSTO (G9, web#335) chegou no `sync` da FASE A do G8 (web#337),
+    // pela mesma razão de sempre: quem sincroniza herda tudo o que o front
+    // publicou desde a última cópia. `grep cost_profile` em `migrations/` e
+    // `src/` devolve zero, e as cinco operações estão em `AINDA_SEM_HANDLER`.
+    //
+    // As de COMISSÃO (G8) NÃO entram aqui, e a diferença é o ponto: elas também
+    // respondem 501, mas as tabelas da `0044` existem — então a linha no mapa
+    // aponta para algum lugar, e é ela que vale.
+    '/api/cost-profiles',
+    '/api/cost-profiles/:id',
+    '/api/cost-profiles/:id/simulate',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {
