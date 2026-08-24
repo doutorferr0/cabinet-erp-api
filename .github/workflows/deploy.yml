@@ -1,0 +1,61 @@
+# DEPLOY CONTÍNUO — a main chega na VPS sozinha, como o front chega na Cloudflare.
+#
+# Dispara quando o CI da main termina VERDE e entrega exatamente o sha que o CI
+# mediu (`workflow_run.head_sha`) — nunca "o que estiver na main agora", que no
+# ritmo de N agentes pode já ser outro commit, não medido.
+#
+# O que ele NÃO faz, de propósito:
+#   - não roda migração à mão: o serviço `migrate` do compose é o dono disso;
+#   - não faz rollback automático: health vermelho = job vermelho + log na cara,
+#     e reverter é redeployar o commit anterior (um clique em Re-run no run dele);
+#   - não guarda estado: a VPS é `git reset --hard` + `docker compose up`.
+#
+# SEGREDOS (Settings → Secrets → Actions): DEPLOY_HOST · DEPLOY_USER ·
+# DEPLOY_SSH_KEY (par dedicado, comment deploy-cabinet-actions na VPS).
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# Um deploy por vez, e o que está no meio TERMINA — matar build+migrate no meio
+# é pior que esperar.
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Chave SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Deploy do sha que o CI mediu
+        run: |
+          ssh -i ~/.ssh/id_ed25519 "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" bash -s <<'REMOTO'
+          set -euo pipefail
+          cd /opt/cabinet/deploy
+          git fetch origin main
+          git reset --hard ${{ github.event.workflow_run.head_sha }}
+          docker compose -f docker-compose.prod.yml build --quiet api migrate
+          docker compose -f docker-compose.prod.yml up -d
+          for i in $(seq 1 20); do
+            if saida=$(docker exec cabinet-api-1 node -e "fetch('http://localhost:3000/health/db').then(r=>r.json()).then(j=>{console.log(JSON.stringify(j));process.exit(j.status==='ok'&&j.pendingMigrations===0?0:1)})" 2>/dev/null); then
+              echo "health: $saida"; exit 0
+            fi
+            sleep 3
+          done
+          echo "health não ficou verde em 60s"; docker logs cabinet-api-1 --tail 30; exit 1
+          REMOTO
