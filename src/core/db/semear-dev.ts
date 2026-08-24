@@ -81,16 +81,40 @@ export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
   // Preço DIFERENTE por empresa de propósito: é o que torna o isolamento visível
   // na tela, e não só no teste. Mesma variante, dois valores, duas empresas.
   const produtos = [
-    await produto(pool, 'LUM-001', 'Pendente Órbita', empresas, [18990, 19990]),
-    await produto(pool, 'LUM-002', 'Spot Embutido Cardan', empresas, [8990, 9490]),
-    await produto(pool, 'LUM-003', 'Arandela Linear 60cm', empresas, [34900, 36900]),
+    await produto(pool, 'LUM-001', 'Pendente Órbita', empresas, [18990, 19990], undefined, 'LUM'),
+    await produto(
+      pool,
+      'LUM-002',
+      'Spot Embutido Cardan',
+      empresas,
+      [8990, 9490],
+      undefined,
+      'LUM',
+    ),
+    await produto(
+      pool,
+      'LUM-003',
+      'Arandela Linear 60cm',
+      empresas,
+      [34900, 36900],
+      undefined,
+      'LUM',
+    ),
     // Precificado só na VIAHF, e lá com estoque ABAIXO do mínimo. Na VERTZ ele
     // não tem linha em `product_tenant` nenhuma — é a variante que o kardex vai
     // materializar, e o único jeito de esse caminho existir no banco de dev.
-    await produto(pool, 'LUM-004', 'Trilho Eletrificado 2m', empresas, [null, 12900], {
-      estoque: 1,
-      minimo: 5,
-    }),
+    await produto(
+      pool,
+      'LUM-004',
+      'Trilho Eletrificado 2m',
+      empresas,
+      [null, 12900],
+      { estoque: 1, minimo: 5 },
+      // O ÚNICO com tipo diferente, e é isso que o torna útil: com os quatro no
+      // mesmo grupo, `productGroup=Luminária` devolveria a lista inteira e o
+      // filtro passaria verde sem filtrar nada.
+      'PERF',
+    ),
   ]
 
   const parceiros = await parceirosDoGrupo(pool, empresas)
@@ -382,18 +406,34 @@ async function lookups(pool: Pool): Promise<void> {
  * mostrar, e que um cadastro replicado nas duas esconderia.
  */
 async function parceirosDoGrupo(pool: Pool, empresas: Empresa[]): Promise<ParceirosDoGrupo> {
-  const cliente = await parceiro(pool, '12345678000199', 'Construtora Horizonte Ltda', {
-    is_customer: true,
-  })
-  const clienteSecundario = await parceiro(pool, '52998224725', 'Marina Aguiar', {
-    is_customer: true,
-  })
-  const fornecedor = await parceiro(pool, '11222333000181', 'Iluminatti Distribuidora', {
-    is_supplier: true,
-  })
-  const profissional = await parceiro(pool, '98765432000155', 'Studio Vetor Arquitetura', {
-    is_professional: true,
-  })
+  const cliente = await parceiro(
+    pool,
+    '12345678000199',
+    'Construtora Horizonte Ltda',
+    { is_customer: true },
+    { person_type: 'company' },
+  )
+  const clienteSecundario = await parceiro(
+    pool,
+    '52998224725',
+    'Marina Aguiar',
+    { is_customer: true },
+    { person_type: 'individual', birth_date: '1988-08-14' },
+  )
+  const fornecedor = await parceiro(
+    pool,
+    '11222333000181',
+    'Iluminatti Distribuidora',
+    { is_supplier: true },
+    { person_type: 'company' },
+  )
+  const profissional = await parceiro(
+    pool,
+    '98765432000155',
+    'Studio Vetor Arquitetura',
+    { is_professional: true },
+    { person_type: 'company' },
+  )
 
   const porEmpresa: Record<string, Array<[string, string]>> = {
     VERTZ: [
@@ -427,22 +467,51 @@ async function parceirosDoGrupo(pool: Pool, empresas: Empresa[]): Promise<Parcei
   return { cliente, clienteSecundario, fornecedor, profissional }
 }
 
+/**
+ * `pessoa` vem DECLARADO na chamada e não é derivado do documento, pela mesma
+ * razão que o contrato dá em `PartnerDto.personType`: desde 31/07/2026 o CNPJ é
+ * alfanumérico, e adivinhar o tipo pelo tamanho da string envelhece junto com a
+ * Receita. Aqui isso não é preciosismo — sem `person_type`/`birth_date` no
+ * cadastro, `GET /api/reports/birthdays` responde 200 com zero linhas e parece
+ * defeito de handler, quando o que falta é a coluna nunca ter sido semeada.
+ *
+ * Marina Aguiar é a ÚNICA pessoa física do cadastro de dev, então a lista de
+ * aniversariantes só tem dado em AGOSTO. A data é fixa de propósito: derivá-la
+ * de `CURRENT_DATE` deixaria a tela sempre cheia, mas a idade e o dia mudariam
+ * conforme o dia em que a semeadura rodou, e conferência que muda sozinha não
+ * confere nada.
+ */
 async function parceiro(
   pool: Pool,
   documento: string,
   razao: string,
   papeis: { is_customer?: boolean; is_supplier?: boolean; is_professional?: boolean },
+  pessoa: { person_type: 'individual' | 'company'; birth_date?: string } = {
+    person_type: 'company',
+  },
 ): Promise<string> {
   const achado = await pool.query<{ id: string }>('SELECT id FROM partners WHERE document = $1', [
     documento,
   ])
   const existente = achado.rows[0]?.id
-  if (existente) return existente
+  if (existente) {
+    // A semeadura é reexecutável, e um cadastro criado por uma versão ANTERIOR
+    // deste arquivo já está no banco sem os dois campos. Sem este `UPDATE`, quem
+    // roda `pnpm seed:dev` sobre um banco antigo continua sem aniversariante e o
+    // conserto só aparece em banco novo — o modo mais caro de não corrigir nada.
+    await pool.query('UPDATE partners SET person_type = $2, birth_date = $3 WHERE id = $1', [
+      existente,
+      pessoa.person_type,
+      pessoa.birth_date ?? null,
+    ])
+    return existente
+  }
 
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO partners (document, legal_name, trade_name, email,
-                           is_customer, is_supplier, is_professional)
-     VALUES ($1, $2, $2, $3, $4, $5, $6) RETURNING id`,
+                           is_customer, is_supplier, is_professional,
+                           person_type, birth_date)
+     VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
     [
       documento,
       razao,
@@ -450,6 +519,8 @@ async function parceiro(
       papeis.is_customer === true,
       papeis.is_supplier === true,
       papeis.is_professional === true,
+      pessoa.person_type,
+      pessoa.birth_date ?? null,
     ],
   )
   return obrigatorio(rows[0]?.id, `partner ${documento}`)
@@ -462,13 +533,34 @@ async function produto(
   empresas: Empresa[],
   precos: Array<number | null>,
   estoque: { estoque: number; minimo: number } = { estoque: 12, minimo: 3 },
+  tipoDeProduto?: string,
 ): Promise<ProdutoSemeado> {
+  // O TIPO liga o produto ao `catalog_lookups` de kind `TIPO_PRODUTO`, e é ele
+  // que os relatórios de ESTOQUE devolvem como `productGroup`. Sem ele, o campo
+  // sai `null` nos dois relatórios de estoque enquanto os de VENDA mostram o
+  // grupo congelado na linha do documento — a mesma coluna respondendo coisas
+  // diferentes nas duas telas, que é o sintoma de defeito mais caro de perseguir
+  // justamente por não ser um.
+  const tipoId =
+    tipoDeProduto === undefined
+      ? null
+      : ((
+          await pool.query<{ id: string }>(
+            "SELECT id FROM catalog_lookups WHERE kind = 'TIPO_PRODUTO' AND code = $1",
+            [tipoDeProduto],
+          )
+        ).rows[0]?.id ?? null)
+
   const achado = await pool.query<{ id: string }>('SELECT id FROM products WHERE code = $1', [code])
   let produtoId = achado.rows[0]?.id
-  if (!produtoId) {
+  if (produtoId) {
+    // Reexecução sobre banco antigo: o cadastro já existe sem tipo. Ver o mesmo
+    // argumento em `parceiro()`.
+    await pool.query('UPDATE products SET product_type_id = $2 WHERE id = $1', [produtoId, tipoId])
+  } else {
     const { rows } = await pool.query<{ id: string }>(
-      'INSERT INTO products (code, description) VALUES ($1, $2) RETURNING id',
-      [code, descricao],
+      'INSERT INTO products (code, description, product_type_id) VALUES ($1, $2, $3) RETURNING id',
+      [code, descricao, tipoId],
     )
     produtoId = obrigatorio(rows[0]?.id, `product ${code}`)
   }
