@@ -306,6 +306,66 @@ describe('as duas empresas não se enxergam', () => {
     expect(await visivel(vertz)).toBe(1)
     expect(await visivel(viahf)).toBe(0)
   })
+
+  /**
+   * OS DOIS CAMPOS QUE SÓ UM RELATÓRIO LÊ — e por isso ninguém notava a falta.
+   *
+   * Medido em 24/08 no par local: dos dez relatórios do contrato, nove
+   * respondiam dado e `GET /api/reports/birthdays` respondia **200 com zero
+   * linhas**. O handler estava certo; nenhum parceiro da semente tinha
+   * `birth_date`, e a coluna nunca fora preenchida desde que a `0029` a criou.
+   *
+   * Zero linhas com 200 é o pior formato possível para essa falta: não há erro
+   * para investigar, e a leitura natural — "o relatório não funciona" — manda
+   * procurar defeito em SQL que está correto. O mesmo valia para
+   * `products.product_type_id`, que é o `productGroup` dos dois relatórios de
+   * estoque: `null` em toda linha enquanto os de venda mostravam o grupo
+   * congelado no documento, dando à mesma coluna duas respostas por tela.
+   *
+   * Não se afirma aqui o dia nem o tipo do cadastro — isso é o `semear-dev.ts`
+   * decidindo. Afirma-se que os campos SAEM preenchidos, que é o que os
+   * relatórios precisam e o que a ausência silenciou.
+   */
+  it('a pessoa física da semente tem data de nascimento — é o dado do relatório de aniversariantes', async () => {
+    const [linha] = await na<{ n: string }>(
+      vertz,
+      `SELECT count(*)::text AS n FROM partner_tenant pv JOIN partners pa ON pa.id = pv.partner_id
+        WHERE pa.person_type = 'individual' AND pa.birth_date IS NOT NULL`,
+    )
+    expect(
+      Number(linha?.n),
+      'sem pessoa física com `birth_date`, `/api/reports/birthdays` responde 200 e lista vazia — ' +
+        'que parece handler quebrado e é semente faltando',
+    ).toBeGreaterThan(0)
+  })
+
+  it('todo produto da semente nasce com tipo, e não todos com o mesmo', async () => {
+    // Recorte por `LUM-%` de propósito: `subirBanco` semeia um catálogo PRÓPRIO
+    // (`semearCatalogo`, em `apoio/banco.ts`) que não passa por `semear-dev.ts` e
+    // não tem tipo. Medir `products` inteira aqui reprovaria por causa do
+    // cenário do helper — o caso deve afirmar o que ESTA semeadura produz, e
+    // nada além disso.
+    const grupos = await na<{ name: string; n: string }>(
+      vertz,
+      `SELECT cl.name, count(*)::text AS n
+         FROM products p JOIN catalog_lookups cl ON cl.id = p.product_type_id
+        WHERE cl.kind = 'TIPO_PRODUTO' AND p.code LIKE 'LUM-%'
+        GROUP BY cl.name`,
+    )
+    const total = grupos.reduce((soma, g) => soma + Number(g.n), 0)
+    const [semTipo] = await na<{ n: string }>(
+      vertz,
+      "SELECT count(*)::text AS n FROM products WHERE product_type_id IS NULL AND code LIKE 'LUM-%'",
+    )
+    expect(Number(semTipo?.n), 'produto sem tipo sai com `productGroup: null` no estoque').toBe(0)
+    expect(total).toBeGreaterThan(0)
+    // Dois grupos, não um: com todos no mesmo, `?productGroup=` devolveria a
+    // lista inteira e o filtro passaria verde sem filtrar coisa nenhuma.
+    expect(
+      grupos.length,
+      'um grupo só torna o filtro `productGroup` indistinguível de não filtrar',
+    ).toBeGreaterThan(1)
+  })
 })
 
 describe('papel da semeadura', () => {
