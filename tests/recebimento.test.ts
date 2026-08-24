@@ -20,6 +20,9 @@
  *   4. **Dois recebimentos simultâneos da mesma variante não perdem movimento.**
  *      É o caso que o trilho pediu por escrito, e o único aqui que precisa de
  *      duas transações de verdade abertas ao mesmo tempo — ver a barreira.
+ *   5. **Lançar também faz nascer a DÍVIDA**, no mesmo COMMIT, com o preço vindo
+ *      da ordem de compra (`0078`). O caso do `ROLLBACK` é o que separa "uma
+ *      escrita só" de "duas que quase sempre andam juntas".
  *
  * Modo `nenhuma`: sabotagem não é o assunto. Quem mede política é
  * `tests/isolamento.test.ts`, e é lá que o recorte do recebimento entre empresas
@@ -35,6 +38,7 @@ import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { concluirConferencia, lancarRecebimento } from '../src/modules/recebimento/confirmacao.ts'
 import { divergencia, lerRecebimento } from '../src/modules/recebimento/documento.ts'
 import { type Banco, subirBanco } from './apoio/banco.ts'
+import { semearOrdemDeCompra } from './apoio/compras.ts'
 
 let banco: Banco
 
@@ -52,6 +56,9 @@ type LinhaSemeada = {
   pedido?: number | null
   recebido: number
   motivo?: string | null
+  /** O elo da `0078`: sem ele a linha é AVULSA e não tem preço acordado. */
+  ordem?: string
+  ordemLinha?: number
 }
 
 /** Cria um recebimento em `draft` com a grade dada, e devolve o id. */
@@ -75,8 +82,9 @@ async function semearRecebimento(cliente: PoolClient, itens: LinhaSemeada[]): Pr
     await cliente.query(
       `INSERT INTO goods_receipt_items
          (tenant_id, receipt_id, line_number, variant_id, description,
-          quantity_ordered, quantity_received, divergence_reason)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          quantity_ordered, quantity_received, divergence_reason,
+          purchase_order_id, purchase_order_line)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
         banco.cenario.abacaxi,
         id,
@@ -86,6 +94,8 @@ async function semearRecebimento(cliente: PoolClient, itens: LinhaSemeada[]): Pr
         item.pedido ?? null,
         item.recebido,
         item.motivo ?? null,
+        item.ordem ?? null,
+        item.ordemLinha ?? null,
       ],
     )
   }
@@ -130,7 +140,7 @@ describe('1. o lançamento move estoque, e move do jeito do ADR-009', () => {
       const tipado = bancoTipado(cliente)
       const id = await semearRecebimento(cliente, [{ variante, pedido: 10, recebido: 10 }])
       await concluirConferencia(tipado, id)
-      const lancamento = await lancarRecebimento(tipado, {
+      const lancamento = await lancarRecebimento(cliente, {
         empresa: banco.cenario.abacaxi,
         id,
       })
@@ -165,7 +175,7 @@ describe('1. o lançamento move estoque, e move do jeito do ADR-009', () => {
         { variante: banco.cenario.varianteAbacaxi, pedido: 3, recebido: 3 },
       ])
       await concluirConferencia(tipado, id)
-      await lancarRecebimento(tipado, { empresa: banco.cenario.abacaxi, id })
+      await lancarRecebimento(cliente, { empresa: banco.cenario.abacaxi, id })
 
       const { rows } = await cliente.query<{ status: string; posted_at: string | null }>(
         'SELECT status, posted_at FROM goods_receipts WHERE id = $1',
@@ -178,19 +188,18 @@ describe('1. o lançamento move estoque, e move do jeito do ADR-009', () => {
 
       // Duplo clique não dobra o estoque.
       await expect(
-        lancarRecebimento(tipado, { empresa: banco.cenario.abacaxi, id }),
+        lancarRecebimento(cliente, { empresa: banco.cenario.abacaxi, id }),
       ).rejects.toMatchObject({ status: 409 })
     })
   })
 
   it('rascunho não lança: o estado do meio não é decoração', async () => {
     await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
-      const tipado = bancoTipado(cliente)
       const id = await semearRecebimento(cliente, [
         { variante: banco.cenario.varianteAbacaxi, pedido: 5, recebido: 5 },
       ])
       await expect(
-        lancarRecebimento(tipado, { empresa: banco.cenario.abacaxi, id }),
+        lancarRecebimento(cliente, { empresa: banco.cenario.abacaxi, id }),
       ).rejects.toMatchObject({ status: 409 })
       expect(await movimentosDoDocumento(cliente, id)).toHaveLength(0)
     })
@@ -227,7 +236,7 @@ describe('2. divergência: cobra motivo na conferência, não bloqueia o lançam
         { variante, pedido: 10, recebido: 8, motivo: 'faltou no caminhão' },
       ])
       await concluirConferencia(tipado, id)
-      const lancamento = await lancarRecebimento(tipado, {
+      const lancamento = await lancarRecebimento(cliente, {
         empresa: banco.cenario.abacaxi,
         id,
       })
@@ -262,7 +271,7 @@ describe('2. divergência: cobra motivo na conferência, não bloqueia o lançam
         { variante: naoChegou, pedido: 6, recebido: 0, motivo: 'em falta no fornecedor' },
       ])
       await concluirConferencia(tipado, id)
-      const lancamento = await lancarRecebimento(tipado, {
+      const lancamento = await lancarRecebimento(cliente, {
         empresa: banco.cenario.abacaxi,
         id,
       })
@@ -294,7 +303,7 @@ describe('2. divergência: cobra motivo na conferência, não bloqueia o lançam
       if (linha === undefined) throw new Error('a grade do recebimento sumiu')
       expect(divergencia(linha)).toBeNull()
 
-      await lancarRecebimento(tipado, { empresa: banco.cenario.abacaxi, id })
+      await lancarRecebimento(cliente, { empresa: banco.cenario.abacaxi, id })
       expect(await saldoDoDeposito(cliente, variante)).toBe(antes + 7)
     })
   })
@@ -353,7 +362,7 @@ describe('3. dois recebimentos simultâneos da mesma variante não perdem movime
           // Transação já aberta e já recortada. Só depois de as DUAS chegarem
           // aqui é que qualquer uma segue.
           await chegar()
-          return await lancarRecebimento(bancoTipado(cliente), {
+          return await lancarRecebimento(cliente, {
             empresa: banco.cenario.abacaxi,
             id,
           })
@@ -392,3 +401,111 @@ describe('3. dois recebimentos simultâneos da mesma variante não perdem movime
     })
   })
 })
+
+describe('4. lançar a nota também faz nascer a DÍVIDA', () => {
+  it('a nota lançada deixa o fornecedor a receber, no mesmo COMMIT do estoque', async () => {
+    const variante = banco.cenario.varianteAbacaxi
+
+    const { lancamento, id } = await comEmpresa(
+      banco.runtime,
+      banco.cenario.abacaxi,
+      async (cliente) => {
+        const ordem = await semearOrdemDeCompra(cliente, banco.cenario.abacaxi, {
+          fornecedorId: banco.cenario.parceiroAbacaxi,
+          condicaoId: banco.cenario.financeiroAbacaxi.condicao,
+          linhas: [{ quantidade: 6, custoUnitario: 25_000 }],
+        })
+        const id = await semearRecebimento(cliente, [
+          { variante, pedido: 6, recebido: 6, ordem, ordemLinha: 1 },
+        ])
+        await concluirConferencia(bancoTipado(cliente), id)
+        const lancamento = await lancarRecebimento(cliente, {
+          empresa: banco.cenario.abacaxi,
+          id,
+        })
+        return { lancamento, id }
+      },
+    )
+
+    // 6 × R$ 250,00 = R$ 1.500,00, e o preço veio da ORDEM: a nota não guarda
+    // preço nenhum. A condição do cenário tem três linhas, então três parcelas
+    // sem ninguém ter dito "três" ao lançamento.
+    expect(lancamento.contaAPagar.titulo?.direction).toBe('payable')
+    expect(lancamento.contaAPagar.titulo?.totalCents).toBe(150_000)
+    expect(lancamento.contaAPagar.titulo?.parcelas).toHaveLength(3)
+    expect(lancamento.contaAPagar.linhasSemPreco).toBe(0)
+    // E o estoque andou no mesmo ato — é o ponto de o gancho morar aqui e não
+    // numa segunda transação.
+    expect(lancamento.movimentos).toHaveLength(1)
+
+    const amarrado = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ source_id: string; status: string }>(
+        `SELECT source_id, status FROM financial_titles
+          WHERE source_type = 'goods_receipt' AND source_id = $1`,
+        [id],
+      )
+      return rows
+    })
+    // UM título por NOTA, e não um por movimento — a nota tinha uma linha só,
+    // mas a origem gravada é o documento, e é isso que faz
+    // `ux_financial_titles_origem` valer alguma coisa numa nota de dez linhas.
+    expect(amarrado).toHaveLength(1)
+    expect(amarrado[0]?.source_id).toBe(id)
+  })
+
+  it('nota AVULSA lança estoque e não inventa dívida', async () => {
+    const lancamento = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      const id = await semearRecebimento(cliente, [
+        { variante: banco.cenario.varianteAbacaxi, pedido: 4, recebido: 4 },
+      ])
+      await concluirConferencia(bancoTipado(cliente), id)
+      return lancarRecebimento(cliente, { empresa: banco.cenario.abacaxi, id })
+    })
+
+    // Mercadoria que chegou sem ordem existe na operação (a `0047` a declara
+    // estado normal) e não tem preço acordado. Recusar o lançamento faria a
+    // mercadoria que ESTÁ no galpão não existir no sistema; cobrar um custo
+    // inventado faria o fornecedor receber por um preço que ninguém negociou.
+    expect(lancamento.movimentos).toHaveLength(1)
+    expect(lancamento.contaAPagar.titulo).toBeUndefined()
+    expect(lancamento.contaAPagar.linhasSemPreco).toBe(1)
+  })
+
+  it('a dívida cai junto com o ROLLBACK — não sobra título sem nota', async () => {
+    const empresa = banco.cenario.abacaxi
+    const combinado = 'a queda depois do lançamento'
+
+    const antes = await comEmpresa(banco.runtime, empresa, (cliente) => titulosDeCompra(cliente))
+
+    await expect(
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const ordem = await semearOrdemDeCompra(cliente, empresa, {
+          fornecedorId: banco.cenario.parceiroAbacaxi,
+          condicaoId: null,
+          linhas: [{ quantidade: 2, custoUnitario: 11_000 }],
+        })
+        const id = await semearRecebimento(cliente, [
+          { variante: banco.cenario.varianteAbacaxi, pedido: 2, recebido: 2, ordem, ordemLinha: 1 },
+        ])
+        await concluirConferencia(bancoTipado(cliente), id)
+        await lancarRecebimento(cliente, { empresa, id })
+        // O request morre DEPOIS de a nota e o título terem sido escritos. É o
+        // caso que separa "uma escrita só" de "duas que quase sempre andam
+        // juntas": numa conexão à parte, o título já teria commitado e sobraria
+        // como dívida de uma nota que não existe.
+        throw new Error(combinado)
+      }),
+    ).rejects.toThrow(combinado)
+
+    const depois = await comEmpresa(banco.runtime, empresa, (cliente) => titulosDeCompra(cliente))
+    expect(depois).toBe(antes)
+  })
+})
+
+/** Quantos CP de recebimento existem nesta empresa, agora. */
+async function titulosDeCompra(cliente: PoolClient): Promise<number> {
+  const { rows } = await cliente.query<{ n: string }>(
+    `SELECT count(*) AS n FROM financial_titles WHERE source_type = 'goods_receipt'`,
+  )
+  return Number(rows[0]?.n ?? 0)
+}

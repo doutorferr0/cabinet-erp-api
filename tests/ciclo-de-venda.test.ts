@@ -227,7 +227,145 @@ describe('a conclusão', () => {
 
     expect(r.statusCode, r.body).toBe(404)
   })
+
+  /**
+   * O ponto que este bloco existe para medir: **concluir é o instante em que a
+   * venda vira dívida do cliente.**
+   *
+   * O financeiro sabia nascer do pedido desde o G6, e ninguém o fazia nascer — a
+   * única chamada de `gerarContaAReceberDoPedido` no repositório estava na
+   * bateria do próprio módulo. Um pedido concluído não cobrava ninguém, e nada
+   * ficava vermelho por causa disso: a rota respondia 200, o documento ficava
+   * `concluded`, e a falta só apareceria no dia em que alguém procurasse a
+   * cobrança.
+   */
+  it('concluir faz nascer a conta a receber, amarrada ao pedido', async () => {
+    const id = await pedidoEm('active')
+    expect(await contaAReceberDe(id)).toBeUndefined()
+
+    const r = await chamar('POST', `/api/orders/${id}/conclude`)
+    expect(r.statusCode, r.body).toBe(200)
+
+    const titulo = await contaAReceberDe(id)
+    // 2 × R$ 499,00, sem desconto — o total do documento, não um número
+    // digitado: a condição e o valor saem da linha de `orders`.
+    expect(titulo?.direction).toBe('receivable')
+    expect(Number(titulo?.total_cents)).toBe(99_800)
+    // Pedido sem condição de pagamento é a venda à vista: uma parcela.
+    expect(Number(titulo?.parcelas)).toBe(1)
+  })
+
+  /**
+   * **O CR cobra o que foi ACORDADO, e não o que a condição diria hoje.**
+   *
+   * O pedido guarda o plano em `order_installments` (`0048`), montado por
+   * `src/modules/pagamento/parcelamento.ts` — que aplica a POLÍTICA da empresa
+   * (total mínimo para parcelar, valor mínimo da parcela, teto de parcelas) e
+   * sabe resolver parcela de valor FIXO, coisa que `condicao.ts` recusa.
+   *
+   * Recalcular a condição na hora de cobrar daria DOIS cronogramas para o mesmo
+   * documento, e o segundo é o que vira boleto. A política que colapsou "30/60/90"
+   * em à vista na hora da venda voltaria a parcelar na hora de cobrar — e nada
+   * ficaria vermelho: os dois planos são plausíveis, e só o cliente notaria.
+   *
+   * A asserção é de IGUALDADE contra a tabela do pedido, não contra números
+   * escritos aqui: escrever `['2026-09-18', …]` mediria a política de hoje e
+   * passaria a mentir no dia em que ela mudasse.
+   */
+  it('o CR segue o plano ACORDADO do pedido, não a condição recalculada', async () => {
+    const id = await pedidoEm('active', {
+      paymentTermId: banco.cenario.financeiroAbacaxi.condicao,
+    })
+    const acordado = await planoAcordadoDe(id)
+    // Sem isto o caso passaria vazio contra vazio, que é a forma de uma guarda
+    // de igualdade morrer calada.
+    expect(acordado.length).toBeGreaterThan(0)
+
+    const r = await chamar('POST', `/api/orders/${id}/conclude`)
+    expect(r.statusCode, r.body).toBe(200)
+
+    expect(await parcelasCobradasDe(id)).toEqual(acordado)
+  })
+
+  it('DEMONSTRAÇÃO concluída não cobra ninguém', async () => {
+    const id = await pedidoEm('active', { type: 'demo', demoDueDate: '2026-09-30' })
+    await chamar('POST', `/api/orders/${id}/demo-return`)
+
+    const r = await chamar('POST', `/api/orders/${id}/conclude`)
+    expect(r.statusCode, r.body).toBe(200)
+
+    // Empréstimo devolvido encerra o empréstimo. Faturar a peça que voltou
+    // cobraria do cliente uma venda que não houve — e o documento tem valor
+    // preenchido, então nada aqui estouraria: sairia um título.
+    expect(await contaAReceberDe(id)).toBeUndefined()
+  })
 })
+
+type Parcela = { numero: number; vencimento: string; centavos: number }
+
+/** O plano que a VENDA fechou — `order_installments`, escrito por `gravarPlano`. */
+async function planoAcordadoDe(pedido: string): Promise<Parcela[]> {
+  return comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+    const { rows } = await cliente.query<{
+      number: number
+      due_date: string
+      amount_cents: string
+    }>(
+      `SELECT number, to_char(due_date, 'YYYY-MM-DD') AS due_date, amount_cents
+         FROM order_installments WHERE order_id = $1 ORDER BY number`,
+      [pedido],
+    )
+    return rows.map((l) => ({
+      numero: Number(l.number),
+      vencimento: l.due_date,
+      centavos: Number(l.amount_cents),
+    }))
+  })
+}
+
+/** O que o financeiro vai COBRAR — as parcelas do título gerado por este pedido. */
+async function parcelasCobradasDe(pedido: string): Promise<Parcela[]> {
+  return comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+    const { rows } = await cliente.query<{
+      sequence: number
+      due_date: string
+      amount_cents: string
+    }>(
+      `SELECT p.sequence, to_char(p.due_date, 'YYYY-MM-DD') AS due_date, p.amount_cents
+         FROM financial_installments p
+         JOIN financial_titles t ON t.id = p.title_id
+        WHERE t.source_type = 'sale_order' AND t.source_id = $1
+        ORDER BY p.sequence`,
+      [pedido],
+    )
+    return rows.map((l) => ({
+      numero: Number(l.sequence),
+      vencimento: l.due_date,
+      centavos: Number(l.amount_cents),
+    }))
+  })
+}
+
+/** O CR gerado por este pedido, se ele existir, com a contagem de parcelas. */
+async function contaAReceberDe(
+  pedido: string,
+): Promise<{ direction: string; total_cents: string; parcelas: string } | undefined> {
+  return comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+    const { rows } = await cliente.query<{
+      direction: string
+      total_cents: string
+      parcelas: string
+    }>(
+      `SELECT t.direction, t.total_cents, count(p.id) AS parcelas
+         FROM financial_titles t
+         LEFT JOIN financial_installments p ON p.title_id = t.id
+        WHERE t.source_type = 'sale_order' AND t.source_id = $1
+        GROUP BY t.id, t.direction, t.total_cents`,
+      [pedido],
+    )
+    return rows[0]
+  })
+}
 
 describe('a demonstração', () => {
   const demo = { type: 'demo', demoDueDate: '2026-09-30' }

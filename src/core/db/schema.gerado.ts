@@ -2399,62 +2399,6 @@ export const order_professional_assignments = pgTable(
   ],
 )
 
-export const goods_receipt_items = pgTable(
-  'goods_receipt_items',
-  {
-    tenant_id: uuid().notNull(),
-    receipt_id: uuid().notNull(),
-    line_number: integer().notNull(),
-    variant_id: uuid().notNull(),
-    description: varchar({ length: 200 }).notNull(),
-    quantity_ordered: numeric({ precision: 18, scale: 3 }),
-    quantity_received: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
-    divergence_reason: varchar({ length: 160 }),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_goods_receipt_items_variante').using(
-      'btree',
-      table.tenant_id.asc().nullsLast().op('uuid_ops'),
-      table.variant_id.asc().nullsLast().op('uuid_ops'),
-    ),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'goods_receipt_items_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.variant_id],
-      foreignColumns: [product_variants.id],
-      name: 'goods_receipt_items_variant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.tenant_id, table.receipt_id],
-      foreignColumns: [goods_receipts.id, goods_receipts.tenant_id],
-      name: 'fk_goods_receipt_items_receipt',
-    }).onDelete('cascade'),
-    primaryKey({
-      columns: [table.tenant_id, table.receipt_id, table.line_number],
-      name: 'pk_goods_receipt_items',
-    }),
-    pgPolicy('goods_receipt_items_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('goods_receipt_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('goods_receipt_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('goods_receipt_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_goods_receipt_items_recebido', sql`quantity_received >= (0)::numeric`),
-    check(
-      'ck_goods_receipt_items_pedido',
-      sql`(quantity_ordered IS NULL) OR (quantity_ordered > (0)::numeric)`,
-    ),
-  ],
-)
-
 export const product_tenant = pgTable(
   'product_tenant',
   {
@@ -3148,6 +3092,82 @@ export const activities = pgTable(
       sql`(kind)::text = ANY ((ARRAY['call'::character varying, 'meeting'::character varying, 'email'::character varying, 'task'::character varying])::text[])`,
     ),
     check('ck_activities_title_nao_vazio', sql`length(btrim((title)::text)) > 0`),
+  ],
+)
+
+export const goods_receipt_items = pgTable(
+  'goods_receipt_items',
+  {
+    tenant_id: uuid().notNull(),
+    receipt_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid().notNull(),
+    description: varchar({ length: 200 }).notNull(),
+    quantity_ordered: numeric({ precision: 18, scale: 3 }),
+    quantity_received: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    divergence_reason: varchar({ length: 160 }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    purchase_order_id: uuid(),
+    purchase_order_line: integer(),
+  },
+  (table) => [
+    index('ix_goods_receipt_items_ordem').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.purchase_order_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_goods_receipt_items_variante').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'goods_receipt_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'goods_receipt_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.receipt_id],
+      foreignColumns: [goods_receipts.id, goods_receipts.tenant_id],
+      name: 'fk_goods_receipt_items_receipt',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.tenant_id, table.purchase_order_id, table.purchase_order_line],
+      foreignColumns: [
+        purchase_order_items.line_number,
+        purchase_order_items.purchase_order_id,
+        purchase_order_items.tenant_id,
+      ],
+      name: 'fk_goods_receipt_items_ordem',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.receipt_id, table.line_number],
+      name: 'pk_goods_receipt_items',
+    }),
+    pgPolicy('goods_receipt_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('goods_receipt_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('goods_receipt_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('goods_receipt_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_goods_receipt_items_recebido', sql`quantity_received >= (0)::numeric`),
+    check(
+      'ck_goods_receipt_items_pedido',
+      sql`(quantity_ordered IS NULL) OR (quantity_ordered > (0)::numeric)`,
+    ),
+    check(
+      'ck_goods_receipt_items_ordem_completa',
+      sql`(purchase_order_id IS NULL) = (purchase_order_line IS NULL)`,
+    ),
   ],
 )
 

@@ -218,20 +218,28 @@ export async function porId(
  * Só o que o CICLO DE VIDA precisa, para decidir 404 × 409 sem carregar o
  * documento inteiro.
  *
- * Três colunas e não uma: a matriz de transição olha `status`, e a recusa de
- * concluir demonstração em aberto olha as outras duas. Buscá-las em consultas
- * separadas abriria janela entre a leitura do estado e a da devolução — na mesma
+ * Quatro colunas e não uma: a matriz de transição olha `status`, a recusa de
+ * concluir demonstração em aberto olha `type`/`demo_returned_at`, e a conta a
+ * receber que nasce na conclusão olha o total. Buscá-las em consultas separadas
+ * abriria janela entre a leitura do estado e a da devolução — na mesma
  * transação, mas com o documento podendo ser lido em dois instantes lógicos.
+ *
+ * `total_cents` chega como texto porque é `bigint`: o driver do `pg` não o
+ * converte para `number` justamente para não perder dígito acima de 2^53, e
+ * quem precisar do número converte onde sabe a faixa.
  */
 export async function situacaoDe(
   cliente: PoolClient,
   id: string,
-): Promise<{ status: string; type: string; demo_returned_at: Date | null } | undefined> {
+): Promise<
+  { status: string; type: string; demo_returned_at: Date | null; total_cents: string } | undefined
+> {
   const { rows } = await cliente.query<{
     status: string
     type: string
     demo_returned_at: Date | null
-  }>('SELECT status, type, demo_returned_at FROM orders WHERE id = $1', [id])
+    total_cents: string
+  }>('SELECT status, type, demo_returned_at, total_cents FROM orders WHERE id = $1', [id])
   return rows[0]
 }
 
