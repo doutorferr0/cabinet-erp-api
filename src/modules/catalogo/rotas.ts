@@ -44,6 +44,8 @@ import { type PedidoDeLista, recortar } from '../../core/listagem/consulta.ts'
 // agora tocaria `pessoas/` e `parceiros/`, fora da zona declarada nesta PR.
 // Fica o import e o aviso; a mudança de casa é PR própria, e está no hub.
 import { ehLookupDoKind } from '../pessoas/consulta.ts'
+import { listarDoProduto as fornecedoresDoProduto } from './fornecedores.ts'
+import { listarDoProduto as relacionadosDoProduto } from './relacionados.ts'
 
 /**
  * A whitelist que o contrato publica para `/api/products` — uma só para `sortBy`
@@ -223,9 +225,28 @@ export function rotasDeCatalogo(): Record<string, RouteHandlerMethod> {
       const cliente = exigirEmpresa(req.db)
       const { id } = req.params as { id: string }
 
+      // As duas grades do vol. 01, publicadas pela web#326 e servidas aqui pela
+      // primeira vez. **Só no DETALHE, e isso é do contrato:** `ProductDto` não
+      // as tem, porque servi-las em cada linha de uma página de 50 produtos
+      // custaria dois JOINs por linha para uma coluna que a listagem não mostra.
+      //
+      // As duas saem SEMPRE, `[]` inclusive — e é por isso que elas não estão
+      // em `required` no contrato. Ausente significa "este servidor não serve a
+      // grade"; `[]` significa "o produto não tem fornecedor cadastrado". A
+      // partir daqui a primeira deixa de ser verdade sobre este servidor, e
+      // omitir o array vazio devolveria a tela ao estado que o contrato reserva
+      // para o servidor que ainda não implementou.
+      //
+      // Leitura só. `suppliers`/`relatedProducts` não existem em
+      // `ProductWriteRequest`, e o `PUT` do produto substitui o registro
+      // inteiro: publicar a escrita antes de a aba existir faria a primeira
+      // gravação da tela de cadastro APAGAR uma grade que o operador nunca viu.
+      // `definirDoProduto` das duas continua sem chamador HTTP de propósito.
       return reply.send({
         ...(await produtoPorId(cliente, id)),
         variants: await variantesDe(cliente, id),
+        suppliers: await fornecedoresDoProduto(cliente, id),
+        relatedProducts: await relacionadosDoProduto(cliente, id),
       })
     },
 
