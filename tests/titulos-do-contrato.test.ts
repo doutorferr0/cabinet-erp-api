@@ -87,6 +87,15 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:reserva-ja-lancada',
   'urn:cabinet:erro:periodo-ja-fechado',
   'urn:cabinet:erro:origem-ja-paga',
+  // SEPARACAO E ENTREGA (G4, api#120), segunda rodada de divida herdada nesta
+  // PR. As seis recusam gestos que ainda nao existem aqui: liberar mais que o
+  // vendido, separar sem liberacao, e as quatro da entrega.
+  'urn:cabinet:erro:liberacao-acima-do-vendido',
+  'urn:cabinet:erro:separacao-sem-liberacao',
+  'urn:cabinet:erro:entrega-fechada',
+  'urn:cabinet:erro:entrega-de-outro-pedido',
+  'urn:cabinet:erro:entrega-sem-separacao',
+  'urn:cabinet:erro:entrega-vazia',
 ]
 
 type Tabela = {

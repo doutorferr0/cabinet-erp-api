@@ -103,6 +103,48 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  ListGoodsReceipts:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  CreateGoodsReceipt:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  GetGoodsReceipt:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  UpdateGoodsReceipt:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  CheckGoodsReceipt:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  PostGoodsReceipt:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  GetOrderFulfillment:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  ReleaseOrderItem:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  PickOrderItem:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  ListPickingQueue:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  ListDeliveries:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  CreateDelivery:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  GetDelivery:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  AddDeliveryItem:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  CloseDelivery:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  CancelDelivery:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  ListPriceIndexes:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  CreatePriceIndex:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  UpdatePriceIndex:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  ListVariantTablePrices:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  ReplaceVariantTablePrices:
+    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
   ListOrderParticipants:
     'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
   ReplaceOrderParticipants:
@@ -392,8 +434,18 @@ function operacoesDoContrato(contrato: Contrato): Operacao[] {
         metodo,
         operationId: op.operationId ?? `${metodo.toUpperCase()} ${caminho}`,
         url:
-          caminho.replace(/\{[^}]+\}/g, ID_INEXISTENTE) +
-          (busca.length ? `?${busca.join('&')}` : ''),
+          // **Cada `{param}` sai do SCHEMA dele, não de um uuid para todos.**
+          // Trocar tudo por uuid funcionou enquanto todo parâmetro de caminho era
+          // uuid; a `web#338` publicou `/api/orders/{id}/items/{lineNumber}/pick`,
+          // onde `lineNumber` é `integer`, e o uuid passou a morrer com 400 na
+          // validação de schema — ANTES do handler. A sonda ficava cega
+          // exatamente como o cabeçalho deste arquivo avisa: 400 esconde 501.
+          caminho.replace(/\{([^}]+)\}/g, (_, nome: string) => {
+            const p = parametros.find((x) => x.in === 'path' && x.name === nome)
+            return encodeURIComponent(
+              String(p === undefined ? ID_INEXISTENTE : exemploDe(contrato, p.schema)),
+            )
+          }) + (busca.length ? `?${busca.join('&')}` : ''),
         payload: esquemaDoCorpo
           ? (exemploDe(contrato, esquemaDoCorpo) as Record<string, unknown>)
           : undefined,

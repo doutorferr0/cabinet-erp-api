@@ -159,6 +159,20 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Quem implementar o modulo troca estas seis linhas de proposito. Dono: api#118.
   ['/api/technical-reserves', PERMISSAO_RESERVADA],
   ['/api/commissions', PERMISSAO_RESERVADA],
+  // Segunda rodada de divida herdada: recebimento (G3), separacao/entrega (G4)
+  // e o INDICE de preco (metade VENDA do G9, saida por outro assento). Mesmo
+  // criterio das duas de cima — nascem FECHADAS, e quem implementar o modulo
+  // troca a linha de proposito.
+  //
+  // `/api/price-indexes` e `/api/table-prices` sao as que mais pedem cuidado:
+  // elas decidem o PRECO DE VENDA, e a permissao delas conversa com
+  // `custo:gerenciar` deste trilho — mas quem decide isso e quem entrega a
+  // metade VENDA, com a tela na frente.
+  ['/api/goods-receipts', PERMISSAO_RESERVADA],
+  ['/api/picking-queue', PERMISSAO_RESERVADA],
+  ['/api/deliveries', PERMISSAO_RESERVADA],
+  ['/api/price-indexes', PERMISSAO_RESERVADA],
+  ['/api/table-prices', PERMISSAO_RESERVADA],
 
   // Operacional de venda.
   ['/api/quotes', 'orcamento:editar'],

@@ -562,6 +562,16 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/purchase-orders/:id/cancel',
     '/api/purchase-orders/:id/send',
     '/api/purchase-orders/:id/reschedule',
+    // Segunda rodada de divida herdada da api#184 (trilho G9). As tres gravam em
+    // tabela que NAO existe em `migrations/`: o INDICE de preco e o preco de
+    // TABELA por variante (`web#338`) sao a metade VENDA do G9 e sairam por
+    // outro assento — `git grep price_index` em `migrations/` devolve zero.
+    //
+    // As tres respondem 501, entao nao ha rastro a mentir. Saem daqui junto com
+    // a migracao do trilho.
+    '/api/price-indexes',
+    '/api/price-indexes/:id',
+    '/api/table-prices/:variantId',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {

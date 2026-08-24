@@ -92,6 +92,35 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/technical-reserves/:id/cancel', 'technical_reserves'],
   ['/api/technical-reserves', 'technical_reserves'],
   ['/api/commissions/closings', 'commission_closings'],
+  // RECEBIMENTO (G3, api#122) e ENTREGA (G4, api#120), segunda rodada de
+  // divida herdada nesta PR. As tabelas existem (`0047` e `0062`) e o modulo
+  // nao — as operacoes respondem 501, mas a guarda varre o CONTRATO.
+  //
+  // So entram aqui os caminhos cuja tabela e INEQUIVOCA. O que grava em tabela
+  // de ITEM que ainda nao existe (`/api/deliveries/:id/items`, e o release e o
+  // pick da linha do pedido) fica em `SEM_HANDLER_E_SEM_TABELA`, em
+  // `tests/auditoria.test.ts`: escolher agora o nome da tabela do trilho alheio
+  // e o que aquela lista existe para evitar.
+  ['/api/goods-receipts/:id/check', 'goods_receipts'],
+  ['/api/goods-receipts/:id/post', 'goods_receipts'],
+  ['/api/goods-receipts', 'goods_receipts'],
+  ['/api/deliveries/:id/close', 'deliveries'],
+  ['/api/deliveries/:id/cancel', 'deliveries'],
+  // As TRES de acao com trecho fixo depois do parametro. Elas precisam de linha
+  // propria — herdar do pai e o silencio que a guarda nao distingue de esquecer
+  // — e a tabela e a que EXISTE hoje, nao a que o trilho alheio vai criar:
+  //
+  //   * o item do romaneio pousa em `deliveries` porque nao ha tabela de item da
+  //     entrega na `0062`; se o G4 criar uma, esta linha muda junto com ela;
+  //   * liberar e separar a linha do pedido gravam o FATO fisico, que e o que
+  //     `order_fulfillments` (`0062`) guarda.
+  //
+  // As tres respondem 501, entao nada e gravado ainda — mas a guarda varre o
+  // CONTRATO, e caminho de acao sem linha propria e defeito por construcao.
+  ['/api/deliveries/:id/items', 'deliveries'],
+  ['/api/orders/:id/items/:lineNumber/release', 'order_fulfillments'],
+  ['/api/orders/:id/items/:lineNumber/pick', 'order_fulfillments'],
+  ['/api/deliveries', 'deliveries'],
   // A SIMULAÇÃO, e ela é o caso mais forte desta lista: `POST
   // /api/cost-profiles/:id/simulate` não escreve linha nenhuma. Sem a linha
   // própria, a guarda a veria herdar `cost_profiles` do prefixo do pai — o

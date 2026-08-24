@@ -357,6 +357,31 @@ async function sondar(listagem: Listagem, consulta: string) {
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
+  // SEGUNDA rodada de divida herdada nesta PR: o front mergeou tres PRs
+  // enquanto o CI rodava — recebimento (G3, api#122), separacao/entrega (G4,
+  // api#120) e o INDICE de preco, que e a metade VENDA do proprio G9 e saiu
+  // por outro assento. Nenhuma tem modulo aqui. Ver a PR para a medicao.
+  'ListGoodsReceipts',
+  'CreateGoodsReceipt',
+  'GetGoodsReceipt',
+  'UpdateGoodsReceipt',
+  'CheckGoodsReceipt',
+  'PostGoodsReceipt',
+  'GetOrderFulfillment',
+  'ReleaseOrderItem',
+  'PickOrderItem',
+  'ListPickingQueue',
+  'ListDeliveries',
+  'CreateDelivery',
+  'GetDelivery',
+  'AddDeliveryItem',
+  'CloseDelivery',
+  'CancelDelivery',
+  'ListPriceIndexes',
+  'CreatePriceIndex',
+  'UpdatePriceIndex',
+  'ListVariantTablePrices',
+  'ReplaceVariantTablePrices',
   // COMISSOES (G8) e RESERVA TECNICA — ver `cobertura-do-contrato.test.ts`.
   // Herdadas do `sync:contract`, respondem 501, e por isso nao servem
   // whitelist nenhuma. Dono: api#118.
@@ -634,7 +659,14 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       //
       // O número é cobrado por IGUALDADE de propósito: cobertura que sobe reprova
       // pedindo o número novo no MESMO commit, como o piso da prova negativa.
-    ).toBe(41)
+      //
+      // **41 -> 45 na SEGUNDA rodada de dívida herdada da mesma PR**, e as quatro
+      // são de outros trilhos: `ListGoodsReceipts` (G3, api#122),
+      // `ListPickingQueue` e `ListDeliveries` (G4, api#120) e `ListPriceIndexes`
+      // — este último é a metade VENDA do próprio G9, publicada pela `web#338`
+      // por outro assento enquanto esta PR estava aberta. As quatro respondem 501
+      // e estão em `SEM_HANDLER_AINDA`.
+    ).toBe(45)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -695,8 +727,13 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      'ListDeliveries',
       'ListEmployeeCommissionTiers',
       'ListEmployees',
+      // SEGUNDA rodada de dívida herdada: recebimento (G3, api#122), separação e
+      // entrega (G4, api#120) e o ÍNDICE de preço — a metade VENDA do próprio G9,
+      // publicada pela `web#338` por outro assento. As quatro respondem 501.
+      'ListGoodsReceipts',
       'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',
@@ -704,6 +741,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
+      'ListPickingQueue',
+      'ListPriceIndexes',
       'ListProducts',
       'ListPurchaseOrders',
       'ListPurchaseRequests',

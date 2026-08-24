@@ -603,19 +603,49 @@ describe('8. nada disso sai pela API — e é o efeito desejado', () => {
       }
     }
 
+    // **A FASE A CHEGOU** — `web#342`, sincronizada pela api#184 (trilho de
+    // preço) em 2026-08-24. O tripwire disparou como foi desenhado para
+    // disparar, e o que ele descobriu está aqui, literal:
+    const DA_FASE_A = [
+      'GET /api/orders/{id}/fulfillment (GetOrderFulfillment)',
+      'POST /api/orders/{id}/items/{lineNumber}/release (ReleaseOrderItem)',
+      'POST /api/orders/{id}/items/{lineNumber}/pick (PickOrderItem)',
+      'GET /api/picking-queue (ListPickingQueue)',
+      'GET /api/deliveries (ListDeliveries)',
+      'POST /api/deliveries (CreateDelivery)',
+      'GET /api/deliveries/{id} (GetDelivery)',
+      'POST /api/deliveries/{id}/items (AddDeliveryItem)',
+      'POST /api/deliveries/{id}/close (CloseDelivery)',
+      'POST /api/deliveries/{id}/cancel (CancelDelivery)',
+    ]
+
+    // O caso MUDOU DE SINAL, e continua sendo o mesmo tripwire: antes cobrava a
+    // ausência, agora cobra que o que apareceu seja EXATAMENTE o que já tem dono
+    // declarado. Operação nova de entrega que o front publicar amanhã reprova
+    // aqui de novo — e é o comportamento desejado, porque ela nasceria sem
+    // ninguém para implementá-la.
+    //
+    // **As dez estão declaradas como dívida em `AINDA_SEM_HANDLER`
+    // (`tests/cobertura-do-contrato.test.ts`), `PENDENTES`
+    // (`inventario-de-501`) e nas irmãs, com dono api#120.** Não foram
+    // implementadas aqui de propósito: quem sincroniza o contrato paga a
+    // DECLARAÇÃO, não o módulo do trilho alheio.
+    //
+    // Quando a api#120 ligar as rotas, este caso fica vermelho pedindo a remoção
+    // da lista acima — e aí valem os quatro passos que a mensagem antiga listava:
+    // handler no mapa de `servidor.ts`, linha na matriz de `classificacao.ts`, a
+    // permissão `venda:liberar-entrega` (hoje sem caminho que a exija) e os
+    // campos `quantityReleased/Picked/Delivered` no DTO — momento em que o caso
+    // seguinte, que cobra que eles NÃO saem, também muda de sinal.
     expect(
-      achadas,
+      achadas.sort(),
       [
-        'A FASE A chegou. Falta ligar o módulo `src/modules/entrega/` às rotas:',
-        '  1. handler no mapa de `src/core/http/servidor.ts` (sem ele: 501 em silêncio)',
-        '  2. linha na matriz de `src/core/http/classificacao.ts`',
-        '  3. a permissão `venda:liberar-entrega` em `src/core/auth/permissoes.ts`,',
-        '     que até agora era fantasia de catálogo por não ter caminho que a exigisse',
-        '  4. os campos `quantityReleased/Picked/Delivered` no DTO, e este arquivo',
-        '     deixa de cobrar que eles NÃO saem',
+        'Operação de separação/entrega no contrato que não está na lista deste caso.',
+        'Ou ela é nova (declare-a em `AINDA_SEM_HANDLER` e acrescente aqui, com dono),',
+        'ou a api#120 a implementou (tire-a das duas listas, no mesmo commit).',
         `Achadas: ${achadas.join(', ')}`,
       ].join('\n'),
-    ).toEqual([])
+    ).toEqual([...DA_FASE_A].sort())
   })
 
   it('`GET /api/orders/{id}` NÃO devolve o progresso físico', async () => {

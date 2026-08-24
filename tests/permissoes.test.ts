@@ -236,6 +236,12 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   // preco. Dono: api#118.
   '/api/commissions',
   '/api/technical-reserves',
+  // Segunda rodada de divida herdada nesta PR — ver `classificacao.ts`.
+  '/api/goods-receipts',
+  '/api/picking-queue',
+  '/api/deliveries',
+  '/api/price-indexes',
+  '/api/table-prices',
 ]
 
 /**

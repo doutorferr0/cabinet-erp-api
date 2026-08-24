@@ -99,6 +99,31 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
+  // SEGUNDA rodada de divida herdada nesta PR: o front mergeou tres PRs
+  // enquanto o CI rodava — recebimento (G3, api#122), separacao/entrega (G4,
+  // api#120) e o INDICE de preco, que e a metade VENDA do proprio G9 e saiu
+  // por outro assento. Nenhuma tem modulo aqui. Ver a PR para a medicao.
+  'ListGoodsReceipts',
+  'CreateGoodsReceipt',
+  'GetGoodsReceipt',
+  'UpdateGoodsReceipt',
+  'CheckGoodsReceipt',
+  'PostGoodsReceipt',
+  'GetOrderFulfillment',
+  'ReleaseOrderItem',
+  'PickOrderItem',
+  'ListPickingQueue',
+  'ListDeliveries',
+  'CreateDelivery',
+  'GetDelivery',
+  'AddDeliveryItem',
+  'CloseDelivery',
+  'CancelDelivery',
+  'ListPriceIndexes',
+  'CreatePriceIndex',
+  'UpdatePriceIndex',
+  'ListVariantTablePrices',
+  'ReplaceVariantTablePrices',
   // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR e
   // NAO deste trilho: o front publicou as seis familias depois da web#335, e
   // quem sincroniza paga a declaracao. As tabelas ja existem (`0044`) — o que
