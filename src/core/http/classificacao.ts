@@ -134,6 +134,14 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // vende, e separá-las daria a impressão de que uma é mais barata que a outra.
   ['/api/payment-terms', 'pagamento:gerenciar'],
   ['/api/installment-policy', 'pagamento:gerenciar'],
+  // O perfil de CUSTO do fornecedor. Mesma família de "quem decide o que a casa
+  // pode oferecer" das duas de cima, com permissão própria — ver
+  // `permissoes.ts`. A LEITURA (listar, detalhar e SIMULAR) não passa por aqui:
+  // quem tem vínculo lê tudo da empresa, e é para isso que `Visualizador`
+  // existe. `SimulateCostProfile` é `POST` e não escreve nada, então esconder a
+  // simulação atrás da permissão de escrita negaria a conta a quem pode ver o
+  // preço — sem esconder o preço.
+  ['/api/cost-profiles', 'custo:gerenciar'],
 
   // Operacional de venda.
   ['/api/quotes', 'orcamento:editar'],

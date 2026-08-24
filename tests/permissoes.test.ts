@@ -220,6 +220,16 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/purchase-orders',
   '/api/purchase-requests',
   '/api/purchases',
+  // PERFIL DE CUSTO (G9, api#114). Nasce FECHADA e **fica**, e aqui isso é
+  // decisão e não inércia: a cascata de descontos do fornecedor é o que decide a
+  // margem de toda venda dele, e errar um dígito não aparece em tela nenhuma —
+  // aparece no fim do mês. `custo:gerenciar` não entra em template de fábrica
+  // pelo mesmo critério de `pagamento:gerenciar`; `Proprietário` e
+  // `Administrador` alcançam por `grants_all`.
+  //
+  // A LEITURA (listar, detalhar e SIMULAR) não passa por esta coluna: quem tem
+  // vínculo lê tudo da empresa, e é para isso que `Visualizador` existe.
+  '/api/cost-profiles',
 ]
 
 /**

@@ -133,6 +133,22 @@ export const PERMISSOES = [
   // `grants_all`, e `Operação completa` vende sem redesenhar a política de
   // crédito da casa.
   'pagamento:gerenciar',
+  // O CUSTO do fornecedor: a cascata de descontos, IPI, frete e encargos que
+  // decide de onde sai a margem (`/api/cost-profiles`, trilho G9).
+  //
+  // Não é `parceiros:editar` nem `produtos:editar`, e a separação tem
+  // consequência medível: errar um dígito na cascata não aparece em tela de
+  // venda nenhuma — o pedido sai com o preço de sempre e a margem some no fim do
+  // mês. É o mesmo critério que separou `pagamento:gerenciar` de
+  // `orcamento:editar`: quem escolhe a condição num documento faz o dia a dia;
+  // quem MUDA a condição muda o que todo mundo pode oferecer.
+  //
+  // Nenhum template de fábrica a concede. `Proprietário` e `Administrador`
+  // alcançam por `grants_all`, e `Operação completa` vende sem renegociar com o
+  // fornecedor. Conceder a um template exigiria migração dando poder novo a todo
+  // `operator-full` de produção — e isso não é efeito colateral de implementar
+  // handler.
+  'custo:gerenciar',
   // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
   // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
   // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.

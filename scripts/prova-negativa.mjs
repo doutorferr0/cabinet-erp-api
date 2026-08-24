@@ -366,8 +366,31 @@ const MODOS = [
   // política — que é exatamente o que a sabotagem desliga.
   //
   // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
-  { modo: 'rls-off', piso: 62 },
-  { modo: 'sem-force', piso: 88 },
+  // Re-medido em 24/08/2026, com a `0090` (perfil de custo, trilho G9): 62 → 65 e
+  // 88 → 92. **Quatro casos novos, +3 num modo e +4 no outro — e a ASSIMETRIA é
+  // a parte que ensina.**
+  //
+  // Três dos quatro são eixos de POLÍTICA e sobem nos dois modos: leitura
+  // (`USING` do SELECT) · gravar em nome da outra (`WITH CHECK` do INSERT) ·
+  // editar o desconto alheio (`USING` do UPDATE).
+  //
+  // O quarto mede `GRANT`, não política: `cost_profiles` não concede `DELETE` a
+  // `cabinet_app` — perfil se DESATIVA, e o contrato não publica `DELETE` em
+  // caminho nenhum (§9, padrão 8). Sob `rls-off` ele continua VERDE, porque
+  // desligar política não devolve privilégio que nunca foi concedido; sob
+  // `sem-force` ele cai, porque ali a aplicação conecta como dono do schema e o
+  // dono apaga. É a mesma assimetria dos casos de FK composta, com outra causa —
+  // e ler +3/+4 como perda de cobertura seria o erro que o piso existe para
+  // impedir.
+  //
+  // **Medido DUAS vezes, e o segundo número é o que vale.** Antes do rebase, com
+  // a `main` na `0080`, dava 58 → 61 e 84 → 88; depois do rebase (a `#177`
+  // trouxe `payment_term_group_adjustments`), a base subiu para 62/88 e o total
+  // foi para 65/92. O DELTA se manteve, a soma não: quem tivesse somado +3/+4 ao
+  // número velho teria escrito 61/88 e o CI ficaria vermelho sem ninguém
+  // entender por quê. O piso é serial — quem rebaseia, re-mede.
+  { modo: 'rls-off', piso: 65 },
+  { modo: 'sem-force', piso: 92 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

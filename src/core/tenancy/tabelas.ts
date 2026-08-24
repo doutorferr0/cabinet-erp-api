@@ -285,6 +285,15 @@ export const TABELAS_POR_EMPRESA = [
   'cash_transfers',
   'treasury_closings',
   'cash_movements',
+  // O PERFIL DE CUSTO do fornecedor (`0090`, trilho G9). Por empresa e não pelo
+  // grupo, ao contrário de `product_suppliers`: a cascata de descontos É a
+  // negociação, e a mesma rede negocia diferente em cada loja. Um perfil
+  // compartilhado deixaria a empresa A editar a margem da B com um `UPDATE` que
+  // política nenhuma recorta — vazamento pelo lado da ESCRITA.
+  //
+  // FK SIMPLES para `partners`, que é do grupo e não tem `tenant_id` para levar
+  // junto: a regra da chave composta vale entre tabelas que TÊM a coluna.
+  'cost_profiles',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

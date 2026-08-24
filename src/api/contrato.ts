@@ -1846,6 +1846,370 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cost-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os perfis de custo da empresa ativa — a metade de COMPRA da formação de preço (`Custo` do legado).
+         *
+         *     Empresa ativa vazia devolve `{rows: [], total: 0}`, como toda listagem deste contrato: aqui a empresa vem da sessão, e "sem empresa" é o operador recém-criado, não erro do cliente.
+         */
+        get: operations["ListCostProfiles"];
+        put?: never;
+        /**
+         * @description Proposto. Cria um perfil de custo para um fornecedor da empresa ativa.
+         *
+         *     **Permissão: `custo:gerenciar`.** Não é `parceiros:editar` nem `produtos:editar`, e a separação tem consequência: a cascata de descontos é o que decide a margem de TODA venda daquele fornecedor, e errar um dígito aqui não aparece em nenhuma tela de venda — aparece no fim do mês. Mesma linha de corte que separou `pagamento:gerenciar` de `orcamento:editar`.
+         *
+         *     409 `codigo-ja-cadastrado` quando o fornecedor já tem perfil com este nome na empresa.
+         */
+        post: operations["CreateCostProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cost-profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. Um perfil de custo. Sem empresa ativa é **409** `sem-empresa-ativa` — detalhe por id exige empresa, ao contrário da listagem. */
+        get: operations["GetCostProfile"];
+        /**
+         * @description Proposto. Substitui o perfil INTEIRO. Campo omitido volta ao padrão — não conserva o que estava lá.
+         *
+         *     **É também o caminho da desativação** (`active: false`): não há `DELETE` neste contrato, e perfil de custo é o caso em que a regra mais se paga — ver `CostProfileDto.active`.
+         *
+         *     **O fornecedor pode ser trocado**, e isso é escrita normal: o perfil é a condição comercial, e ela migra quando o cadastro do fornecedor é consolidado. O que não muda é a empresa.
+         */
+        put: operations["UpdateCostProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cost-profiles/{id}/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Roda a cascata de custo de UM item sob este perfil e devolve a decomposição — e o lucro, quando a venda líquida vem junto.
+         *
+         *     **É `POST` e não `GET` com query.** São dezoito parcelas de entrada e saída, e a decomposição não é cacheável nem endereçável: o mesmo perfil com outro preço de tabela é outra resposta. `POST` também deixa a operação fora da whitelist de ordenação e paginação, que não significam nada aqui.
+         *
+         *     **Não grava nada.** É cálculo puro sobre o perfil — nenhuma linha de `audit_log` nasce daqui, porque não há mutação a rastrear. A permissão é a de LEITURA da família: quem tem vínculo na empresa simula.
+         *
+         *     O custo sai **sem ICMS** (`excludesIcms: true`); ver `CostSimulationDto`.
+         */
+        post: operations["SimulateCostProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. **Quem participa deste pedido** — atendentes e profissionais, com o percentual e as faixas CONGELADOS nele.
+         *
+         *     É sub-recurso e não campo do documento porque a participação tem vida própria depois da emissão: ela é transferida (`POST .../professional`), congela cadastro que muda depois, e é a origem do que a apuração paga. Ler tudo junto no `GET` do pedido faria a tela de venda carregar dinheiro de comissão em toda abertura.
+         *
+         *     **A grade da aba Participação chega em uma requisição**, com as faixas embutidas em cada linha — ver `OrderParticipantDto.tiers`.
+         */
+        get: operations["ListOrderParticipants"];
+        /**
+         * @description Proposto. Substitui a grade de participação INTEIRA. Linha que não vier no corpo é linha removida.
+         *
+         *     **Papel: `admin` ou superior, e é INTERINO** — mesma linha de corte de `/api/payment-terms`. Quem edita participação decide quanto sai do caixa da empresa para quem indicou a venda, e o erro só aparece no fechamento, quando o título já nasceu. Vira permissão nomeada quando o modelo por AÇÃO (api#84) entregar; até lá o papel é o piso, porque a matriz é por papel.
+         *
+         *     **O que o servidor faz com cada linha, e é a regra do congelamento:**
+         *
+         *     - linha COM `id` conhecido — mesma participação: as faixas já congeladas nela FICAM, e muda só o que este corpo traz;
+         *     - linha SEM `id` — nova: o servidor copia para dentro dela as faixas do PERFIL da pessoa (`/api/employees/{id}/commission-tiers` ou `/api/partners/{id}/commission-tiers`) como elas estão HOJE, e daí em diante elas são deste documento;
+         *     - linha ausente — removida, com as faixas dela.
+         *
+         *     A cópia é atômica com a criação da linha: perfil que mude no meio da gravação não deixa o documento com metade de cada versão.
+         *
+         *     ---
+         *
+         *     **As recusas, e nenhuma apara em silêncio** (400 com `fields[]` apontando `participants.<n>.<campo>`):
+         *
+         *     1. `role` sem a pessoa dele, ou com as duas (`employeeId` **e** `partnerId`). Participação que a apuração não sabe pagar.
+         *     2. `partnerId` de parceiro **sem o papel `professional`** — mesma recusa de `TransferProfessionalRequest`.
+         *     3. Duas linhas do MESMO papel com `isPrincipal: true`. Dois principais não significam nada; a recusa é mais restrita que o legado nos dois papéis, de propósito, e o risco que ela cria é de ETL — documento antigo com dois `Principal = 1` bate aqui.
+         *     4. A mesma pessoa duas vezes no mesmo papel.
+         *     5. `percent` fora de `0`–`1000000`.
+         *     6. `id` que não é participação DESTE pedido.
+         *
+         *     **Não há recusa por SOMA dos percentuais, e a ausência é medida e não esquecimento:** o legado não tem essa restrição em `VendaAtendente` nem em `VendaIndicacao` — `Porcentagem` é coluna por linha, sem `CHECK` de conjunto —, e três atendentes com 100% cada é dado que existe lá. Fixar um teto aqui recusaria dado real na importação. Fica declarado como PONTO ABERTO: o caso real conferido do trilho responde se a soma tem significado, e se tiver, a regra entra por PR neste contrato.
+         *
+         *     **409 quando a grade tenta trocar o profissional PRINCIPAL** (`urn:cabinet:erro:profissional-exige-transferencia`): essa troca tem data e justificativa, e quem a faz é `POST /api/orders/{id}/professional`. Acrescentar, remover ou mudar o percentual de profissional NÃO principal passa por aqui normalmente.
+         *
+         *     **409 quando a linha já virou dinheiro** (`urn:cabinet:erro:participante-ja-apurado`): participação com linha de fechamento não se remove nem muda de percentual pelo documento. O que já foi pago se corrige com fechamento novo.
+         *
+         *     **409 no pedido cancelado** (`urn:cabinet:erro:transicao-invalida`): documento encerrado não muda de participação.
+         */
+        put: operations["ReplaceOrderParticipants"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/employees/{id}/commission-tiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O PERFIL de faixas de um COLABORADOR — a comissão.
+         *
+         *     É o cadastro que diz quanto a pessoa COSTUMA ganhar. O que ela ganhou num documento está congelado lá, e não aqui — ver `OrderParticipantTierDto`.
+         *
+         *     **A faixa GERAL é a linha de `productGroupId` nulo**, e é ela que vira o percentual do participante quando a pessoa entra num documento. Perfil sem nenhuma faixa é lista vazia, e significa "ainda não configurado": a pessoa participa e a apuração não acha percentual.
+         */
+        get: operations["ListEmployeeCommissionTiers"];
+        /**
+         * @description Proposto. Substitui o perfil de faixas de um colaborador INTEIRO. Faixa que não vier é faixa removida.
+         *
+         *     **Papel: `admin` ou superior, e é INTERINO** — pelo motivo de `ReplaceOrderParticipants`: é o número que decide quanto sai do caixa.
+         *
+         *     **Mudar o perfil NÃO reescreve documento já gravado.** Cada participação carrega a cópia das faixas que valiam quando ela nasceu; o que muda aqui vale da PRÓXIMA participação em diante. É o que o legado faz ao copiar `IndicacaoGrupProd` para `VendaIndicacaoGrupProd` — e a razão de a segunda ter 30× as linhas da primeira. A alternativa (ler o perfil na hora de apurar) faria o relatório do mês passado mudar de valor sozinho.
+         *
+         *     **O desconto que reduz o ganho do colaborador é o mesmo mecanismo, e o legado o escreve por extenso:** `Venda.Ven_DescGanhoVenda` é preenchida a partir de `Ven_DescontoPorc` (`update venda set Ven_DescGanhoVenda = Ven_DescontoPorc …`). É o análogo interno da faixa do profissional — quanto mais desconto, menor o ganho.
+         *
+         *     ---
+         *
+         *     **As recusas** (400 com `fields[]` apontando `tiers.<n>.<campo>`):
+         *
+         *     1. Duas faixas com a MESMA condição — mesmo `productGroupId` (nulo inclusive), mesmo `operator` e mesmo `discountPercent`. Condição repetida com percentuais diferentes faz o cálculo depender da ordem de leitura, que é o defeito que ninguém reproduz.
+         *     2. `productGroupId` que não é um `catalog-lookups` **ativo** de kind `GRUPO_PRODUTO`. Id de outro `kind` é 400 e não 404: o que está errado é o campo do corpo.
+         *     3. `percent` ou `discountPercent` fora de `0`–`1000000`.
+         *     4. `id` que não é faixa DESTA pessoa.
+         *
+         *     `operator` fora do vocabulário é barrado pelo schema, antes do handler — é o que o vocabulário fechado existe para fazer.
+         */
+        put: operations["ReplaceEmployeeCommissionTiers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/partners/{id}/commission-tiers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O PERFIL de faixas de um PROFISSIONAL EXTERNO — a participação/Reserva Técnica.
+         *
+         *     É o cadastro que diz quanto a pessoa COSTUMA ganhar. O que ela ganhou num documento está congelado lá, e não aqui — ver `OrderParticipantTierDto`.
+         *
+         *     **A faixa GERAL é a linha de `productGroupId` nulo**, e é ela que vira o percentual do participante quando a pessoa entra num documento. Perfil sem nenhuma faixa é lista vazia, e significa "ainda não configurado": a pessoa participa e a apuração não acha percentual.
+         */
+        get: operations["ListPartnerCommissionTiers"];
+        /**
+         * @description Proposto. Substitui o perfil de faixas de um profissional externo INTEIRO. Faixa que não vier é faixa removida.
+         *
+         *     **Papel: `admin` ou superior, e é INTERINO** — pelo motivo de `ReplaceOrderParticipants`: é o número que decide quanto sai do caixa.
+         *
+         *     **Mudar o perfil NÃO reescreve documento já gravado.** Cada participação carrega a cópia das faixas que valiam quando ela nasceu; o que muda aqui vale da PRÓXIMA participação em diante. É o que o legado faz ao copiar `IndicacaoGrupProd` para `VendaIndicacaoGrupProd` — e a razão de a segunda ter 30× as linhas da primeira. A alternativa (ler o perfil na hora de apurar) faria o relatório do mês passado mudar de valor sozinho.
+         *
+         *     **Parceiro sem o papel `professional` é 400**: perfil de participação só existe para quem indica venda.
+         *
+         *     ---
+         *
+         *     **As recusas** (400 com `fields[]` apontando `tiers.<n>.<campo>`):
+         *
+         *     1. Duas faixas com a MESMA condição — mesmo `productGroupId` (nulo inclusive), mesmo `operator` e mesmo `discountPercent`. Condição repetida com percentuais diferentes faz o cálculo depender da ordem de leitura, que é o defeito que ninguém reproduz.
+         *     2. `productGroupId` que não é um `catalog-lookups` **ativo** de kind `GRUPO_PRODUTO`. Id de outro `kind` é 400 e não 404: o que está errado é o campo do corpo.
+         *     3. `percent` ou `discountPercent` fora de `0`–`1000000`.
+         *     4. `id` que não é faixa DESTA pessoa.
+         *
+         *     `operator` fora do vocabulário é barrado pelo schema, antes do handler — é o que o vocabulário fechado existe para fazer.
+         */
+        put: operations["ReplacePartnerCommissionTiers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/technical-reserves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os lançamentos de Reserva Técnica da empresa ativa — `Reserva_tecnica` do legado.
+         *
+         *     **Não publica `filters` de propósito**, pela razão de `/api/stock-locations`: os recortes que a tela precisa (pedido, profissional, situação) já são parâmetros nomeados, e o filtro estruturado aqui seria parâmetro sem consumidor, cobrando whitelist dos dois lados.
+         */
+        get: operations["ListTechnicalReserves"];
+        put?: never;
+        /**
+         * @description Proposto. Lança a Reserva Técnica de um profissional sobre um pedido — e o VALOR é do servidor.
+         *
+         *     **Papel: `admin` ou superior, e é INTERINO** — pelo motivo de `ReplaceOrderParticipants`.
+         *
+         *     O servidor apura sobre a participação CONGELADA no documento: a faixa cujo `operator` casa com o desconto do pedido decide o percentual por grupo, o percentual geral vale para o resto e para serviço, e a devolução é abatida da base antes da conta (`FrmRT.Qrydevolucao` desconta `DevolucaoProduto` por grupo — fechamento que a ignorasse pagaria a mais). O resultado sai quebrado em `productCents` e `serviceCents`, como o legado quebra em `Ret_tec_luminaria`/`_materiais`/`_servico`.
+         *
+         *     **Recusas:**
+         *
+         *     - pedido cancelado é 409 (`urn:cabinet:erro:transicao-invalida`) — venda desfeita não paga indicação;
+         *     - pedido SEM participação deste profissional é 409 (`urn:cabinet:erro:transicao-invalida`): não há sobre o que apurar, e inventar uma participação aqui seria pagar quem o documento não diz que indicou;
+         *     - parceiro sem o papel `professional` é 400 apontando o campo;
+         *     - o par (pedido, profissional) já com reserva ATIVA é 409 (`urn:cabinet:erro:reserva-ja-lancada`) — lançar de novo duplicaria o que o fechamento vai pagar.
+         */
+        post: operations["CreateTechnicalReserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/technical-reserves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Cancela um lançamento de Reserva Técnica.
+         *
+         *     **Cancela, não apaga** — `Ret_situacao` do legado, e a mesma regra do documento de venda: o que existiu continua legível.
+         *
+         *     **409 quando a reserva já virou linha de fechamento** (`urn:cabinet:erro:participante-ja-apurado`): cancelar o que já foi pago deixaria um título no contas a pagar sem origem. A correção é fechamento novo.
+         *
+         *     Reserva já cancelada é 409 (`urn:cabinet:erro:transicao-invalida`) — cancelar duas vezes não é idempotência, é sinal de que quem pediu está vendo outra tela.
+         */
+        post: operations["CancelTechnicalReserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/commissions/earnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. **A APURAÇÃO** — o que cada pessoa ganhou no período, calculado no servidor sobre documento fechado. É consulta: nada aqui grava.
+         *
+         *     **O eixo do período é a CONCLUSÃO do projeto, e não a data de fechamento da venda.** A função do legado que responde esta pergunta (`VendaAnoAtendente`, `rotinas.sql:2253`) recorta por `Ven_DataConclusao`; `Ven_DataFechaVenda` é outra coisa. Trocar os dois mudaria de mês o ganho de todo projeto longo.
+         *
+         *     **A devolução entra pela competência de CAIXA**, também medido no legado: ela abate a base no mês em que o dinheiro voltou, não no da venda.
+         *
+         *     **A fórmula do legado NÃO foi portada, e a decisão está documentada:** `Emp_Codigo = 1` está FIXO no código de lá (defeito, não regra — aqui a empresa é a da sessão), o eixo `@Desconto='N'` nunca chegou a ser implementado, e o guard `IF @VLProjeto = NULL` está quebrado em SEIS funções (`= NULL` nunca é verdadeiro com `ANSI_NULLS ON`), devolvendo `NULL` onde deveria devolver zero. O que foi portado é o EIXO e a base, não a aritmética.
+         *
+         *     **Publica paginação porque a lista é por PARTICIPAÇÃO** — um mês com 300 pedidos e dois participantes cada dá 600 linhas —, e `summary` traz os totais do período INTEIRO, não os da página: somar a página daria o total de 20 registros com cara de total do mês.
+         */
+        get: operations["GetCommissionEarnings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/commissions/closings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os fechamentos de comissão da empresa ativa — `FechamentoComissao` do legado.
+         *
+         *     **Um fechamento por período**, e a listagem é o que a tela consulta antes de fechar outro: período que já tem fechamento recusa em 409, e ver a lista evita o gesto.
+         */
+        get: operations["ListCommissionClosings"];
+        put?: never;
+        /**
+         * @description Proposto. **FECHA o período** — o passo em que participação apurada vira dinheiro.
+         *
+         *     **Papel: `admin` ou superior, e é INTERINO** — este é o gesto que gera título no contas a pagar. Vira permissão nomeada quando o modelo por AÇÃO (api#84) entregar.
+         *
+         *     **A idempotência é do BANCO, e a chave é a do legado.** Cada linha gravada carrega o par (`sourceType`, `sourceId`) — o mesmo papel do par (tipo de documento RESERVADO, id do lançamento) que o Softlux usa em `contas_apagar` com `Tpd_codigo = 1004` e `Ctp_cod_documento = Reserva_tecnica.Ret_codigo`. A unicidade **não inclui o fechamento**, de propósito: fosse por fechamento, refechar o mesmo mês com datas um dia diferentes pagaria tudo de novo e cada duplicata seria legítima. Conferir antes de inserir não resolveria — entre a consulta e a gravação cabe outro pedido; quem responde é a chave.
+         *
+         *     **Dois desfechos bem-sucedidos, e nenhum é erro** — ver `CommissionClosingResultDto`. Período sem ganho responde `nothing-to-close` e **não grava**: fechamento vazio travaria o período para quando o lançamento atrasado entrasse.
+         *
+         *     **Recusas:**
+         *
+         *     - período que já tem fechamento é 409 (`urn:cabinet:erro:periodo-ja-fechado`), com o `detail` dizendo quando fechou;
+         *     - alguma origem do período JÁ paga em outro fechamento é 409 (`urn:cabinet:erro:origem-ja-paga`), e **nada é gravado** — a transação inteira volta. `detail` diz qual origem, porque a saída é ajustar o período, não insistir;
+         *     - `periodEnd` anterior a `periodStart` é 400 apontando o campo.
+         */
+        post: operations["CreateCommissionClosing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/commissions/closings/{id}/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As LINHAS de um fechamento — quem recebeu, por qual fato, sobre qual base.
+         *
+         *     **Append-only e imutáveis**: não há escrita nesta coleção, aqui nem em lugar nenhum. Linha de fechamento é o registro de que alguém foi pago, e correção se faz com fechamento novo — mesmo regime do `audit_log`.
+         *
+         *     É sub-recurso e não campo do fechamento porque a coleção é grande: um mês de operação real tem centenas de linhas, e a listagem de fechamentos carregaria todas elas a cada abertura da tela.
+         */
+        get: operations["ListCommissionClosingEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2334,6 +2698,11 @@ export interface components {
          *     | `urn:cabinet:erro:item-ja-em-ordem` | 409 | `Item já está em uma ordem` | a linha de pedido de compra apontada já foi levada por outra ordem, ou o pedido que se tenta reescrever tem linha nesse estado — é a corrida entre dois compradores montando ordem ao mesmo tempo |
          *     | `urn:cabinet:erro:ordem-ja-enviada` | 409 | `Ordem já enviada` | a ordem de compra já saiu para o fornecedor e não se reescreve nem se reenvia; o que muda a partir dali é data, por reagendamento |
          *     | `urn:cabinet:erro:fornecedor-divergente` | 409 | `Fornecedor divergente` | alguma linha da ordem vem de um pedido cujo item é de outro fornecedor — a ordem é de UM fornecedor por definição |
+         *     | `urn:cabinet:erro:periodo-ja-fechado` | 409 | `Período já fechado` | pedir o fechamento de um período que já tem um. `detail` diz quando fechou. Sem a URN o operador repete o gesto achando que o primeiro não pegou — mesmo papel de `pedido-ja-convertido`, que é o precedente |
+         *     | `urn:cabinet:erro:origem-ja-paga` | 409 | `Origem já paga` | alguma origem do período JÁ foi paga em OUTRO fechamento, e nada é gravado. Acontece quando dois períodos se sobrepõem — refechar com datas um dia diferentes pagaria tudo de novo, e cada pagamento duplicado seria legítimo para quem só olhasse o fechamento. `detail` diz qual origem, porque a saída é ajustar o período, não insistir |
+         *     | `urn:cabinet:erro:participante-ja-apurado` | 409 | `Participação já apurada` | remover ou mexer no percentual de uma participação que já virou linha de fechamento. O que já foi pago não se reescreve pelo documento — a saída é fechamento novo |
+         *     | `urn:cabinet:erro:profissional-exige-transferencia` | 409 | `Troca de profissional exige transferência` | trocar o profissional PRINCIPAL pela grade de participação. A troca tem DATA e justificativa, e a comissão pergunta por elas: quem a faz é `POST /api/orders/{id}/professional`. Pela grade, a vigência seria reescrita sem ninguém dizer — mesma razão de o `PUT` do pedido não mover `professionalId` |
+         *     | `urn:cabinet:erro:reserva-ja-lancada` | 409 | `Reserva técnica já lançada` | o par (pedido, profissional) já tem reserva ativa. Lançar de novo duplicaria o que o fechamento vai pagar; a saída é cancelar a existente e lançar outra |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
          *
@@ -2342,7 +2711,7 @@ export interface components {
          *     **Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:periodo-ja-fechado" | "urn:cabinet:erro:origem-ja-paga" | "urn:cabinet:erro:participante-ja-apurado" | "urn:cabinet:erro:profissional-exige-transferencia" | "urn:cabinet:erro:reserva-ja-lancada" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -6216,6 +6585,1016 @@ export interface components {
             discountPercent: number;
             /** Format: int32 */
             surchargePercent: number;
+        };
+        /**
+         * @description Proposto. O PERFIL DE CUSTO de um fornecedor — `Custo` do legado (40 colunas, 385 linhas na operação real), a metade de COMPRA da formação de preço.
+         *
+         *     **É por FORNECEDOR e por EMPRESA.** Por fornecedor porque é a negociação com ele que define a cascata de descontos; por empresa porque a mesma rede negocia diferente em cada loja. O mesmo fornecedor pode ter mais de um perfil (`name`) — o legado tem "ILUMINAR", "ILUMINAR ESPECIAL" e "ILUMINAR PREÇO 2" no mesmo cadastro, e são condições comerciais distintas, não duplicatas.
+         *
+         *     **O que este schema NÃO publica, e não é esquecimento:** `Cus_TributacaoICMS` e os seis campos que dependem dele (`Cus_Icms`, `Cus_IcmsDestino`, `Cus_MargValAgreg`, `Cus_ICMSDifAlqIPI`, `Cus_STEmbalagem`, `Cus_ICMSValorCompra`). Eles ramificam o custo em **sete caminhos** — Substituição Tributária domina 317 dos 385 perfis reais —, e qual deles reproduzir é decisão de CONTADOR, ainda pendente. Publicá-los agora congelaria no contrato uma conta que ninguém decidiu; a simulação deste trilho devolve o custo **sem imposto de ICMS** e diz isso no campo.
+         *
+         *     Também fora: `Cus_Importacao`/`Cus_Cambio` (mudam a base da VENDA, e venda é o outro trilho) e os nove campos de valor na nota do fornecedor (`Cus_TpVlNFo` + os oito `Cus_NFo*`), que dependem do ICMS para significar alguma coisa.
+         */
+        CostProfileDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O fornecedor (`partners` com `isSupplier`), dono da negociação.
+             */
+            supplierId: string;
+            /** @description Nome do fornecedor, para a grade não precisar de uma segunda consulta. */
+            supplierName: string;
+            /** @description O nome da condição comercial (`Cus_Nome`). Único dentro do fornecedor na empresa — nome repetido é 409 `codigo-ja-cadastrado`. */
+            name: string;
+            /**
+             * @description `Cus_situacao` do legado (`char(1)`, `A` nos 385 perfis). Os 385 estão ativos.
+             *
+             *     **Perfil não se apaga — este contrato não tem `DELETE` em lugar nenhum** (§9 padrão 8), e aqui a razão é forte: enquanto o perfil existir, dá para reler COMO o preço de um item foi formado. Apagado, a decomposição de todo orçamento que ele precificou vira número sem procedência.
+             */
+            active: boolean;
+            /**
+             * Format: int32
+             * @description Primeiro desconto da cascata do fornecedor (`Cus_desconto1`), aplicado sobre o preço de TABELA.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            discount1Percent: number;
+            /**
+             * Format: int32
+             * @description Segundo desconto, aplicado sobre o que **sobrou** do primeiro — a cascata é sequencial, nunca somada. 20% + 10% em cascata é 28%, não 30%.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            discount2Percent: number;
+            /**
+             * Format: int32
+             * @description Terceiro desconto da cascata, sobre o resto dos dois anteriores.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            discount3Percent: number;
+            /**
+             * Format: int32
+             * @description Quarto desconto da cascata, sobre o resto dos três anteriores.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            discount4Percent: number;
+            /**
+             * Format: int32
+             * @description IPI do fornecedor (`Cus_IPI`), sobre o líquido da cascata.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            ipiPercent: number;
+            /**
+             * Format: int32
+             * @description Embalagem (`Cus_Embalagens`), sobre o líquido da cascata.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            packagingPercent: number;
+            /**
+             * Format: int32
+             * @description Encargo financeiro (`Cus_Financeira`) — incide sobre **líquido + embalagem + IPI**, não sobre o líquido puro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            financialPercent: number;
+            /**
+             * Format: int32
+             * @description Frete (`Cus_Frete`). A BASE depende de `freightInPurchase`: dentro da compra incide sobre o líquido; fora, sobre líquido + embalagem + IPI + financeiro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            freightPercent: number;
+            /**
+             * Format: int32
+             * @description Outras despesas (`Cus_outros`), sobre líquido + embalagem + IPI + financeiro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            otherPercent: number;
+            /**
+             * Format: int32
+             * @description Simples Nacional (`Cus_Simples`). Incide sobre a **venda líquida**, não sobre a compra — é tributo de saída entrando no custo para apurar lucro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            simplesPercent: number;
+            /**
+             * Format: int32
+             * @description Taxa de cartão (`Cus_PorcCartao`), sobre a venda líquida — mesma base do Simples.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            cardPercent: number;
+            /**
+             * Format: int32
+             * @description Custo fixo rateado (`Cus_CustoFixo`), sobre a venda líquida. É o overhead da casa cobrado por venda, não despesa da compra.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            fixedCostPercent: number;
+            /**
+             * Format: int32
+             * @description Desconto embutido no custo (`Cus_Desconto`), sobre a venda líquida — a provisão de desconto que o vendedor pode dar sem furar a margem.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            costDiscountPercent: number;
+            /**
+             * Format: int32
+             * @description Crédito de ICMS da entrada (`Cus_CreditoICMS`), abatido do líquido da cascata.
+             *
+             *     **Crédito é DADO, e a subtração é única.** A `CalcularProduto` do legado tem dois blocos que subtraem os três créditos, e eles são os ramos alternativos de `Cus_FreteemCompra` — não execução em sequência. A suspeita de subtração dupla, registrada por onze dias, está refutada contra a fonte.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            icmsCreditPercent: number;
+            /**
+             * Format: int32
+             * @description Crédito de PIS da entrada (`Cus_CreditoPIS`), abatido do líquido.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            pisCreditPercent: number;
+            /**
+             * Format: int32
+             * @description Crédito de COFINS da entrada (`Cus_CreditoCOFINS`), abatido do líquido.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            cofinsCreditPercent: number;
+            /**
+             * @description Se o frete entra no VALOR DE COMPRA (`Cus_FreteemCompra`).
+             *
+             *     Muda duas coisas de uma vez, e é por isso que é flag e não convenção: quando ligado, o frete incide sobre o líquido puro e soma no valor de compra; quando desligado, incide sobre líquido + embalagem + IPI + financeiro e fica fora da compra — entrando só no custo. O valor final do frete difere nos dois modos.
+             */
+            freightInPurchase: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description Proposto. Cria ou substitui um perfil de custo. `PUT` substitui o registro INTEIRO, como toda escrita deste contrato — campo omitido volta a zero, não conserva o valor anterior. */
+        CostProfileWriteRequest: {
+            /** Format: uuid */
+            supplierId: string;
+            name: string;
+            /** @description Ausente = `true`. Perfil nasce valendo; desativar é gesto explícito. */
+            active?: boolean;
+            /**
+             * Format: int32
+             * @description Primeiro desconto da cascata do fornecedor (`Cus_desconto1`), aplicado sobre o preço de TABELA.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            discount1Percent?: number;
+            /**
+             * Format: int32
+             * @description Segundo desconto, aplicado sobre o que **sobrou** do primeiro — a cascata é sequencial, nunca somada. 20% + 10% em cascata é 28%, não 30%.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            discount2Percent?: number;
+            /**
+             * Format: int32
+             * @description Terceiro desconto da cascata, sobre o resto dos dois anteriores.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            discount3Percent?: number;
+            /**
+             * Format: int32
+             * @description Quarto desconto da cascata, sobre o resto dos três anteriores.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            discount4Percent?: number;
+            /**
+             * Format: int32
+             * @description IPI do fornecedor (`Cus_IPI`), sobre o líquido da cascata.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            ipiPercent?: number;
+            /**
+             * Format: int32
+             * @description Embalagem (`Cus_Embalagens`), sobre o líquido da cascata.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            packagingPercent?: number;
+            /**
+             * Format: int32
+             * @description Encargo financeiro (`Cus_Financeira`) — incide sobre **líquido + embalagem + IPI**, não sobre o líquido puro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            financialPercent?: number;
+            /**
+             * Format: int32
+             * @description Frete (`Cus_Frete`). A BASE depende de `freightInPurchase`: dentro da compra incide sobre o líquido; fora, sobre líquido + embalagem + IPI + financeiro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            freightPercent?: number;
+            /**
+             * Format: int32
+             * @description Outras despesas (`Cus_outros`), sobre líquido + embalagem + IPI + financeiro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            otherPercent?: number;
+            /**
+             * Format: int32
+             * @description Simples Nacional (`Cus_Simples`). Incide sobre a **venda líquida**, não sobre a compra — é tributo de saída entrando no custo para apurar lucro.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            simplesPercent?: number;
+            /**
+             * Format: int32
+             * @description Taxa de cartão (`Cus_PorcCartao`), sobre a venda líquida — mesma base do Simples.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            cardPercent?: number;
+            /**
+             * Format: int32
+             * @description Custo fixo rateado (`Cus_CustoFixo`), sobre a venda líquida. É o overhead da casa cobrado por venda, não despesa da compra.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            fixedCostPercent?: number;
+            /**
+             * Format: int32
+             * @description Desconto embutido no custo (`Cus_Desconto`), sobre a venda líquida — a provisão de desconto que o vendedor pode dar sem furar a margem.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            costDiscountPercent?: number;
+            /**
+             * Format: int32
+             * @description Crédito de ICMS da entrada (`Cus_CreditoICMS`), abatido do líquido da cascata.
+             *
+             *     **Crédito é DADO, e a subtração é única.** A `CalcularProduto` do legado tem dois blocos que subtraem os três créditos, e eles são os ramos alternativos de `Cus_FreteemCompra` — não execução em sequência. A suspeita de subtração dupla, registrada por onze dias, está refutada contra a fonte.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            icmsCreditPercent?: number;
+            /**
+             * Format: int32
+             * @description Crédito de PIS da entrada (`Cus_CreditoPIS`), abatido do líquido.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            pisCreditPercent?: number;
+            /**
+             * Format: int32
+             * @description Crédito de COFINS da entrada (`Cus_CreditoCOFINS`), abatido do líquido.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             *
+             *     Ausente = zero.
+             */
+            cofinsCreditPercent?: number;
+            /**
+             * @description Se o frete entra no VALOR DE COMPRA (`Cus_FreteemCompra`).
+             *
+             *     Muda duas coisas de uma vez, e é por isso que é flag e não convenção: quando ligado, o frete incide sobre o líquido puro e soma no valor de compra; quando desligado, incide sobre líquido + embalagem + IPI + financeiro e fica fora da compra — entrando só no custo. O valor final do frete difere nos dois modos.
+             *
+             *     Ausente = `false`.
+             */
+            freightInPurchase?: boolean;
+        };
+        PagedResultOfCostProfileDto: {
+            rows: components["schemas"]["CostProfileDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. O que a simulação precisa saber sobre **um item**: quanto ele custa na tabela do fornecedor e, se já houver preço de venda, por quanto ele sai. */
+        CostSimulationRequest: {
+            /**
+             * Format: int64
+             * @description Preço de TABELA do item no fornecedor (`Preco_Produto.Pre_Tabela`), em centavos. É a entrada da cascata.
+             *
+             *     Viaja no corpo e não sai de um cadastro porque **ainda não existe onde guardá-lo**: `product_suppliers` publica o código e a descrição da peça no fornecedor, e o `divergido:` daquela migração declara, por escrito, que preço de compra ali não tem quem o escreva. Enquanto não tiver, quem simula informa.
+             */
+            tablePriceCents: number;
+            /**
+             * Format: int64
+             * @description A venda LÍQUIDA do item (já descontada), em centavos — de onde sai o lucro.
+             *
+             *     **É entrada, não resultado, e a separação é deliberada.** O preço de venda nasce do índice do fornecedor (`Ipr_Indice`), que é o outro trilho do módulo Preço; recalculá-lo aqui daria duas autoridades sobre o mesmo número. Ausente ou `null`: a resposta traz a decomposição da COMPRA e deixa `profitCents` nulo, porque quatro parcelas do custo (Simples, cartão, custo fixo e desconto de custo) incidem sobre a venda e sem ela valem zero — o custo sairia menor do que é.
+             */
+            netSaleCents?: number | null;
+            /**
+             * Format: int32
+             * @description Comissão INTERNA sobre a venda líquida (`Ipr_vl_com_inter`). Ausente = zero.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            internalCommissionPercent?: number;
+            /**
+             * Format: int32
+             * @description Comissão EXTERNA sobre a venda líquida (`Ipr_vl_com_exter`). Ausente = zero.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            externalCommissionPercent?: number;
+        };
+        /**
+         * @description Proposto. A decomposição do custo de um item sob um perfil, e o lucro quando a venda foi informada.
+         *
+         *     **Toda parcela vem em centavos, arredondada a duas casas — e a ordem do arredondamento é dado do legado, não escolha estética.** Medido contra os 376 índices reais: o lucro gravado bate em 357 deles quando o custo é arredondado ANTES da subtração, e em 179 quando não é. A conta é em centavos porque o legado a fazia em centavos.
+         *
+         *     **`costCents` NÃO inclui ICMS.** Os sete caminhos de `Cus_TributacaoICMS` estão fora deste trilho (ver `CostProfileDto`), e o campo `icmsCents` não existe de propósito: publicá-lo zerado faria a tela mostrar "ICMS: R$ 0,00" para 317 perfis em que ele é o maior componente do custo.
+         */
+        CostSimulationDto: {
+            /**
+             * Format: int64
+             * @description O que entrou: preço de tabela do item.
+             */
+            tablePriceCents: number;
+            /**
+             * Format: int64
+             * @description Valor do 1º desconto, sobre a tabela.
+             */
+            discount1Cents: number;
+            /**
+             * Format: int64
+             * @description Valor do 2º desconto, sobre a tabela já sem o 1º.
+             */
+            discount2Cents: number;
+            /**
+             * Format: int64
+             * @description Valor do 3º desconto, sobre o resto dos dois anteriores.
+             */
+            discount3Cents: number;
+            /**
+             * Format: int64
+             * @description Valor do 4º desconto, sobre o resto dos três anteriores.
+             */
+            discount4Cents: number;
+            /**
+             * Format: int64
+             * @description Líquido da cascata, **antes** de abater os créditos. É a base do IPI, da embalagem e dos créditos.
+             */
+            grossNetCents: number;
+            /**
+             * Format: int64
+             * @description Crédito de ICMS abatido.
+             */
+            icmsCreditCents: number;
+            /**
+             * Format: int64
+             * @description Crédito de PIS abatido.
+             */
+            pisCreditCents: number;
+            /**
+             * Format: int64
+             * @description Crédito de COFINS abatido.
+             */
+            cofinsCreditCents: number;
+            /**
+             * Format: int64
+             * @description Líquido depois dos créditos — `grossNetCents` menos os três. É a primeira parcela do custo.
+             */
+            netPurchaseCents: number;
+            /**
+             * Format: int64
+             * @description IPI, sobre `grossNetCents`.
+             */
+            ipiCents: number;
+            /**
+             * Format: int64
+             * @description Embalagem, sobre `grossNetCents`.
+             */
+            packagingCents: number;
+            /**
+             * Format: int64
+             * @description Encargo financeiro, sobre líquido + embalagem + IPI.
+             */
+            financialCents: number;
+            /**
+             * Format: int64
+             * @description Frete, na base que `freightInPurchase` decide.
+             */
+            freightCents: number;
+            /**
+             * Format: int64
+             * @description Outras despesas.
+             */
+            otherCents: number;
+            /**
+             * Format: int64
+             * @description Simples, sobre a venda líquida. Zero quando a venda não foi informada.
+             */
+            simplesCents: number;
+            /**
+             * Format: int64
+             * @description Taxa de cartão, sobre a venda líquida. Zero sem venda.
+             */
+            cardCents: number;
+            /**
+             * Format: int64
+             * @description Custo fixo rateado, sobre a venda líquida. Zero sem venda.
+             */
+            fixedCostCents: number;
+            /**
+             * Format: int64
+             * @description Desconto de custo, sobre a venda líquida. Zero sem venda.
+             */
+            costDiscountCents: number;
+            /**
+             * Format: int64
+             * @description VALOR DE COMPRA (`Pre_compra`) — o que se paga ao fornecedor: líquido + embalagem + IPI + financeiro, mais o frete quando `freightInPurchase`. Não é o custo: não carrega o que incide sobre a venda.
+             */
+            purchaseCents: number;
+            /**
+             * Format: int64
+             * @description CUSTO do item (`Pre_Custo`), sem ICMS: líquido + embalagem + IPI + financeiro + frete + outras + Simples + cartão + custo fixo + desconto de custo.
+             */
+            costCents: number;
+            /**
+             * Format: int64
+             * @description Comissão interna sobre a venda líquida.
+             */
+            internalCommissionCents: number;
+            /**
+             * Format: int64
+             * @description Comissão externa sobre a venda líquida.
+             */
+            externalCommissionCents: number;
+            /**
+             * Format: int64
+             * @description LUCRO (`Pre_Lucro`) = venda líquida − custo − comissão interna − comissão externa. `null` quando `netSaleCents` não foi informado.
+             */
+            profitCents?: number | null;
+            /**
+             * Format: int32
+             * @description MARGEM (`Pre_PorLucro`): lucro sobre a venda líquida. `null` quando não há venda informada.
+             *
+             *     Percentual com **4 casas decimais**, inteiro escalado por 10.000: `10000` = 1%, `1` = 0,0001%, `1000000` = 100%. Mesma escala de `QuoteDetailDto.discountPercent` — inteiro e não `number` porque percentual aqui multiplica dinheiro, e float empilha arredondamento em cima de centavo.
+             */
+            profitPercent?: number | null;
+            /** @description Sempre `true` neste trilho, e o campo existe para a tela poder DIZER isso ao operador em vez de deixá-lo somar um custo incompleto sem saber. Vira `false` quando a decisão do contador entrar e os sete caminhos de ICMS forem implementados. */
+            excludesIcms: boolean;
+        };
+        /**
+         * @description O OPERADOR da faixa — `ComPreCond_SimbDesc char(2)` do legado, com o vocabulário fechado.
+         *
+         *     Ele compara a faixa contra o **desconto do DOCUMENTO** (`discountPercent` do cabeçalho), não contra o da linha: é o que `sql-por-tela.sql:169` do legado mede, onde a consulta que casa `VendaIndicacaoGrupProd` com a venda puxa `Venda.Ven_DescontoPorc` na mesma instrução. Usar o desconto da linha faria a mesma venda pagar percentuais diferentes por item por dois motivos ao mesmo tempo — grupo e desconto —, e nenhuma apuração conseguiria explicar o número.
+         *
+         *     Leitura da regra: **quanto mais desconto o vendedor dá, menor a participação**. É por isso que `VendaIndicacaoGrupProd` tem 232.415 linhas para 34.136 vendas — 6,7 por (documento × pessoa). Não são "12 grupos": são VÁRIAS FAIXAS por grupo, uma por condição de desconto.
+         *
+         *     **Confiança MÉDIA nesta leitura, e está dito de propósito:** ela vem da FORMA — a PK das três tabelas do legado inclui o próprio percentual, o join puxa o desconto da venda, e a coluna irmã se chama "símbolo". Não vem do dado. O operador é DADO e não regra em código exatamente por isso: se o caso real conferido disser outra coisa, muda linha de tabela, não muda contrato.
+         *
+         *     Texto livre aqui produziria `=>` num cadastro e faixa que nunca casa em produção, sem erro nenhum na hora de gravar.
+         * @enum {string}
+         */
+        CommissionTierOperator: ">=" | "<=" | ">" | "<" | "=";
+        /**
+         * @description Proposto. Uma FAIXA de participação CONGELADA no documento — `VendaIndicacaoGrupProd` do legado (232.415 linhas, a tabela mais usada do Financeiro de lá).
+         *
+         *     **Congelada, e é a razão de ela existir separada do cadastro.** O perfil diz quanto uma pessoa COSTUMA ganhar; esta linha diz quanto ela ganhou NESTE documento. O legado faz o mesmo, e a distância entre os dois números é medida: `IndicacaoGrupProd` (o perfil) tem 7.569 linhas contra as 232.415 daqui — a cópia por documento é 30× o cadastro. Quem guardasse só o cadastro teria uma tabela pequena e um relatório que muda de valor sozinho quando alguém edita o perfil.
+         *
+         *     **Não se edita.** Ela nasce na cópia do perfil, quando a pessoa entra no documento, e daí em diante é passado — ver `OrderParticipantWriteRequest.id`.
+         */
+        OrderParticipantTierDto: {
+            /**
+             * Format: uuid
+             * @description O grupo desta faixa — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`; o mesmo id que a linha do documento carrega em `QuoteItemDto.productGroupId`.
+             *
+             *     **É o id e não o nome, pelo motivo já escrito em `QuoteItemDto`:** nome nunca foi chave, e dois grupos homônimos (ou um renomeado depois da emissão) mandariam a participação para o grupo errado sem ninguém acusar. No legado a chave é `GrupoProduto_Codigo`, código — não a descrição.
+             */
+            productGroupId: string;
+            /** @description Nome do grupo CONGELADO na emissão, pelo mesmo motivo de `QuoteGroupDiscountDto.productGroupName`: renomear o grupo no catálogo não pode reescrever apuração fechada. É o que se lê; o que se casa é o id. */
+            productGroupName: string;
+            operator: components["schemas"]["CommissionTierOperator"];
+            /**
+             * Format: int32
+             * @description O desconto CONTRA o qual o operador compara — a metade que dá sentido ao `percent`. Percentual com 4 casas decimais escaladas por 10.000: `10000` = 1%, `1000000` = 100%. Mesma unidade e mesma escala de `QuoteDetailDto.discountPercent`, e é de propósito: os dois lados da comparação precisam ser inteiros da MESMA escala, ou a comparação passa a depender de conversão.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description O percentual que esta faixa paga quando ela é a que casa. Mesma escala de `discountPercent` — `10000` = 1%.
+             */
+            percent: number;
+        };
+        /**
+         * @description Proposto. Uma pessoa que PARTICIPA do documento, com o percentual e as faixas congelados — `VendaAtendente` e `VendaIndicacao` do legado, que têm o MESMO formato: `(TpDoc, NDocPre, <pessoa>, Emp_Codigo)` + `Porcentagem` + `Principal` + `DtVigencia`.
+         *
+         *     **N por documento, e isso é o caso COMUM e não a exceção:** `VendaAtendente` tem 37.707 linhas para 34.136 vendas. O `salespersonId` singular do documento continua existindo e passa a ser uma LEITURA — o atendente `isPrincipal` desta lista —, não um segundo lugar onde se grava.
+         *
+         *     **Os dois papéis são simétricos.** A auditoria de 24/08 leu que "atendente principal é N e profissional é 1", e a fonte não diz isso: `bdprincipal-rotinas.sql:1088` e `:1116` são o mesmo cursor com o mesmo corpo, `Principal = 1` aparece duas vezes e as duas dentro de cursores, e `sql-por-tela.sql:3670`/`:3673` são `SELECT top 1 *` para os DOIS papéis — `TOP 1` é o que se escreve quando a consulta pode voltar mais de uma linha.
+         */
+        OrderParticipantDto: {
+            /**
+             * Format: uuid
+             * @description Identidade da PARTICIPAÇÃO, não da pessoa. É ela que o `PUT` ecoa para dizer "esta linha é a mesma" e preservar as faixas congeladas.
+             */
+            id: string;
+            /**
+             * @description O papel na venda. Vocabulário FECHADO de dois valores, e fechado de propósito: o legado tem duas tabelas (`VendaAtendente`, `VendaIndicacao`) e não um catálogo de papéis, e cada uma paga por um caminho diferente — comissão de colaborador de um lado, Reserva Técnica do outro.
+             *
+             *     - `attendant` — colaborador (`EmployeeDto.id`), o consultor que atende.
+             *     - `professional` — profissional externo (`PartnerDto.id` com papel `professional`), o arquiteto/especificador que indicou.
+             * @enum {string}
+             */
+            role: "attendant" | "professional";
+            /**
+             * Format: uuid
+             * @description O colaborador, quando `role` é `attendant`. `null` no outro papel.
+             */
+            employeeId?: null | string;
+            employeeName?: null | string;
+            /**
+             * Format: uuid
+             * @description O profissional externo, quando `role` é `professional`. `null` no outro papel.
+             */
+            partnerId?: null | string;
+            partnerName?: null | string;
+            /** @description O nome que a grade mostra — colaborador ou parceiro, o que houver. Existe para a tela não ter de escolher entre dois campos a cada linha; o par id+nome específico continua publicado ao lado, e é ele que se casa. */
+            personName: string;
+            /**
+             * Format: int32
+             * @description O percentual GERAL desta participação, CONGELADO — `Porcentagem` do legado. Escala de 4 casas: `10000` = 1%.
+             *
+             *     É o que vale para item cujo grupo não tem faixa, e para SERVIÇO, que não tem grupo de produto nenhum: as faixas do legado vivem em tabelas `…GrupProd`, que só o produto alcança. Não é omissão — é onde o percentual geral mora.
+             */
+            percent: number;
+            /**
+             * @description O `Principal` do legado. **Um por papel, no máximo** — dois principais não significam nada, e o documento com dois é 400 apontando as linhas.
+             *
+             *     É o `isPrincipal` do papel `attendant` que responde por `salespersonId`, e o do `professional` que responde por `professionalId`.
+             */
+            isPrincipal: boolean;
+            /**
+             * Format: date
+             * @description Início da vigência desta participação — `DtVigencia` do legado. `null` na linha que nasceu com o documento.
+             *
+             *     Existe porque a participação MUDA depois do fato: o legado transfere venda de um profissional para outro (`TransfIndicacao`/`TransfIndicacaoDet`, a opção "Transferência de Venda entre Profissionais" do menu), e a comissão pergunta a partir de quando. Quem faz essa troca aqui é `POST /api/orders/{id}/professional`, que tem data e justificativa — ver a recusa em `PUT /api/orders/{id}/participants`.
+             */
+            validFrom?: null | string;
+            /**
+             * @description As faixas por grupo de produto CONGELADAS nesta participação, em ordem de `productGroupName`. Lista **vazia** quando a pessoa não tem faixa por grupo — que é situação legítima e comum, e significa "vale o `percent` geral em tudo", não ausência de dado.
+             *
+             *     Vêm embutidas e não em sub-recurso pelo argumento de `QuoteGroupDiscountDto`: a faixa não tem identidade fora da participação, e ler linha a linha faria a aba Participação virar N requisições.
+             */
+            tiers: components["schemas"]["OrderParticipantTierDto"][];
+        };
+        PagedResultOfOrderParticipantDto: {
+            rows: components["schemas"]["OrderParticipantDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Uma linha da grade de participação, na escrita.
+         *
+         *     **O que este corpo NÃO traz, e a ausência é a regra:** as FAIXAS. Elas saem do perfil da pessoa (`GET /api/partners/{id}/commission-tiers`), que é cadastro da empresa, e são copiadas pelo servidor na hora em que a linha nasce. Faixa vinda do corpo seria o cliente escolhendo quanto ganha por grupo — a mesma família do percentual vindo do cliente, que este contrato já recusa em toda parte.
+         */
+        OrderParticipantWriteRequest: {
+            /**
+             * Format: uuid
+             * @description **O ECO que preserva o congelamento.** Linha que volta com o `id` que veio da leitura é a MESMA linha: o servidor mantém as faixas já congeladas nela e mexe só no que este corpo traz. Linha SEM `id` é nova, e é nela que o servidor copia o perfil de hoje.
+             *
+             *     Sem esse eco, o `PUT` integral (que apaga e regrava) recopiaria o perfil a cada gravação — e um documento de março passaria a pagar pelo perfil de agosto na primeira vez que alguém corrigisse um nome na tela. É o defeito que o congelamento existe para impedir, entrando pela porta da escrita.
+             *
+             *     `id` que não é participação DESTE documento é 400 apontando o campo.
+             */
+            id?: null | string;
+            /**
+             * @description `attendant` ou `professional` — ver `OrderParticipantDto.role`.
+             * @enum {string}
+             */
+            role: "attendant" | "professional";
+            /**
+             * Format: uuid
+             * @description Obrigatório quando `role` é `attendant`, e proibido no outro papel — 400 apontando o campo nos dois casos. Papel sem pessoa, ou com as duas, é linha que a apuração não sabe pagar.
+             */
+            employeeId?: null | string;
+            /**
+             * Format: uuid
+             * @description Obrigatório quando `role` é `professional`, e proibido no outro papel. Parceiro sem o papel `professional` é 400 apontando o campo — mesma recusa de `TransferProfessionalRequest.professionalId`.
+             */
+            partnerId?: null | string;
+            /**
+             * Format: int32
+             * @description O percentual geral DESTA venda, quando o operador quer dizer "aqui é 3%". Escala de 4 casas: `10000` = 1%.
+             *
+             *     **`null` não é zero: é "use o perfil".** Ausente ou nulo, o servidor lê a faixa GERAL do cadastro da pessoa (a de `productGroupId` nulo) e congela o valor dela na linha. Zero explícito é participação sem comissão — o atendente que responde pela venda e não ganha por ela —, e é caso real: o legado tem 1.212 lançamentos de Reserva Técnica para 11.103 pedidos justamente porque nem toda participação vira pagamento.
+             *
+             *     Fora de `0`–`1000000` é 400.
+             */
+            percent?: number | null;
+            /** @description Um por papel, no máximo. Duas linhas do mesmo papel com `true` é 400 apontando as duas — e a recusa é mais restrita que o legado nos DOIS papéis, de propósito: lá o `Principal` não tem unicidade e o risco é de ETL, com documento antigo trazendo dois. */
+            isPrincipal: boolean;
+            /**
+             * Format: date
+             * @description Início da vigência. `null` = vale desde a emissão do documento.
+             */
+            validFrom?: null | string;
+        };
+        /**
+         * @description Proposto. A grade de participação INTEIRA — `PUT` substitui o conjunto, como todo `PUT` deste contrato. Linha que não vier no corpo é linha REMOVIDA.
+         *
+         *     **É uma requisição só, e não N, porque as linhas se conferem entre si:** "um principal por papel" e a soma dos percentuais são regras do CONJUNTO, e conjunto que chega em pedaços tem um instante em que ele é inválido. Mesmo argumento de `installments` na condição de pagamento e de `environments` no documento.
+         */
+        OrderParticipantsWriteRequest: {
+            /** @description As linhas, em qualquer ordem. Lista **vazia** apaga a participação do documento — e é gesto legítimo: venda sem indicação existe. */
+            participants: components["schemas"]["OrderParticipantWriteRequest"][];
+        };
+        /**
+         * @description Proposto. Uma faixa do PERFIL de participação de uma pessoa — o cadastro, não o documento. `IndicacaoGrupProd` (perfil do profissional, 7.569 linhas) e `ComissaoPremiacaoGrup` (perfil do colaborador, 16 linhas) do legado, que carregam o MESMO trio percentual · desconto · operador.
+         *
+         *     **Um schema só para os dois papéis, e a economia não é de digitação:** separar duplicaria o motor de cálculo, que é a única parte onde errar custa dinheiro de verdade. O que muda entre colaborador e profissional é a porta (`/api/employees/{id}/…` × `/api/partners/{id}/…`) e o que o ganho vira depois — comissão de um lado, Reserva Técnica do outro.
+         *
+         *     **O cadastro NÃO tem vigência**, e o legado também não a tem em `IndicacaoGrupProd`. Quem protege a apuração de ontem de um perfil editado hoje é o CONGELAMENTO no documento (`OrderParticipantTierDto`), não uma data aqui. Sem esse congelamento, a ausência de vigência seria defeito; com ele, é simplificação correta — e fica escrito para quem for tentado a acrescentá-la.
+         */
+        CommissionTierDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O grupo — `CatalogLookupDto.id`, kind `GRUPO_PRODUTO`.
+             *
+             *     **`null` é a faixa GERAL**, a que vale para grupo sem linha própria, e é ela que vira o `percent` do participante quando a pessoa entra num documento. Não é ausência de dado: é a linha que responde por todo o resto, e por isso `null` aqui é significado e não buraco.
+             */
+            productGroupId?: null | string;
+            /** @description Nome do grupo, ecoado pelo servidor; `null` na faixa geral. **Aqui ele NÃO é congelado**, ao contrário do homônimo em `OrderParticipantTierDto`: isto é cadastro, e cadastro mostra o nome de hoje. */
+            productGroupName?: null | string;
+            operator: components["schemas"]["CommissionTierOperator"];
+            /**
+             * Format: int32
+             * @description O desconto contra o qual o operador compara. Escala de 4 casas: `10000` = 1%. Fora de `0`–`1000000` é 400.
+             */
+            discountPercent: number;
+            /**
+             * Format: int32
+             * @description O percentual que esta faixa paga. Mesma escala — `10000` = 1%.
+             */
+            percent: number;
+            /** @description Desativação lógica (padrão 8). Faixa inativa não entra no cálculo e continua legível nos documentos que a congelaram — que é o ponto: apagar a faixa não pode mudar o que já foi apurado, e nem conseguiria, porque o documento tem a cópia dela. */
+            active: boolean;
+        };
+        PagedResultOfCommissionTierDto: {
+            rows: components["schemas"]["CommissionTierDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /** @description Proposto. Uma faixa do perfil, na escrita. */
+        CommissionTierWriteRequest: {
+            /**
+             * Format: uuid
+             * @description Ecoa a linha existente. Ausente = linha nova. `id` que não é faixa DESTA pessoa é 400 apontando o campo.
+             */
+            id?: null | string;
+            /**
+             * Format: uuid
+             * @description O grupo, ou `null` para a faixa GERAL. Id que não é um `catalog-lookups` **ativo** de kind `GRUPO_PRODUTO` é 400 e não 404: o que está errado é o campo do corpo, não o recurso pedido.
+             */
+            productGroupId?: null | string;
+            operator: components["schemas"]["CommissionTierOperator"];
+            /** Format: int32 */
+            discountPercent: number;
+            /** Format: int32 */
+            percent: number;
+            active: boolean;
+        };
+        /**
+         * @description Proposto. O perfil INTEIRO de uma pessoa — `PUT` substitui o conjunto. Faixa que não vier é faixa removida.
+         *
+         *     Conjunto e não linha a linha porque a validação é do conjunto: a condição de uma faixa (grupo + operador + desconto) tem de ser única, e duas linhas com a MESMA condição e percentuais diferentes fazem o cálculo depender da ordem de leitura — o defeito que ninguém reproduz.
+         */
+        CommissionTiersWriteRequest: {
+            /** @description As faixas, em qualquer ordem. Lista **vazia** apaga o perfil — a pessoa passa a participar sem percentual próprio, e é o estado de quem ainda não foi configurado. */
+            tiers: components["schemas"]["CommissionTierWriteRequest"][];
+        };
+        /**
+         * @description Proposto. Um LANÇAMENTO de Reserva Técnica — `Reserva_tecnica` do legado (1.212 linhas para 11.103 pedidos: nem toda participação vira pagamento).
+         *
+         *     **RT é o que o profissional externo recebe pela indicação.** O documento guarda a participação; este lançamento é o momento em que ela vira valor apurado, com situação e tipo próprios — e é a partir dele que o fechamento gera título no contas a pagar.
+         *
+         *     **O valor vem quebrado por NATUREZA e não num total só**, porque é assim que o legado apura (`Ret_tec_luminaria` / `_materiais` / `_servico` / `_total`): produto e serviço pagam por regras diferentes — as faixas por grupo só alcançam produto, e serviço cai no percentual geral. Um total único apagaria a distinção que decide o número.
+         */
+        TechnicalReserveDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description O pedido de venda que originou a reserva.
+             */
+            orderId: string;
+            /** @description Número do pedido, resolvido pelo servidor — a tela mostra a origem sem uma segunda requisição. */
+            orderNumber: string;
+            /**
+             * Format: uuid
+             * @description O profissional externo — `PartnerDto.id` com papel `professional`.
+             */
+            partnerId: string;
+            partnerName: string;
+            /**
+             * @description `Ret_tipo` do legado, e o vocabulário sai de uma medição e não de um palpite: o legado faz `update … ParSV_serie='1' where Ret_tipo='PROJETO'` e `'2' where <> 'PROJETO'`, então são dois valores e a série do documento depende de qual.
+             *
+             *     - `project` — a reserva de um projeto (`PROJETO`).
+             *     - `standalone` — a avulsa, o resto.
+             * @enum {string}
+             */
+            kind: "project" | "standalone";
+            /**
+             * @description `Ret_situacao` do legado. Lançamento CANCELA, não desativa — `active` de cadastro não serve aqui, pela mesma razão de `QuoteDetailDto.status`.
+             * @enum {string}
+             */
+            status: "active" | "cancelled";
+            /**
+             * Format: int64
+             * @description A parte da reserva que veio de PRODUTO, em centavos. **Calculada pelo servidor** — ver `TechnicalReserveWriteRequest`.
+             */
+            productCents: number;
+            /**
+             * Format: int64
+             * @description A parte que veio de SERVIÇO, em centavos. Calculada pelo servidor.
+             */
+            serviceCents: number;
+            /**
+             * Format: int64
+             * @description A soma das duas, em centavos. Vem calculada e NÃO é refeita na tela: percentual de 4 casas sobre centavos arredonda, e a conta refeita no cliente erra o último centavo em parte dos casos — mesmo argumento de `QuoteGroupDiscountDto.discountCents`.
+             */
+            totalCents: number;
+            /**
+             * Format: date
+             * @description Data do lançamento.
+             */
+            issuedAt: string;
+            note?: null | string;
+            /**
+             * Format: date-time
+             * @description Quando foi cancelado. `null` enquanto não for.
+             */
+            cancelledAt?: null | string;
+        };
+        PagedResultOfTechnicalReserveDto: {
+            rows: components["schemas"]["TechnicalReserveDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Lança a Reserva Técnica de um profissional sobre um pedido.
+         *
+         *     **O corpo NÃO tem valor, e a ausência é a decisão central deste trilho.** Quem calcula `productCents` e `serviceCents` é o SERVIDOR, sobre a participação congelada no documento, as linhas dele e a devolução já abatida. Valor vindo do corpo seria o cliente afirmando quanto o profissional ganha — a mesma família do percentual, e a mesma recusa.
+         *
+         *     **É aqui que mora o "automático" do legado.** `Par_RTautomatico` liga o CÁLCULO da participação (o rótulo do checkbox é `Calcular Automaticamente a Part.`), não um carimbo no documento: `Ven_RtAutomatico` e `Ven_RtCalcular` são colunas órfãs, vazias em 34.136 linhas, sem editor em tela nenhuma e escritas por ninguém no corpus inteiro de SQL do executável. Não existe flag de "RT automática" para portar — o automático é propriedade do cálculo, e o cálculo é do servidor.
+         */
+        TechnicalReserveWriteRequest: {
+            /**
+             * Format: uuid
+             * @description O pedido. Documento cancelado é 409 — venda desfeita não paga indicação. Pedido sem participação deste profissional é 409: não há o que reservar.
+             */
+            orderId: string;
+            /**
+             * Format: uuid
+             * @description O profissional externo. Parceiro sem o papel `professional` é 400 apontando o campo.
+             */
+            partnerId: string;
+            /** @enum {string} */
+            kind: "project" | "standalone";
+            /**
+             * Format: date
+             * @description Data do lançamento. Ausente = hoje.
+             */
+            issuedAt?: null | string;
+            note?: null | string;
+        };
+        /**
+         * @description Proposto. O que UMA participação rendeu no período — a linha da apuração.
+         *
+         *     **Os três números vêm juntos de propósito: base, percentual e valor.** Guardar os três é o que permite conferir a conta um ano depois sem reprocessar nada, e é exatamente o que o relatório do legado não tinha — lá se via o valor, e para saber de onde ele saiu era preciso refazer a consulta com os cadastros de hoje.
+         */
+        CommissionEarningRowDto: {
+            /** Format: uuid */
+            orderId: string;
+            orderNumber: string;
+            /**
+             * Format: uuid
+             * @description A participação que rendeu — `OrderParticipantDto.id`.
+             */
+            participantId: string;
+            /** @enum {string} */
+            role: "attendant" | "professional";
+            /** Format: uuid */
+            employeeId?: null | string;
+            /** Format: uuid */
+            partnerId?: null | string;
+            /** @description Colaborador ou parceiro, o que houver. */
+            personName: string;
+            /**
+             * Format: int32
+             * @description O desconto do DOCUMENTO que decidiu qual faixa casou. Vem na linha porque sem ele a apuração é um número sem explicação: é este valor que o `operator` da faixa comparou.
+             */
+            orderDiscountPercent: number;
+            /**
+             * Format: int64
+             * @description A base sobre a qual o percentual incidiu, em centavos — produto e serviço do MESMO documento, com devolução já abatida. **Devolução reduz a base**: o legado desconta `DevolucaoProduto` por grupo antes de apurar (`FrmRT.Qrydevolucao`), e fechamento que a ignorasse pagaria a mais.
+             */
+            baseCents: number;
+            /**
+             * Format: int32
+             * @description O percentual aplicado, escala de 4 casas. É o da FAIXA que casou, quando casou alguma; o geral da participação, quando não.
+             */
+            percent: number;
+            /**
+             * Format: int64
+             * @description O ganho, em centavos.
+             */
+            amountCents: number;
+        };
+        /** @description Os totais do período inteiro — não da página. Somar as linhas da página daria o total de 20 registros com cara de total do mês. */
+        CommissionEarningsSummaryDto: {
+            /** Format: int64 */
+            amountCents: number;
+            /** Format: int32 */
+            participationCount: number;
+            /**
+             * Format: int32
+             * @description Quantos DOCUMENTOS distintos entraram na conta — não é a soma das participações, porque um documento paga várias pessoas.
+             */
+            orderCount: number;
+        };
+        /**
+         * @description Proposto. A apuração de um período: o que cada pessoa ganhou, calculado NO SERVIDOR sobre documento fechado.
+         *
+         *     **É consulta e não fechamento: nada aqui grava.** Ver a apuração antes de fechar é o gesto normal, e ele não pode ter efeito — no legado, quem só queria conferir acabava criando lançamento.
+         *
+         *     **Tudo o que entra na conta sai de linha gravada** — base, percentual, faixa e desconto. Quem chama escolhe o PERÍODO, e só.
+         */
+        CommissionEarningsReportDto: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            pageSize: number;
+            /** Format: int32 */
+            total: number;
+            summary: components["schemas"]["CommissionEarningsSummaryDto"];
+            rows: components["schemas"]["CommissionEarningRowDto"][];
+        };
+        /**
+         * @description Proposto. O FECHAMENTO de um período — `FechamentoComissao(MesAno, dataInicial, dataFinal, Situacao, ContaUnica)` do legado.
+         *
+         *     Fechar é o passo em que participação apurada vira dinheiro: cada linha do fechamento é um título a pagar. Por isso o período fechado é PASSADO — não se reabre, não se reescreve, e correção se faz com fechamento novo.
+         */
+        CommissionClosingDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description Primeiro dia, inclusive.
+             */
+            periodStart: string;
+            /**
+             * Format: date
+             * @description Último dia, inclusive.
+             */
+            periodEnd: string;
+            /**
+             * @description `Situacao` do legado.
+             *
+             *     - `open` — criado e ainda em conferência.
+             *     - `closed` — fechado; `closedAt` preenchido. **Fechado sem data de fechamento é estado que não existe no mundo**, e o servidor não o produz.
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** Format: date-time */
+            closedAt?: null | string;
+            /** Format: uuid */
+            closedByEmployeeId?: null | string;
+            closedByEmployeeName?: null | string;
+            /**
+             * Format: int32
+             * @description Quantas linhas o fechamento gerou. Zero não acontece — período sem ganho não vira fechamento (ver `CommissionClosingResultDto`).
+             */
+            entryCount: number;
+            /**
+             * Format: int64
+             * @description A soma das linhas, em centavos.
+             */
+            totalCents: number;
+        };
+        PagedResultOfCommissionClosingDto: {
+            rows: components["schemas"]["CommissionClosingDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. Fecha um período.
+         *
+         *     **Não há corpo além das datas — nem lista de quem pagar, nem valores.** O que se paga é o que a apuração devolve, e a apuração sai de linha gravada. Um corpo com pessoas e valores seria o cliente escolhendo quem recebe quanto.
+         */
+        CommissionClosingWriteRequest: {
+            /**
+             * Format: date
+             * @description Primeiro dia, inclusive. Recorte por DIA e não por instante: quem pede agosto quer o dia 31 inteiro.
+             */
+            periodStart: string;
+            /**
+             * Format: date
+             * @description Último dia, inclusive. Anterior a `periodStart` é 400 apontando o campo.
+             */
+            periodEnd: string;
+        };
+        /**
+         * @description Proposto. O que o fechamento fez — e ele tem DOIS desfechos bem-sucedidos, não um.
+         *
+         *     **`nothing-to-close` não é erro, e essa é a decisão que o desenho carrega.** Período sem ganho é o mês parado, não pedido inválido: responder 4xx faria a tela mostrar erro para uma operação que funcionou. E criar um fechamento VAZIO seria pior — travaria o período para quando o lançamento atrasado entrasse, e o lançamento atrasado é o caso comum de quem fecha comissão.
+         *
+         *     O desfecho viaja em `outcome`, campo próprio, porque aqui não é erro: o discriminador em `type` é a regra do `ProblemDetails`, e resposta de sucesso não tem `ProblemDetails`.
+         */
+        CommissionClosingResultDto: {
+            /**
+             * @description - `closed` — o período fechou; `closing` traz o fechamento gravado.
+             *     - `nothing-to-close` — não havia ganho no período. Nada foi gravado e `closing` é `null`.
+             * @enum {string}
+             */
+            outcome: "closed" | "nothing-to-close";
+            /** @description O fechamento gravado, ou `null` em `nothing-to-close`. */
+            closing?: components["schemas"]["CommissionClosingDto"] | null;
+        };
+        /**
+         * @description Proposto. Uma LINHA do fechamento — o que uma pessoa recebeu por um fato.
+         *
+         *     **Append-only.** Linha de fechamento é o registro de que alguém foi pago; ela não se edita nem se apaga, e correção se faz com fechamento novo. Mesmo regime do `audit_log`.
+         *
+         *     **Ganho zero não vira linha** — o participante sem comissão (o atendente que responde pela venda e não ganha por ela) apareceria como título de R$ 0,00 no contas a pagar.
+         */
+        CommissionClosingEntryDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            employeeId?: null | string;
+            /** Format: uuid */
+            partnerId?: null | string;
+            personName: string;
+            /**
+             * @description QUAL fato gerou este pagamento. Com `sourceId`, forma a chave que o refechamento reconhece — a chave natural do legado transportada: lá o par era (tipo de documento RESERVADO do sistema, id do lançamento), o título de RT sendo `contas_apagar` com `Tpd_codigo = 1004` e `Ctp_cod_documento = Reserva_tecnica.Ret_codigo`. Os tipos 1001–1007 são reservados e a lista escolhível pelo usuário os exclui.
+             *
+             *     - `order` — a participação num pedido de venda.
+             *     - `technical-reserve` — um lançamento de Reserva Técnica.
+             * @enum {string}
+             */
+            sourceType: "order" | "technical-reserve";
+            /** Format: uuid */
+            sourceId: string;
+            /** @description O número do documento de origem, resolvido pelo servidor — o que a tela mostra. */
+            sourceNumber?: null | string;
+            /** Format: int64 */
+            baseCents: number;
+            /** Format: int32 */
+            percent: number;
+            /** Format: int64 */
+            amountCents: number;
+        };
+        PagedResultOfCommissionClosingEntryDto: {
+            rows: components["schemas"]["CommissionClosingEntryDto"][];
+            /** Format: int32 */
+            total: number;
         };
     };
     responses: {
@@ -11969,6 +13348,887 @@ export interface operations {
             };
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListCostProfiles: {
+        parameters: {
+            query?: {
+                /** @description Busca por `name`. */
+                q?: string;
+                /** @description Filtra pelos perfis de UM fornecedor. É a pergunta que a tela do fornecedor faz, e ela não cabe em `q` — `q` casa texto, e aqui a chave é identidade. */
+                supplierId?: string;
+                /** @description Whitelist: `name`, `supplierName`, `active`, `createdAt`. Campo fora dela é 400 `ordenacao-invalida`. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCostProfileDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateCostProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostProfileWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostProfileDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCostProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostProfileDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateCostProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostProfileWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostProfileDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SimulateCostProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CostSimulationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostSimulationDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListOrderParticipants: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Whitelist: `personName`, `role`, `percent`, `isPrincipal`. Campo fora dela é 400.
+                 *
+                 *     Não se ordena por faixa: ela é linha de dentro da participação, e ordenar o conjunto por um campo do filho é ordenar por qual dos N.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfOrderParticipantDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é pedido da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReplaceOrderParticipants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderParticipantsWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfOrderParticipantDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é pedido da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — QUATRO causas, distinguidas pelo `type` e nunca pelo texto: `urn:cabinet:erro:sem-empresa-ativa`, `urn:cabinet:erro:profissional-exige-transferencia`, `urn:cabinet:erro:participante-ja-apurado` e `urn:cabinet:erro:transicao-invalida`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListEmployeeCommissionTiers: {
+        parameters: {
+            query?: {
+                /** @description Whitelist: `productGroupName`, `discountPercent`, `percent`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCommissionTierDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é colaborador da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReplaceEmployeeCommissionTiers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionTiersWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCommissionTierDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é colaborador da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — `urn:cabinet:erro:sem-empresa-ativa` quando a sessão não tem empresa escolhida. Toda escrita de `/api/` responde isso antes de olhar o corpo. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListPartnerCommissionTiers: {
+        parameters: {
+            query?: {
+                /** @description Whitelist: `productGroupName`, `discountPercent`, `percent`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCommissionTierDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é parceiro da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReplacePartnerCommissionTiers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionTiersWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCommissionTierDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é parceiro da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — `urn:cabinet:erro:sem-empresa-ativa` quando a sessão não tem empresa escolhida. Toda escrita de `/api/` responde isso antes de olhar o corpo. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListTechnicalReserves: {
+        parameters: {
+            query?: {
+                /** @description Só as reservas deste pedido. */
+                orderId?: string;
+                /** @description Só as deste profissional. */
+                partnerId?: string;
+                /** @description `active` ou `cancelled`. Ausente = as duas — cancelada continua legível, como todo documento encerrado deste contrato. */
+                status?: "active" | "cancelled";
+                /** @description Primeiro dia de `issuedAt`, inclusive. */
+                from?: string;
+                /** @description Último dia de `issuedAt`, inclusive. */
+                to?: string;
+                /** @description Whitelist: `issuedAt`, `partnerName`, `orderNumber`, `totalCents`, `status`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfTechnicalReserveDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateTechnicalReserve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TechnicalReserveWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TechnicalReserveDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — `orderId` ou `partnerId` não é da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — TRÊS causas, distinguidas pelo `type`: `urn:cabinet:erro:sem-empresa-ativa`, `urn:cabinet:erro:transicao-invalida` e `urn:cabinet:erro:reserva-ja-lancada`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelTechnicalReserve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TechnicalReserveDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é reserva da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — TRÊS causas, distinguidas pelo `type`: `urn:cabinet:erro:sem-empresa-ativa`, `urn:cabinet:erro:participante-ja-apurado` e `urn:cabinet:erro:transicao-invalida`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCommissionEarnings: {
+        parameters: {
+            query: {
+                /** @description Primeiro DIA do período, inclusive. Obrigatório: apuração sem recorte responde outra pergunta e cresce para sempre. */
+                from: string;
+                /** @description Último DIA do período, inclusive. O recorte é por DIA e não por instante: quem pergunta por agosto quer o dia 31 inteiro. */
+                to: string;
+                /** @description `attendant` ou `professional`. Ausente = os dois. */
+                role?: "attendant" | "professional";
+                /** @description Só o ganho deste colaborador. */
+                employeeId?: string;
+                /** @description Só o ganho deste profissional externo. */
+                partnerId?: string;
+                /**
+                 * @description Whitelist: `amountCents`, `personName`, `orderNumber`, `baseCents`, `percent`. Campo fora dela é 400.
+                 *
+                 *     Padrão: `amountCents`, decrescente — a pergunta que a tela faz primeiro é quem ganhou mais.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionEarningsReportDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListCommissionClosings: {
+        parameters: {
+            query?: {
+                /** @description Whitelist: `periodStart`, `periodEnd`, `status`, `closedAt`, `totalCents`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCommissionClosingDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateCommissionClosing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommissionClosingWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommissionClosingResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — TRÊS causas, distinguidas pelo `type` e nunca pelo texto: `urn:cabinet:erro:sem-empresa-ativa`, `urn:cabinet:erro:periodo-ja-fechado` e `urn:cabinet:erro:origem-ja-paga`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListCommissionClosingEntries: {
+        parameters: {
+            query?: {
+                /** @description Whitelist: `personName`, `amountCents`, `baseCents`, `sourceNumber`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCommissionClosingEntryDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o `id` não é fechamento da empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
 }

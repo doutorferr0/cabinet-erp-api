@@ -77,6 +77,13 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/purchase-orders/:id/reschedule', 'purchase_orders'],
   ['/api/purchase-orders/:id/send', 'purchase_orders'],
   ['/api/purchase-requests/:id/cancel', 'purchase_requests'],
+  // A SIMULAÇÃO, e ela é o caso mais forte desta lista: `POST
+  // /api/cost-profiles/:id/simulate` não escreve linha nenhuma. Sem a linha
+  // própria, a guarda a veria herdar `cost_profiles` do prefixo do pai — o
+  // silêncio que ela não distingue de esquecimento. E sem o `auditar(req, {acao:
+  // 'simulate'})` do handler, o verbo derivado do método seria `create`, e o log
+  // append-only diria que alguém CRIOU um perfil ao consultar a margem.
+  ['/api/cost-profiles/:id/simulate', 'cost_profiles'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],
@@ -87,6 +94,7 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // --- as famílias, uma linha cada -------------------------------------------
   ['/api/activities', 'activities'],
   ['/api/catalog-lookups', 'catalog_lookups'],
+  ['/api/cost-profiles', 'cost_profiles'],
   ['/api/crm/lost-reasons', 'crm_lost_reasons'],
   ['/api/crm/opportunities', 'crm_opportunities'],
   ['/api/crm/pipelines', 'crm_pipelines'],

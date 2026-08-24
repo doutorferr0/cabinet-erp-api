@@ -5093,6 +5093,114 @@ export const order_items = pgTable(
   ],
 )
 
+export const cost_profiles = pgTable(
+  'cost_profiles',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    supplier_id: uuid().notNull(),
+    name: varchar({ length: 70 }).notNull(),
+    discount1_percent: integer().default(0).notNull(),
+    discount2_percent: integer().default(0).notNull(),
+    discount3_percent: integer().default(0).notNull(),
+    discount4_percent: integer().default(0).notNull(),
+    ipi_percent: integer().default(0).notNull(),
+    packaging_percent: integer().default(0).notNull(),
+    financial_percent: integer().default(0).notNull(),
+    freight_percent: integer().default(0).notNull(),
+    other_percent: integer().default(0).notNull(),
+    simples_percent: integer().default(0).notNull(),
+    card_percent: integer().default(0).notNull(),
+    fixed_cost_percent: integer().default(0).notNull(),
+    cost_discount_percent: integer().default(0).notNull(),
+    icms_credit_percent: integer().default(0).notNull(),
+    pis_credit_percent: integer().default(0).notNull(),
+    cofins_credit_percent: integer().default(0).notNull(),
+    freight_in_purchase: boolean().default(false).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_cost_profiles_fornecedor').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.supplier_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_cost_profiles_nome').using('btree', sql`tenant_id`, sql`sem_acento((name)::text)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'cost_profiles_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'cost_profiles_supplier_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_cost_profiles' }),
+    unique('uq_cost_profiles_nome').on(table.tenant_id, table.supplier_id, table.name),
+    pgPolicy('cost_profiles_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('cost_profiles_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('cost_profiles_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('cost_profiles_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_cost_profiles_desconto1',
+      sql`(discount1_percent >= 0) AND (discount1_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_desconto2',
+      sql`(discount2_percent >= 0) AND (discount2_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_desconto3',
+      sql`(discount3_percent >= 0) AND (discount3_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_desconto4',
+      sql`(discount4_percent >= 0) AND (discount4_percent <= 1000000)`,
+    ),
+    check('ck_cost_profiles_ipi', sql`(ipi_percent >= 0) AND (ipi_percent <= 1000000)`),
+    check(
+      'ck_cost_profiles_embalagem',
+      sql`(packaging_percent >= 0) AND (packaging_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_financeiro',
+      sql`(financial_percent >= 0) AND (financial_percent <= 1000000)`,
+    ),
+    check('ck_cost_profiles_frete', sql`(freight_percent >= 0) AND (freight_percent <= 1000000)`),
+    check('ck_cost_profiles_outros', sql`(other_percent >= 0) AND (other_percent <= 1000000)`),
+    check('ck_cost_profiles_simples', sql`(simples_percent >= 0) AND (simples_percent <= 1000000)`),
+    check('ck_cost_profiles_cartao', sql`(card_percent >= 0) AND (card_percent <= 1000000)`),
+    check(
+      'ck_cost_profiles_custo_fixo',
+      sql`(fixed_cost_percent >= 0) AND (fixed_cost_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_desconto_custo',
+      sql`(cost_discount_percent >= 0) AND (cost_discount_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_credito_icms',
+      sql`(icms_credit_percent >= 0) AND (icms_credit_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_credito_pis',
+      sql`(pis_credit_percent >= 0) AND (pis_credit_percent <= 1000000)`,
+    ),
+    check(
+      'ck_cost_profiles_credito_cofins',
+      sql`(cofins_credit_percent >= 0) AND (cofins_credit_percent <= 1000000)`,
+    ),
+  ],
+)
+
 export const tax_rules = pgTable(
   'tax_rules',
   {

@@ -67,6 +67,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Gerenciar depósitos',
     descricao: 'Criar, renomear e desativar os locais de estoque da empresa.',
   },
+  'custo:gerenciar': {
+    label: 'Gerenciar custo do fornecedor',
+    descricao: 'A cascata de descontos, IPI e encargos que decide de onde sai a margem.',
+  },
   'pagamento:gerenciar': {
     label: 'Gerenciar pagamento',
     descricao: 'Condições de pagamento e os limites de parcelamento da empresa.',
