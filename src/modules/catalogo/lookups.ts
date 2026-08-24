@@ -213,6 +213,39 @@ export const KINDS = [
   // trouxe `cost_centers` — número MENOR que o desta migração —, então o outro
   // lado da classificação já nasce com FK composta de verdade.
   'PLANO_CONTA',
+  // G1 (api#161): o GRUPO DE PRODUTO, e ele é o caso em que a ausência de uma
+  // linha aqui deixou uma feature inteira inalcançável — não um combo a menos.
+  //
+  // O contrato publicou `PaymentTermDto.groupAdjustments` (web#329) e a `0080`
+  // criou a tabela do ajuste por grupo na condição de pagamento. Os dois
+  // apontam para `catalog_lookups` de kind `GRUPO_PRODUTO`, e
+  // `gruposDeProdutoValidos` exige a linha ATIVA antes de gravar. Só que o kind
+  // estava FORA deste vocabulário: `criarLookup` recusava com 400, então
+  // nenhuma linha desse kind podia nascer pela tela e todo `productGroupId`
+  // vindo do front era 400 num campo que o combo preencheu. O mesmo vale para
+  // `QuoteGroupDiscountDto`, `OrderGroupDiscountDto` e `SupplierGroupMinimumDto`,
+  // que já penduravam nele — e é por isso que os testes de compras e de
+  // pagamento escreviam o lookup por `INSERT` direto: era a única forma.
+  //
+  // **Medido antes de portar**, que é o que separa campo em uso de flag que
+  // ninguém liga: `GrupoProduto` tem 12 linhas na `bdprincipal` e ONZE tabelas
+  // com FK para ela — `VendaDesconto`, `FornecedorGrupProd`,
+  // `Forma_PagamentoGrupProd` (169 linhas), `TipoPeca`, `MetaVendaGrupProd`,
+  // `IndicacaoGrupProd`, `Reserva_tecnica_GrupoProd` e as três de comissão.
+  //
+  // Entra por linha e não por PR no front pela ADR-011, como os outros: `kind` é
+  // `string` livre no contrato, e nenhum schema muda por causa disto.
+  //
+  // **Divergência declarada:** no legado `GrupoProduto` tem `Emp_codigo`, e aqui
+  // `catalog_lookups` é da ORGANIZAÇÃO — sem `tenant_id`, sem RLS. É a mesma
+  // decisão que já vale para os 17 kinds acima, e a consequência é real: o grupo
+  // que uma empresa cadastra aparece no combo de todas. Recortar por empresa
+  // seria mudar a tabela, não este vocabulário.
+  //
+  // A semente de DEV traz QUATRO nomes do domínio, e não os 12 do legado: só a
+  // contagem deles está neste repositório, os nomes não. Ver `semear-dev.ts`,
+  // onde a mesma escolha já vale para os outros kinds.
+  'GRUPO_PRODUTO',
 ] as const
 
 export type Kind = (typeof KINDS)[number]
