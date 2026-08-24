@@ -229,6 +229,8 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   // 501; as outras duas são deste trilho. As três na mesma linha de corte de
   // propósito: são os três fatores do mesmo preço, e proteger dois deixando o
   // terceiro aberto não protege nada.
+  // RECEBIMENTO (web#343) — ver `classificacao.ts`. Dono: G3, api#122.
+  '/api/goods-receipts',
   // SEPARACAO E ENTREGA (web#342) — ver `classificacao.ts`. Dono: G4, api#120.
   '/api/deliveries',
   '/api/picking-queue',

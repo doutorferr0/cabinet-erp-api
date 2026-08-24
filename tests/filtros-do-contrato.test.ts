@@ -367,6 +367,8 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   // nenhum dos cinco handlers: eles são a metade CUSTO, atrás da decisão do
   // contador (api#114 §4). Dono: web#335 e o trilho de custo, que remove esta
   // linha no mesmo PR em que servir a listagem.
+  // RECEBIMENTO (web#343): uma listagem sem handler. Dono: G3, api#122.
+  'ListGoodsReceipts',
   // SEPARACAO E ENTREGA (web#342): duas listagens sem handler. Dono: G4, api#120.
   'ListPickingQueue',
   'ListDeliveries',
@@ -644,7 +646,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // 42 -> 44 no mesmo `sync:contract`, com a `web#342`: a fila de SEPARACAO
       // (`/api/picking-queue`) e a lista de ENTREGAS. Nenhuma tem handler — a
       // `0062` traz tabelas e regra, e as rotas sao do G4, api#120.
-    ).toBe(44)
+      //
+      // 44 -> 45 com a `web#343`: a lista de RECEBIMENTOS de compra. Sem
+      // handler — a `0047` traz as tabelas e a regra, e as rotas sao do G3,
+      // api#122.
+    ).toBe(45)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -713,6 +719,9 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListDeliveries',
       'ListEmployeeCommissionTiers',
       'ListEmployees',
+      // RECEBIMENTO (web#343): sem handler, nomeada tambem em SEM_HANDLER_AINDA e
+      // AINDA_SEM_WHITELIST. Dono: G3, api#122.
+      'ListGoodsReceipts',
       'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',

@@ -148,6 +148,8 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   //
   // **Dono: web#335 e o trilho de custo.** Quem o fechar remove esta linha no
   // mesmo PR.
+  // RECEBIMENTO (web#343): uma listagem sem handler. Dono: G3, api#122.
+  'ListGoodsReceipts',
   // SEPARACAO E ENTREGA (web#342): duas listagens sem handler. Dono: G4, api#120.
   'ListPickingQueue',
   'ListDeliveries',

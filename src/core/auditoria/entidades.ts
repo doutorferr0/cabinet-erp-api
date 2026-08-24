@@ -77,6 +77,11 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/purchase-orders/:id/reschedule', 'purchase_orders'],
   ['/api/purchase-orders/:id/send', 'purchase_orders'],
   ['/api/purchase-requests/:id/cancel', 'purchase_requests'],
+  // RECEBIMENTO (web#343). As duas acoes carregam trecho fixo depois do
+  // parametro e declaram a tabela mesmo sendo a mesma do pai — herdar em
+  // silencio e o que a guarda nao distingue de esquecer. Dono: G3, api#122.
+  ['/api/goods-receipts/:id/check', 'goods_receipts'],
+  ['/api/goods-receipts/:id/post', 'goods_receipts'],
   // As duas da LINHA do pedido (web#342): liberar o que se vendeu e separar o
   // que foi liberado. O trecho fixo vem depois de DOIS parametros, e sem linha
   // propria herdariam `orders` — o rastro diria que alguem alterou o PEDIDO,
@@ -125,6 +130,7 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/partners', 'partners'],
   ['/api/price-indexes', 'price_indexes'],
   ['/api/deliveries', 'deliveries'],
+  ['/api/goods-receipts', 'goods_receipts'],
   // COMISSAO (web#337), as duas famílias próprias — ver o bloco das ações acima.
   ['/api/technical-reserves', 'technical_reserves'],
   ['/api/commissions/closings', 'commission_closings'],

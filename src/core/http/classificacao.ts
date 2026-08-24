@@ -216,6 +216,11 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // handlers ainda respondem 501. O contrato pede `compras:editar`; essa ação
   // entra junto dos handlers, para não criar hoje um poder que não alcança
   // operação nenhuma. Até lá a família nasce fechada.
+  // RECEBIMENTO DE COMPRA (web#343). Familia nova, nasce FECHADA: conferir e
+  // lancar nota de fornecedor mexe em ESTOQUE e em FINANCEIRO ao mesmo tempo,
+  // e quem pode fazer isso e decisao do trilho que servir as rotas.
+  // Dono: G3, api#122.
+  ['/api/goods-receipts', PERMISSAO_RESERVADA],
   // SEPARACAO E ENTREGA (web#342). Duas familias novas, nascem FECHADAS pelo
   // mesmo criterio: quem separa no galpao nao e necessariamente quem vende, e
   // essa decisao e do trilho que servir as rotas. `/api/orders/{id}/fulfillment`

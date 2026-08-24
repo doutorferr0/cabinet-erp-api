@@ -125,6 +125,14 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   // `price_indexes` aponta para ela, e porque duplicar os sete campos de dedução
   // daria duas autoridades divergindo em silêncio. O que falta são os handlers,
   // e eles são do trilho de custo — não deste.
+  // RECEBIMENTO DE COMPRA (web#343): a `0047` traz as tabelas e
+  // `src/modules/recebimento/` a regra; as rotas nao. Dono: G3, api#122.
+  'ListGoodsReceipts',
+  'CreateGoodsReceipt',
+  'GetGoodsReceipt',
+  'UpdateGoodsReceipt',
+  'CheckGoodsReceipt',
+  'PostGoodsReceipt',
   // SEPARACAO E ENTREGA (web#342): a `0062` traz tabelas e invariantes, e
   // `src/modules/entrega/` a regra; as rotas nao. Dono: G4, api#120.
   'GetOrderFulfillment',

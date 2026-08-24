@@ -139,6 +139,19 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
   UpdateCostProfile:
     'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
+  // RECEBIMENTO DE COMPRA (web#343), herdado do mesmo `sync:contract`.
+  ListGoodsReceipts:
+    'web#343 publicou o RECEBIMENTO de compra. A `0047` ja traz as tabelas e `src/modules/recebimento/` tem a regra (documento e confirmacao); as rotas nao existem. Dono: G3, api#122.',
+  CreateGoodsReceipt:
+    'web#343 publicou o RECEBIMENTO de compra. A `0047` ja traz as tabelas e `src/modules/recebimento/` tem a regra (documento e confirmacao); as rotas nao existem. Dono: G3, api#122.',
+  GetGoodsReceipt:
+    'web#343 publicou o RECEBIMENTO de compra. A `0047` ja traz as tabelas e `src/modules/recebimento/` tem a regra (documento e confirmacao); as rotas nao existem. Dono: G3, api#122.',
+  UpdateGoodsReceipt:
+    'web#343 publicou o RECEBIMENTO de compra. A `0047` ja traz as tabelas e `src/modules/recebimento/` tem a regra (documento e confirmacao); as rotas nao existem. Dono: G3, api#122.',
+  CheckGoodsReceipt:
+    'web#343 publicou o RECEBIMENTO de compra. A `0047` ja traz as tabelas e `src/modules/recebimento/` tem a regra (documento e confirmacao); as rotas nao existem. Dono: G3, api#122.',
+  PostGoodsReceipt:
+    'web#343 publicou o RECEBIMENTO de compra. A `0047` ja traz as tabelas e `src/modules/recebimento/` tem a regra (documento e confirmacao); as rotas nao existem. Dono: G3, api#122.',
   // SEPARACAO E ENTREGA (web#342), herdadas do mesmo `sync:contract`.
   GetOrderFulfillment:
     'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
