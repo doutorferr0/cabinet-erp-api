@@ -175,6 +175,8 @@ sai:
 | --- | --- | --- |
 | `backup` | o trabalho: dump → R2 → poda | sob demanda (`run --rm`), e é o que o cron chama |
 | `backup-cron` | só o `crond` | de pé; dispara no horário de `BACKUP_CRON` (03:17 UTC) |
+| `prova` | a volta: R2 → banco descartável → confere → derruba | sob demanda, e é o que o cron da prova chama |
+| `prova-cron` | só o `crond`, outra agenda | de pé; dispara no horário de `PROVA_CRON` (05:47 UTC) |
 
 O dump **não fica na VM**: é apagado no `trap` do script assim que sobe. Backup
 no mesmo disco do banco morre junto com o banco.
@@ -218,6 +220,86 @@ log, e silêncio parece sossego.
 
 ---
 
+# Provar a restauração todo dia
+
+> **Backup que nunca foi restaurado não é backup.** O `backup-cron` responde
+> "o script rodou", olhando uma marca no disco da VM. Isso não é a mesma
+> pergunta que "o arquivo que está no R2 agora volta". O `prova-cron` responde
+> essa, todo dia, sem ninguém pedir.
+
+## Agendar (um comando)
+
+```sh
+cd /opt/cabinet/deploy && docker compose -f docker-compose.prod.yml up -d --build backup-cron prova-cron
+```
+
+É só isso, e pode ser colado quantas vezes quiser: `up -d` é idempotente. Não
+precisa mexer no `.env` — tudo que a prova usa tem padrão, e o
+`POSTGRES_SUPER_PASSWORD` que ela pede já está lá desde a primeira subida. Num
+`up -d` da stack inteira ela sobe junto, como o `backup-cron`.
+
+Os **dois** serviços no mesmo comando de propósito: o `--build` refaz a imagem
+`cabinet-backup:prod` (que passou a carregar o script da prova), e os dois
+serviços compartilham essa imagem — subir só um deixaria o outro rodando a
+imagem anterior até o próximo deploy.
+
+Conferir que pegou:
+
+```sh
+docker compose -f docker-compose.prod.yml logs prova-cron   # deve dizer a tarefa e o crontab
+docker compose -f docker-compose.prod.yml ps prova-cron     # unhealthy até a 1ª prova passar
+```
+
+## O que ela faz, às 05:47 UTC
+
+1. Lista `diario/` no R2 e pega o dump mais recente **pelo carimbo do nome**
+   (metadado de data mentiria: a cópia semanal o reescreve).
+2. **Idade acima de `PROVA_IDADE_MAXIMA` (24h) → alarme.** Aqui é mais apertado
+   que as 48h do `backup-cron` de propósito: aquele pergunta "o serviço morreu?";
+   este, "o arquivo de ontem chegou no destino?".
+3. Cria o banco **descartável** `cabinet_prova_restauracao`, restaura aquele
+   arquivo nele com o mesmo `restaurar.sh` do desastre — que já reprova dump
+   ilegível, zero linha e tabela com `tenant_id` sem RLS forçado — e exige
+   **contagem de linhas idêntica** à que o backup registrou, quando a marca
+   local é do mesmo arquivo.
+4. Confere que o isolamento **funciona**, não só que as flags voltaram:
+   `cabinet_runtime`, sem empresa nenhuma no GUC, tem de ver **zero** linha na
+   maior tabela por empresa. Backup que devolve os dados sem devolver a
+   fronteira é vazamento com cara de sucesso.
+5. **Derruba o banco de prova** (`WITH (FORCE)`, também na entrada — rodada
+   interrompida não impede a seguinte).
+
+O banco vivo (`cabinet`) não é tocado em passo nenhum: a prova só cria e derruba
+o descartável. O script recusa rodar se a URL apontar para `cabinet` ou
+`postgres`.
+
+## Quando ela alarma
+
+Falhou = **exit ≠ 0** + um bloco impossível de não ver no log, com o motivo e o
+que fazer. E o `prova-cron` não escreve a marca de sucesso, então passa a
+`unhealthy` no `ps` depois de `PROVA_HEALTHCHECK_IDADE` (48h, duas rodadas).
+
+```sh
+docker compose -f docker-compose.prod.yml ps prova-cron        # healthy = provou nas últimas 48h
+docker compose -f docker-compose.prod.yml logs --tail=100 prova-cron
+docker compose -f docker-compose.prod.yml run --rm prova       # rodar uma agora, sem esperar
+```
+
+Os dois alarmes são medidos na mesma rodada e **o de idade não aborta o de
+restauração**: backup velho que ainda volta é um problema diferente de backup
+velho que também não volta, e quem for acordado precisa saber qual dos dois tem
+na mão.
+
+## O custo, dito na cara
+
+A prova restaura o banco inteiro ao lado do banco vivo, no mesmo Postgres. Ela
+consome, durante a rodada, **o dobro do espaço em disco do banco** e I/O de um
+`pg_restore` completo — por isso roda de madrugada, depois do backup. Se o disco
+da VM ficar apertado, o que se ajusta é `PROVA_CRON` (dia sim, dia não:
+`47 5 */2 * *`), não a existência da prova.
+
+---
+
 # RESTAURAR
 
 > Este procedimento foi **executado de ponta a ponta** em 22/08/2026, contra
@@ -233,8 +315,28 @@ log, e silêncio parece sossego.
 Sobe MinIO (S3 com a mesma API do R2), um Postgres com **as migrations reais**
 e duas empresas, roda o **mesmo** `backup.sh` do compose, prova a retenção com 9
 execuções, deixa o `crond` disparar sozinho, restaura num Postgres **cru** e
-confere que o isolamento voltou funcionando. Nove passos, nenhum atalho.
+confere que o isolamento voltou funcionando. Onze passos, nenhum atalho.
 `PROVA_MANTER=1` deixa os containers de pé para inspeção.
+
+Os dois últimos passos exercitam o **vigia da VPS**
+(`provar-restauracao-agendada.sh`, o que o `prova-cron` roda todo dia) contra
+esse mesmo bucket: uma vez VERDE, e uma vez **VERMELHO**, com o limite de idade
+apertado para 1 segundo. Guarda que nunca reprovou não é guarda — e o alarme de
+produção não podia estrear em produção.
+
+As duas provas não se substituem:
+
+| | `provar-restauracao.sh` | `provar-restauracao-agendada.sh` |
+| --- | --- | --- |
+| onde | bancada de quem desenvolve | VPS de produção |
+| contra | MinIO, migrations do repo | o R2, o dump que o backup subiu |
+| como | `docker run` a cada passo | dentro do container de backup |
+| quando | à mão, antes de mexer no backup | por `crond`, todo dia |
+| prova | o **ciclo** (retenção, cron, guardas) | o **arquivo** que está lá agora |
+
+O vigia roda dentro do container, e não no host, porque o serviço do cron não
+monta o socket do Docker de propósito — container que fala com o daemon é root
+na VM, e um agendador de backup não precisa disso.
 
 ## 2. Restaurar de verdade
 
@@ -320,6 +422,23 @@ SQL
 
 ## Avisos medidos/pendentes
 
+- **A prova agendada foi executada de ponta a ponta em 23/08/2026**, nos passos
+  10 e 11 de `./deploy/provar-restauracao.sh` (11/11 verde): o vigia aprovou um
+  dump recém-subido exigindo as **84 linhas exatas** da marca do backup,
+  exercitou o isolamento (`cabinet_runtime` sem GUC viu **0** linhas em
+  `product_tenant`), derrubou o banco descartável, e — com o limite de idade em
+  1 segundo — **berrou e saiu ≠ 0** sem abortar a restauração. O que está
+  escrito na seção "Provar a restauração todo dia" é o que rodou.
+- **O papel corrente é que manda no RLS, e `SET ROLE` basta.** A prova agendada
+  não carrega uma quarta credencial: entra como superusuário e faz
+  `SET ROLE cabinet_runtime`. Medido em 23/08/2026 — depois do `SET ROLE` as
+  políticas passam a valer (0 linhas sem GUC), porque o bypass é atributo do
+  papel CORRENTE, não do papel da sessão. Uma senha a menos no ambiente de um
+  serviço que roda sozinho todo dia.
+- **A prova agendada custa o dobro do disco do banco, durante a rodada.** Ela
+  restaura o banco inteiro ao lado do vivo, no mesmo Postgres. Por isso roda
+  05:47 UTC, depois do backup. Disco apertado se resolve espaçando `PROVA_CRON`,
+  não desligando a prova.
 - **`pg_dump` com a credencial errada devolve um dump VAZIO e exit 0.** Medido
   em 22/08/2026, numa tabela com `FORCE ROW LEVEL SECURITY` e duas linhas:
   `cabinet_owner` → 0 linhas; `cabinet_runtime` → 0 linhas; `cabinet_backup`
