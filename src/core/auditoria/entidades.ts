@@ -95,6 +95,23 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // o verbo derivado já é o certo pelo mesmo motivo errado, então a linha aqui é
   // o que garante a TABELA.
   ['/api/deliveries/:id/close', 'deliveries'],
+  // COMISSÕES (web#337), herdadas pelo `sync:contract`. As três são caminho de
+  // AÇÃO — trecho fixo depois do parâmetro —, então precisam de linha própria:
+  // herdar do pai em silêncio é o que a guarda não distingue de esquecer.
+  //
+  // Apontam para a tabela do PAI, e não para a que a escrita vai tocar, pelo
+  // mesmo argumento de `TransferOrderProfessional` logo acima: o rastro nomeia o
+  // DOCUMENTO que o operador acha que mudou. `order_participants` e
+  // `commission_tiers` não existem em `migrations/` — declarar nome que aponta
+  // para lugar nenhum é o que a guarda `toda tabela do mapa existe no banco`
+  // reprova, com razão.
+  //
+  // As três respondem **501** hoje, então nada é gravado e não há o que mentir.
+  // Quem implementar comissões decide se o rastro passa a nomear a tabela do
+  // vínculo — e troca a linha.
+  ['/api/orders/:id/participants', 'orders'],
+  ['/api/employees/:id/commission-tiers', 'employees'],
+  ['/api/partners/:id/commission-tiers', 'partners'],
   ['/api/deliveries/:id/cancel', 'deliveries'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------

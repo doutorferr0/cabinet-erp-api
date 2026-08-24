@@ -562,6 +562,22 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/purchase-orders/:id/cancel',
     '/api/purchase-orders/:id/send',
     '/api/purchase-orders/:id/reschedule',
+    // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
+    // `sync:contract` da FASE A do G4 — pela terceira vez a mesma história:
+    // quem sincroniza herda tudo o que o front publicou desde a última cópia.
+    //
+    // **Medição (2026-08-24):** `git grep -E "commission|cost_profile|
+    // technical_reserve"` em `src/` e `migrations/` devolve ZERO — não há
+    // módulo, não há tabela, e as 18 operações respondem 501, nomeadas em
+    // `AINDA_SEM_HANDLER` com dono. Declarar a linha no mapa agora exigiria
+    // escolher o nome da tabela de um trilho alheio, e a guarda de baixo
+    // reprovaria — com razão — nome que aponta para lugar nenhum.
+    '/api/cost-profiles',
+    '/api/cost-profiles/:id',
+    '/api/cost-profiles/:id/simulate',
+    '/api/technical-reserves',
+    '/api/technical-reserves/:id/cancel',
+    '/api/commissions/closings',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {

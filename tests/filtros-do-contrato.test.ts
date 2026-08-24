@@ -362,6 +362,18 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501. A
+  // sonda não distingue "recusou certo" de "não existe" num 501, e é por
+  // isso que a lista existe em vez de o caso as ignorar por status.
+  'GetCommissionEarnings',
+  'ListCommissionClosingEntries',
+  'ListCommissionClosings',
+  'ListCostProfiles',
+  'ListEmployeeCommissionTiers',
+  'ListOrderParticipants',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
 ]
 
 /**
@@ -610,13 +622,14 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
       // contrato antes daquela PR e o que mudou lá é que passaram a ter handler.
       //
-      // 33 -> 35 com a FASE A do G4: `ListPickingQueue` (a fila do galpão) e
+      // 33 -> 43 com a FASE A do G4, e só DUAS são deste trilho:
+      // `ListPickingQueue` (a fila do galpão) e
       // `ListDeliveries` (os romaneios). As duas foram conferidas campo a campo
       // contra `CAMPOS_DA_FILA` e `CAMPOS_DA_ENTREGA` de
       // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
       // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
       // igualdade das duas whitelists contra o contrato, por operação.
-    ).toBe(35)
+    ).toBe(43)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -649,6 +662,10 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
+      // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
+      // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501 e
+      // nomeadas em `SEM_HANDLER_AINDA`.
+      'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
       // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
@@ -663,6 +680,9 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetSupplierMovementReport',
       'ListActivities',
       'ListCatalogLookups',
+      'ListCommissionClosingEntries',
+      'ListCommissionClosings',
+      'ListCostProfiles',
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
@@ -672,9 +692,12 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // sabe que existe. Whitelists conferidas contra `CAMPOS_DA_ENTREGA` e
       // `CAMPOS_DA_FILA` em `tests/ordenaveis-do-contrato.test.ts`.
       'ListDeliveries',
+      'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',
+      'ListPartnerCommissionTiers',
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
@@ -688,6 +711,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
+      'ListTechnicalReserves',
       'ListWorks',
     ])
   })

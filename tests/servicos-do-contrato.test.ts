@@ -101,7 +101,16 @@ const SERVIDO_POR: Readonly<Record<string, string>> = {
  * `Record<achado, motivo>` e não lista de nomes: nome sozinho envelhece mudo —
  * mesma decisão de `tests/inventario-de-501.test.ts`.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  // `TechnicalReserveDto.serviceCents` chegou com a reserva técnica da
+  // `web#337` (comissões), e cai nesta varredura por CONTER o radical — não é
+  // menção ao cadastro de serviços que a #101 entregou, é a parcela em serviço
+  // do valor reservado. Não há módulo de reserva técnica no api: as três
+  // operações respondem 501, nomeadas em `AINDA_SEM_HANDLER`. Dono: o trilho de
+  // comissões.
+  'prop:TechnicalReserveDto.serviceCents':
+    'a reserva tecnica (web#337) nao tem modulo no api; as tres operacoes respondem 501. Dono: o trilho de comissoes.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']
