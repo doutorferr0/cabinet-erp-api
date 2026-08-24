@@ -73,6 +73,7 @@ import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
+import { rotasDePrecos } from '../src/modules/precos/rotas.ts'
 import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
 import { rotasDeServicos } from '../src/modules/servicos/rotas.ts'
@@ -114,6 +115,49 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'CancelPurchaseOrder',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // PERFIL DE CUSTO, publicado pela web#335 e trazido pelo `sync:contract` da
+  // `0082`. É a metade CUSTO da formação de preço — os 33 campos que a metade
+  // VENDA não usa, a árvore de sete ramos de `Cus_TributacaoICMS` (317 dos 385
+  // perfis) e a simulação de lucro. Continua atrás da decisão do CONTADOR, que é
+  // o blocker que a api#114 §4 anotou como "trava módulo Preço".
+  //
+  // **A TABELA já existe** (`cost_profiles`, `0082`): ela entrou porque
+  // `price_indexes` aponta para ela, e porque duplicar os sete campos de dedução
+  // daria duas autoridades divergindo em silêncio. O que falta são os handlers,
+  // e eles são do trilho de custo — não deste.
+  // SEPARACAO E ENTREGA (web#342): a `0062` traz tabelas e invariantes, e
+  // `src/modules/entrega/` a regra; as rotas nao. Dono: G4, api#120.
+  'GetOrderFulfillment',
+  'ListPickingQueue',
+  'ListDeliveries',
+  'CreateDelivery',
+  'GetDelivery',
+  'AddDeliveryItem',
+  'CloseDelivery',
+  'CancelDelivery',
+  'ReleaseOrderItem',
+  'PickOrderItem',
+  // COMISSAO (web#337): a regra e as tabelas existem desde a `0044`; as rotas
+  // nao. `src/modules/comissoes/` exporta funcoes puras e nenhum `rotasDe*()`.
+  // Dono: G8, api#118.
+  'ListOrderParticipants',
+  'ReplaceOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ReplaceEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ReplacePartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'CreateTechnicalReserve',
+  'CancelTechnicalReserve',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'CreateCommissionClosing',
+  'ListCommissionClosingEntries',
+  'ListCostProfiles',
+  'CreateCostProfile',
+  'GetCostProfile',
+  'UpdateCostProfile',
+  'SimulateCostProfile',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -229,6 +273,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeDepositos(),
       ...rotasDeSaldos(),
       ...rotasDeServicos(),
+      ...rotasDePrecos(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),

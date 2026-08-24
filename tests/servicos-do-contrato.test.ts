@@ -101,7 +101,15 @@ const SERVIDO_POR: Readonly<Record<string, string>> = {
  * `Record<achado, motivo>` e não lista de nomes: nome sozinho envelhece mudo —
  * mesma decisão de `tests/inventario-de-501.test.ts`.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  // A RESERVA TECNICA (`web#337`) decompoe o valor apurado em produto e SERVICO,
+  // e a metade de servico nao tem quem a sirva: as treze operacoes de comissao
+  // respondem 501 — o api tem a regra em `src/modules/comissoes/` e nenhuma rota.
+  // A mencao e nova e a divida tambem; ela sai daqui no PR que servir a apuracao.
+  // Dono: G8, api#118.
+  'prop:TechnicalReserveDto.serviceCents':
+    'a apuracao de comissao responde 501 — o api tem a regra (0044) e nenhuma rota; a metade de servico da reserva tecnica nasce junto com ela. Dono: G8, api#118.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']

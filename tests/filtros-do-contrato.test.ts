@@ -362,6 +362,23 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // PERFIL DE CUSTO (web#335), herdado pelo `sync:contract` da `0082`. A TABELA
+  // `cost_profiles` entra nessa migração — `price_indexes` aponta para ela —, mas
+  // nenhum dos cinco handlers: eles são a metade CUSTO, atrás da decisão do
+  // contador (api#114 §4). Dono: web#335 e o trilho de custo, que remove esta
+  // linha no mesmo PR em que servir a listagem.
+  // SEPARACAO E ENTREGA (web#342): duas listagens sem handler. Dono: G4, api#120.
+  'ListPickingQueue',
+  'ListDeliveries',
+  // COMISSAO (web#337): sete listagens sem handler. Dono: G8, api#118.
+  'ListOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'ListCommissionClosingEntries',
+  'ListCostProfiles',
 ]
 
 /**
@@ -607,7 +624,27 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
       // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
       // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
-    ).toBe(33)
+      //
+      // 33 -> 35 no `sync:contract` da `0082` (G9, preço): DUAS listagens novas,
+      // e elas vêm de trilhos diferentes que se encaixam. `ListPriceIndexes` é
+      // deste PR e é SERVIDA; `ListCostProfiles` veio da `web#335` e responde
+      // 501, declarada em `SEM_HANDLER_AINDA` com dono.
+      //
+      // `ListVariantTablePrices` NÃO entra na conta, e não é esquecimento: ela
+      // não publica `pageSize`, e "listagem" aqui é exatamente isso — a lista de
+      // fornecedores de UMA variante é curta e vem inteira, como a de saldos por
+      // depósito.
+      //
+      // 35 -> 42 no mesmo `sync:contract`, com a `web#337`: SETE listagens de
+      // COMISSAO (participacao no pedido, faixas do colaborador, faixas do
+      // parceiro, reserva tecnica, apuracao, fechamentos e as linhas do
+      // fechamento). Nenhuma tem handler — o api tem a REGRA desde a `0044` e
+      // nenhuma rota. Dono: G8, api#118.
+      //
+      // 42 -> 44 no mesmo `sync:contract`, com a `web#342`: a fila de SEPARACAO
+      // (`/api/picking-queue`) e a lista de ENTREGAS. Nenhuma tem handler — a
+      // `0062` traz tabelas e regra, e as rotas sao do G4, api#120.
+    ).toBe(44)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -640,6 +677,12 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
+      // AS SETE DE COMISSAO (`web#337`), herdadas do mesmo `sync:contract`. Sem
+      // handler no api — a REGRA existe desde a `0044` (`src/modules/comissoes/`,
+      // funcoes puras) e nenhuma rota. Nomeadas tambem em `SEM_HANDLER_AINDA` e
+      // em `AINDA_SEM_WHITELIST`. A whitelist de cada uma sera conferida campo a
+      // campo pelo trilho que as servir. Dono: G8, api#118.
+      'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
       // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
@@ -654,15 +697,39 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetSupplierMovementReport',
       'ListActivities',
       'ListCatalogLookups',
+      'ListCommissionClosingEntries',
+      'ListCommissionClosings',
+      // PERFIL DE CUSTO (`web#335`), herdado pelo `sync:contract` da `0082`. Sem
+      // handler no api — está em `SEM_HANDLER_AINDA` e em `AINDA_SEM_WHITELIST`,
+      // com dono. A whitelist que ele declara (`name`, `supplierName`, `active`)
+      // será conferida campo a campo pelo trilho de CUSTO, no PR que a servir.
+      'ListCostProfiles',
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      // SEPARACAO E ENTREGA (web#342): a fila de separacao e a lista de entregas.
+      // Sem handler — nomeadas tambem em `SEM_HANDLER_AINDA` e `AINDA_SEM_WHITELIST`.
+      // Dono: G4, api#120.
+      'ListDeliveries',
+      'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',
+      'ListPartnerCommissionTiers',
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
+      'ListPickingQueue',
+      // O ÍNDICE DE VENDA (G9), deste PR e SERVIDO. Whitelist `supplierName`,
+      // `indexValue`, `active`, conferida por igualdade contra `CAMPOS_DO_INDICE`
+      // em `tests/ordenaveis-do-contrato.test.ts`.
+      //
+      // `costProfileName` fica FORA nos dois lados de propósito: ele vem de uma
+      // junção OPCIONAL (`cost_profile_id` é nulável), e ordenar por ele poria
+      // metade das linhas num empate de nulos — o operador leria isso como lista
+      // fora de ordem, não como ordem por um campo vazio.
+      'ListPriceIndexes',
       'ListProducts',
       'ListPurchaseOrders',
       'ListPurchaseRequests',
@@ -672,6 +739,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
+      'ListTechnicalReserves',
       'ListWorks',
     ])
   })

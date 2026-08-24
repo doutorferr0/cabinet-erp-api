@@ -220,6 +220,24 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/purchase-orders',
   '/api/purchase-requests',
   '/api/purchases',
+  // PREÇO (G9). As três exigem `precos:gerenciar`, que é permissão NOVA — e por
+  // isso nenhuma delas é alcançável por template de fábrica: `Proprietário` e
+  // `Administrador` chegam por `grants_all`, e `Operação completa` vende sem
+  // redesenhar a margem da casa.
+  //
+  // `/api/cost-profiles` vem da `web#335` pelo `sync:contract` e ainda responde
+  // 501; as outras duas são deste trilho. As três na mesma linha de corte de
+  // propósito: são os três fatores do mesmo preço, e proteger dois deixando o
+  // terceiro aberto não protege nada.
+  // SEPARACAO E ENTREGA (web#342) — ver `classificacao.ts`. Dono: G4, api#120.
+  '/api/deliveries',
+  '/api/picking-queue',
+  // COMISSAO (web#337) — ver `classificacao.ts`. Dono: G8, api#118.
+  '/api/commissions',
+  '/api/technical-reserves',
+  '/api/cost-profiles',
+  '/api/price-indexes',
+  '/api/table-prices',
 ]
 
 /**

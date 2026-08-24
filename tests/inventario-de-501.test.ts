@@ -131,6 +131,64 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   GetPurchaseStockReplenishment:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
+  ListCostProfiles:
+    'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
+  CreateCostProfile:
+    'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
+  GetCostProfile:
+    'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
+  UpdateCostProfile:
+    'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
+  // SEPARACAO E ENTREGA (web#342), herdadas do mesmo `sync:contract`.
+  GetOrderFulfillment:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  ListPickingQueue:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  ListDeliveries:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  CreateDelivery:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  GetDelivery:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  AddDeliveryItem:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  CloseDelivery:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  CancelDelivery:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  ReleaseOrderItem:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  PickOrderItem:
+    'web#342 publicou SEPARACAO e ENTREGA. A `0062` ja traz as tabelas e as invariantes, e `src/modules/entrega/` tem a regra; as rotas nao existem. Dono: G4, api#120.',
+  // AS TREZE DE COMISSAO, herdadas do mesmo `sync:contract`.
+  ListOrderParticipants:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ReplaceOrderParticipants:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ListEmployeeCommissionTiers:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ReplaceEmployeeCommissionTiers:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ListPartnerCommissionTiers:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ReplacePartnerCommissionTiers:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ListTechnicalReserves:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  CreateTechnicalReserve:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  CancelTechnicalReserve:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  GetCommissionEarnings:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ListCommissionClosings:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  CreateCommissionClosing:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  ListCommissionClosingEntries:
+    'web#337 publicou as treze de COMISSAO. O api tem a REGRA desde a `0044` (`src/modules/comissoes/`: faixas, apuracao, fechamento) e as tabelas, mas nenhuma ROTA — o modulo exporta funcoes puras e nada mais. Dono: G8, api#118.',
+  SimulateCostProfile:
+    'web#335 publicou o perfil de custo — a metade COMPRA da formacao de preco. A TABELA `cost_profiles` entra na `0082` (o indice de venda aponta para ela, e duplicar os sete campos de deducao daria duas autoridades divergindo em silencio), mas os handlers nao: eles carregam os 33 campos de custo e a arvore de sete ramos de `Cus_TributacaoICMS`, atras da decisao do CONTADOR. Dono: web#335 e o trilho de custo.',
 }
 
 /**
@@ -346,6 +404,35 @@ function exemploDe(
   }
 }
 
+/**
+ * O caminho com cada `{param}` trocado por um valor do TIPO que ele declara.
+ *
+ * **Era `replace(/\{[^}]+\}/g, ID_INEXISTENTE)` — uuid em todo parâmetro —, e
+ * isso funcionou enquanto todo parâmetro de caminho do contrato era uuid.** A
+ * `web#342` publicou o primeiro que não é: `lineNumber` em
+ * `/api/orders/{id}/items/{lineNumber}/pick` é `integer`. Com um uuid ali, o glue
+ * recusava na validação de schema e a sonda via **400 em vez de 501** — e o efeito
+ * não era só um caso vermelho: as duas operações passavam a parecer SERVIDAS, e a
+ * guarda "nome que já é servido sai do inventário" mandava tirá-las de `PENDENTES`.
+ * A sonda estaria pedindo para apagar a dívida que ela não conseguiu medir.
+ *
+ * Agora o valor sai do MESMO `exemploDe` que os parâmetros de query já usavam.
+ * Parâmetro de caminho novo, de qualquer tipo, nasce sondado certo.
+ */
+function caminhoPreenchido(
+  contrato: Contrato,
+  caminho: string,
+  parametros: readonly Parametro[],
+): string {
+  return caminho.replace(/\{([^}]+)\}/g, (_todo, nome: string) => {
+    const p = parametros.find((x) => x.in === 'path' && x.name === nome)
+    // Sem declaração, o uuid continua sendo o palpite certo: é o que todo
+    // parâmetro de caminho deste contrato foi até a `web#342`.
+    if (p?.schema === undefined) return ID_INEXISTENTE
+    return encodeURIComponent(String(exemploDe(contrato, p.schema)))
+  })
+}
+
 /** Toda operação declarada, já com URL e corpo prontos para a sonda. */
 function operacoesDoContrato(contrato: Contrato): Operacao[] {
   return Object.entries(contrato.paths).flatMap(([caminho, item]) =>
@@ -366,7 +453,7 @@ function operacoesDoContrato(contrato: Contrato): Operacao[] {
         metodo,
         operationId: op.operationId ?? `${metodo.toUpperCase()} ${caminho}`,
         url:
-          caminho.replace(/\{[^}]+\}/g, ID_INEXISTENTE) +
+          caminhoPreenchido(contrato, caminho, parametros) +
           (busca.length ? `?${busca.join('&')}` : ''),
         payload: esquemaDoCorpo
           ? (exemploDe(contrato, esquemaDoCorpo) as Record<string, unknown>)

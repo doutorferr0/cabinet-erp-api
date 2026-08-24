@@ -106,6 +106,27 @@ export const PERMISSOES = [
   // `grants_all`, e `Operação completa` vende sem redesenhar a política de
   // crédito da casa.
   'pagamento:gerenciar',
+  // Os DOIS fatores do preço de venda — o índice do fornecedor
+  // (`/api/price-indexes`) e a tabela dele por variante
+  // (`/api/variants/{variantId}/table-prices`). Uma permissão para os dois de
+  // propósito: sem tabela o índice não multiplica nada, e quem edita a tabela
+  // move o preço final exatamente como quem edita o índice. Separá-las daria
+  // dois checkboxes que só funcionam marcados juntos.
+  //
+  // Separada de `produtos:editar` e de `estoque:movimentar` pelo critério de
+  // `pagamento:gerenciar`: mexer no índice muda o preço de TODA peça daquele
+  // fornecedor, em todo orçamento que vier depois. Quem vende usa o preço; quem
+  // o define responde pela margem da casa.
+  //
+  // **É a permissão que este arquivo previu duas vezes e não pôde criar.** O
+  // cabeçalho diz que permissão entra "junto do código que a exige, nunca
+  // antes", e até a `0082` não havia caminho de preço no contrato. Nenhum
+  // template de fábrica a concede, pelo mesmo critério das outras duas.
+  //
+  // **`venda:ver-margem` continua fora, e o motivo do cabeçalho continua
+  // valendo:** o contrato publica o preço CALCULADO, não custo nem margem, e um
+  // checkbox que não apaga campo nenhum da resposta é pior que a ausência dele.
+  'precos:gerenciar',
   // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
   // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
   // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.

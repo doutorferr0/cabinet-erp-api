@@ -579,43 +579,64 @@ describe('7. a derivação do estado (sem banco)', () => {
 // --- 8. o blocker de contrato, escrito como asserção ---------------------------
 
 describe('8. nada disso sai pela API — e é o efeito desejado', () => {
-  it('o contrato NÃO tem caminho de separação ou entrega', async () => {
-    // Tripwire que DESCOBRE em vez de afirmar a ausência de um nome específico —
-    // é a lição medida da `api#45`, cujo tripwire afirmava que nenhum schema
-    // `Partner*` tinha `contacts`, o contrato publicou SUB-RECURSO, a afirmação
-    // seguiu verdadeira e três rotas ficaram em 501 sem ninguém notar.
+  it('a FASE A chegou: as operações existem e TODAS estão declaradas como dívida', async () => {
+    // **Este caso mudou de lado em 2026-08-24, e é ele funcionando.** Ele nasceu
+    // afirmando que o contrato NÃO tinha caminho de separação nem entrega, e
+    // dizia por escrito: "no dia em que a FASE A entrar, este caso fica VERMELHO
+    // nomeando as operações novas". A `web#342` entrou, e ele ficou.
     //
-    // Aqui a varredura é por PADRÃO sobre o contrato inteiro. No dia em que a
-    // FASE A entrar, este caso fica VERMELHO nomeando as operações novas — e a
-    // mensagem diz o que escrever.
+    // O que ele NÃO pode virar é um caso apagado. Tripwire cumprido que alguém
+    // deleta devolve o repo ao estado em que ninguém mede nada — e o desenho
+    // original (DESCOBRIR por padrão, em vez de afirmar a ausência de um nome)
+    // continua sendo o certo. Muda só o que se cobra: antes, que não houvesse
+    // nenhuma; agora, que as que há sejam EXATAMENTE estas dez.
+    //
+    // Operação de separação/entrega nova no contrato reprova aqui de novo, e é o
+    // ponto: `web#342` publicou a FASE A, e a FASE B — os handlers — é do **G4,
+    // api#120**. Enquanto ela não vier, as dez respondem 501, e a dívida está
+    // nomeada com dono em `tests/cobertura-do-contrato.test.ts`
+    // (`AINDA_SEM_HANDLER`) e em `tests/inventario-de-501.test.ts` (`PENDENTES`).
+    //
+    // Quem servir as rotas volta AQUI e faz o que a mensagem antiga já mandava:
+    // handler no mapa de `servidor.ts`, linha na matriz de `classificacao.ts` (as
+    // duas famílias nascem em `PERMISSAO_RESERVADA`, e abrir é decisão), a
+    // permissão `venda:liberar-entrega` — que segue sem caminho que a exija — e
+    // os campos `quantityReleased/Picked/Delivered` no DTO.
     const contrato = (await import('../contracts/openapi-v1.json', { with: { type: 'json' } }))
       .default as { paths: Record<string, Record<string, { operationId?: string }>> }
 
     const PADRAO = /pick|separ|deliver|entreg|ship|fulfil|dispatch|release|liber|romaneio/i
     const achadas: string[] = []
     for (const [caminho, metodos] of Object.entries(contrato.paths)) {
-      for (const [metodo, operacao] of Object.entries(metodos)) {
+      for (const operacao of Object.values(metodos)) {
         const id = operacao?.operationId
         if (id === undefined) continue
-        if (PADRAO.test(caminho) || PADRAO.test(id)) {
-          achadas.push(`${metodo.toUpperCase()} ${caminho} (${id})`)
-        }
+        if (PADRAO.test(caminho) || PADRAO.test(id)) achadas.push(id)
       }
     }
 
     expect(
-      achadas,
+      achadas.sort(),
       [
-        'A FASE A chegou. Falta ligar o módulo `src/modules/entrega/` às rotas:',
-        '  1. handler no mapa de `src/core/http/servidor.ts` (sem ele: 501 em silêncio)',
-        '  2. linha na matriz de `src/core/http/classificacao.ts`',
-        '  3. a permissão `venda:liberar-entrega` em `src/core/auth/permissoes.ts`,',
-        '     que até agora era fantasia de catálogo por não ter caminho que a exigisse',
-        '  4. os campos `quantityReleased/Picked/Delivered` no DTO, e este arquivo',
-        '     deixa de cobrar que eles NÃO saem',
-        `Achadas: ${achadas.join(', ')}`,
+        'A superfície de separação/entrega do contrato mudou. Se é operação NOVA,',
+        'ela precisa de dono declarado nas duas allowlists (`AINDA_SEM_HANDLER` e',
+        '`PENDENTES`) antes de entrar nesta lista. Se sumiu, alguém a removeu do',
+        'contrato e a dívida some junto.',
       ].join('\n'),
-    ).toEqual([])
+    ).toEqual(
+      [
+        'AddDeliveryItem',
+        'CancelDelivery',
+        'CloseDelivery',
+        'CreateDelivery',
+        'GetDelivery',
+        'GetOrderFulfillment',
+        'ListDeliveries',
+        'ListPickingQueue',
+        'PickOrderItem',
+        'ReleaseOrderItem',
+      ].sort(),
+    )
   })
 
   it('`GET /api/orders/{id}` NÃO devolve o progresso físico', async () => {

@@ -59,6 +59,7 @@ import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
+import { CAMPOS_DO_INDICE } from '../src/modules/precos/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
 import { CAMPOS_DO_SERVICO as SERVICOS } from '../src/modules/servicos/rotas.ts'
@@ -110,6 +111,9 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   GetBirthdaysReport: CAMPOS_DE_ESTOQUE.aniversario,
   // A trilha de indicação do pedido (G13): whitelist própria, em `indicacao.ts`.
   ListOrderProfessionalHistory: TRILHA,
+  // O índice de venda (G9). `ListCostProfiles` NÃO entra aqui: ela está em
+  // `AINDA_SEM_WHITELIST`, porque sem handler não há `PlanoDeLista` a apontar.
+  ListPriceIndexes: CAMPOS_DO_INDICE,
 }
 
 /**
@@ -131,6 +135,31 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // PERFIL DE CUSTO (web#335), herdado pelo `sync:contract` da `0082`: mesma
+  // mecânica das linhas acima — o contrato é copiado INTEIRO, e quem sincroniza
+  // herda o que o front publicou desde o último sync.
+  //
+  // A dívida é da metade CUSTO e não desta: a `0082` traz a TABELA
+  // `cost_profiles` (porque `price_indexes` aponta para ela), e nenhum dos cinco
+  // handlers — eles carregam os 33 campos de custo, a árvore de sete ramos de
+  // `Cus_TributacaoICMS` e a simulação de lucro, que continuam atrás da decisão
+  // do CONTADOR (api#114 §4). Está em `AINDA_SEM_HANDLER`, e sem handler não há
+  // `PlanoDeLista` a apontar.
+  //
+  // **Dono: web#335 e o trilho de custo.** Quem o fechar remove esta linha no
+  // mesmo PR.
+  // SEPARACAO E ENTREGA (web#342): duas listagens sem handler. Dono: G4, api#120.
+  'ListPickingQueue',
+  'ListDeliveries',
+  // COMISSAO (web#337): sete listagens sem handler. Dono: G8, api#118.
+  'ListOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'ListCommissionClosingEntries',
+  'ListCostProfiles',
 ]
 
 /**

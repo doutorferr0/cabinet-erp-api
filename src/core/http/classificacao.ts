@@ -95,6 +95,34 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // inteira, e o preço/saldo por empresa pende deles.
   ['/api/products', 'produtos:editar'],
   ['/api/variants', 'estoque:movimentar'],
+  // Os DOIS fatores do preço, com a MESMA exigência — ver `precos:gerenciar`.
+  //
+  // **A tabela de preço é `/api/table-prices/{variantId}` e NÃO
+  // `/api/variants/{variantId}/table-prices`, e a matriz é a razão.** Esta lista
+  // casa por PREFIXO (`MATRIZ.find`, primeiro que casa ganha), e o trecho que
+  // distinguiria a tabela de `stock-movements`/`stock-balances` vem DEPOIS do
+  // parâmetro — prefixo nenhum alcança lá. As saídas eram três: prefixo
+  // `/api/variants/` (que capturaria as outras duas e daria `precos:gerenciar` ao
+  // kardex), duas linhas escritas nas duas grafias do mesmo caminho (`{variantId}`
+  // do contrato e `:variantId` do Fastify, que apodrecem juntas no dia em que o
+  // parâmetro for renomeado), ou o caminho pôr o recurso na frente. A terceira é
+  // a única que não deixa armadilha, e o custo dela é uma URL menos bonita.
+  //
+  // Herdar de `/api/variants` estava fora de questão: `estoque:movimentar`
+  // passaria a autorizar edição de PREÇO em silêncio — o modo de falha que a
+  // issue #66 documentou como herança que ninguém decidiu, agora do lado que ABRE.
+  ['/api/table-prices', 'precos:gerenciar'],
+  ['/api/price-indexes', 'precos:gerenciar'],
+  // O perfil de custo (`web#335`) entra na MESMA exigência, e não numa própria:
+  // tabela, índice e deduções são os três fatores do mesmo número, e quem edita a
+  // cascata move o preço final exatamente como quem edita o índice. Três
+  // permissões seriam três checkboxes que só funcionam marcados juntos.
+  //
+  // A linha entra AGORA, com o `sync:contract` que trouxe as seis operações, e
+  // não junto dos handlers delas — que continuam em 501. `tests/papeis.test.ts`
+  // varre o CONTRATO: caminho publicado sem linha na matriz cai em
+  // `sistema:administrar` e reprova ali, tenha handler ou não.
+  ['/api/cost-profiles', 'precos:gerenciar'],
   // O DEPÓSITO não fica com quem movimenta: criar ou desativar depósito muda a
   // leitura de saldo de TODO mundo na empresa, e não é operação de atendimento.
   //
@@ -188,6 +216,20 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // handlers ainda respondem 501. O contrato pede `compras:editar`; essa ação
   // entra junto dos handlers, para não criar hoje um poder que não alcança
   // operação nenhuma. Até lá a família nasce fechada.
+  // SEPARACAO E ENTREGA (web#342). Duas familias novas, nascem FECHADAS pelo
+  // mesmo criterio: quem separa no galpao nao e necessariamente quem vende, e
+  // essa decisao e do trilho que servir as rotas. `/api/orders/{id}/fulfillment`
+  // e leitura e ja cai em `/api/orders`. Dono: G4, api#120.
+  ['/api/deliveries', PERMISSAO_RESERVADA],
+  ['/api/picking-queue', PERMISSAO_RESERVADA],
+  // COMISSAO (web#337), herdada pelo `sync:contract` da `0082`. Duas familias
+  // novas, e as duas nascem FECHADAS pelo mesmo criterio das de compras: quem
+  // apura comissao nao e necessariamente quem vende, e essa e a decisao que nao
+  // se herda de uma linha generica. As outras quatro operacoes sao sub-recurso
+  // de `/api/orders`, `/api/employees` e `/api/partners`, e herdam de proposito
+  // — mexer nisso seria decidir pelo trilho alheio. Dono: G8, api#118.
+  ['/api/technical-reserves', PERMISSAO_RESERVADA],
+  ['/api/commissions', PERMISSAO_RESERVADA],
   ['/api/purchase-orders', PERMISSAO_RESERVADA],
   ['/api/purchase-requests', PERMISSAO_RESERVADA],
   ['/api/purchases', PERMISSAO_RESERVADA],

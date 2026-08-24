@@ -77,6 +77,25 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:item-ja-em-ordem',
   'urn:cabinet:erro:ordem-ja-enviada',
   'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  // SEPARACAO E ENTREGA (web#342). As sete recusam passos do fluxo do galpao —
+  // liberar mais do que se vendeu, separar sem liberacao, entregar sem
+  // separacao, mexer em entrega fechada, fechar entrega vazia, misturar pedido
+  // e trocar profissional sem transferir. Nao ha o que recusar enquanto as oito
+  // operacoes respondem 501. Dono: G4, api#120.
+  'urn:cabinet:erro:liberacao-acima-do-vendido',
+  'urn:cabinet:erro:separacao-sem-liberacao',
+  'urn:cabinet:erro:entrega-sem-separacao',
+  'urn:cabinet:erro:entrega-fechada',
+  'urn:cabinet:erro:entrega-vazia',
+  'urn:cabinet:erro:entrega-de-outro-pedido',
+  'urn:cabinet:erro:profissional-exige-transferencia',
+  // COMISSAO (web#337). As quatro recusam passos da apuracao: periodo ja
+  // fechado, origem ja paga, participante ja apurado e reserva ja lancada. O api
+  // tem a REGRA (`src/modules/comissoes/`) e nenhuma rota. Dono: G8, api#118.
+  'urn:cabinet:erro:periodo-ja-fechado',
+  'urn:cabinet:erro:origem-ja-paga',
+  'urn:cabinet:erro:participante-ja-apurado',
+  'urn:cabinet:erro:reserva-ja-lancada',
 ]
 
 type Tabela = {
