@@ -77,6 +77,19 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:item-ja-em-ordem',
   'urn:cabinet:erro:ordem-ja-enviada',
   'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  // COMISSÕES (G8), herdadas do `sync:contract` da web#337. As cinco recusam
+  // gestos de participação e fechamento — refechar período, origem já paga em
+  // outro fechamento, mexer em participação já apurada, trocar o profissional
+  // principal pela grade em vez da transferência, e relançar Reserva Técnica no
+  // mesmo par (pedido, profissional). Não há o que recusar enquanto não há
+  // handler: as treze operações respondem 501, e o próprio `fechamento.ts` diz
+  // que "quem traduz para Problem Details é o handler, no dia em que o contrato
+  // publicar a rota".
+  'urn:cabinet:erro:periodo-ja-fechado',
+  'urn:cabinet:erro:origem-ja-paga',
+  'urn:cabinet:erro:participante-ja-apurado',
+  'urn:cabinet:erro:profissional-exige-transferencia',
+  'urn:cabinet:erro:reserva-ja-lancada',
 ]
 
 type Tabela = {

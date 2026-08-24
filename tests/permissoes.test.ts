@@ -199,6 +199,14 @@ const alcancava = (papel: Papel, minimo: Papel): boolean =>
  * empresa pode oferecer, e essa é outra decisão.
  */
 const NASCIDAS_DEPOIS: readonly string[] = [
+  // COMISSÕES (G8, web#337) e PERFIL DE CUSTO (G9, web#335), do `sync:contract`
+  // desta PR. Nascem FECHADAS, e para comissão isso não é só o padrão: quem
+  // edita participação ou fecha o período decide quanto sai do caixa da empresa,
+  // e o erro só aparece com o título já nascido no contas a pagar. Mesma linha
+  // de corte de `/api/payment-terms`.
+  '/api/commissions',
+  '/api/technical-reserves',
+  '/api/cost-profiles',
   '/api/installment-policy',
   '/api/payment-terms',
   '/api/permissions',

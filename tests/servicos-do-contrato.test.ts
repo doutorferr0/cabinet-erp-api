@@ -101,7 +101,10 @@ const SERVIDO_POR: Readonly<Record<string, string>> = {
  * `Record<achado, motivo>` e não lista de nomes: nome sozinho envelhece mudo —
  * mesma decisão de `tests/inventario-de-501.test.ts`.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  'prop:TechnicalReserveDto.serviceCents':
+    'G8 (web#337): a Reserva Técnica quebra o valor por NATUREZA porque o legado apura assim (`Ret_tec_luminaria`/`_materiais`/`_servico`) — as faixas por grupo só alcançam produto, e serviço cai no percentual geral. Quem soma esta metade é o handler de `POST /api/technical-reserves`, que a FASE B liga; hoje a operação responde 501.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']

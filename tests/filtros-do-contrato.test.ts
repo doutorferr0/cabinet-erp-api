@@ -362,6 +362,18 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // COMISSÕES (G8, web#337) e PERFIL DE CUSTO (G9, web#335), herdadas do
+  // `sync:contract` desta PR. As oito publicam `sortBy` e respondem 501 — as de
+  // comissão porque `src/modules/comissoes/` tem o cálculo e não tem `rotas.ts`;
+  // `cost-profiles` porque o trilho do preço ainda não tem migração aqui.
+  'ListOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'ListCommissionClosingEntries',
+  'ListCostProfiles',
 ]
 
 /**
@@ -603,13 +615,17 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-      // 29 -> 33 no `sync:contract` desta PR: quatro listagens de COMPRAS
+      // 33 -> 41 no `sync:contract` da FASE A do G8 (web#337): sete listagens de
+      // COMISSÃO e uma de PERFIL DE CUSTO (web#335, que veio junto porque o sync
+      // traz o arquivo inteiro).
+      //
+      // 29 -> 33 antes disso: quatro listagens de COMPRAS
       // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
       // reposição). O número é cobrado por IGUALDADE de propósito: cobertura que
       // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
       // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
       // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
-    ).toBe(33)
+    ).toBe(41)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -634,6 +650,15 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
+      // COMISSÕES (G8, `web#337`) e PERFIL DE CUSTO (G9, `web#335`) entraram nesta
+      // lista pelo `sync:contract` desta PR, marcadas `G8`/`G9` linha a linha —
+      // a ordem é alfabética porque o caso compara contra `.sort()`, então elas
+      // ficam intercaladas e não em bloco. **Elas entram pelo que o CONTRATO
+      // declara, e não pelo que o servidor serve**, que é o que este caso mede: a
+      // conferência campo a campo contra o `MapaDeCampos` não existe ainda porque
+      // não existe módulo. As oito respondem 501 e estão em `SEM_HANDLER_AINDA`
+      // aqui e em `AINDA_SEM_WHITELIST` de `tests/ordenaveis-do-contrato.test.ts`;
+      // quem ligar o handler faz a conferência e tira o nome das duas listas.
       // OS DEZ RELATÓRIOS (`web#314`), que ganharam handler nesta PR. Eles caem
       // nesta guarda por publicarem `pageSize`, e isso é correto: relatório
       // PAGINA, e por paginar precisa dizer por onde ordena — sem `sortBy`
@@ -642,6 +667,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
+      'GetCommissionEarnings', // G8
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
       // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
@@ -656,12 +682,18 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetSupplierMovementReport',
       'ListActivities',
       'ListCatalogLookups',
+      'ListCommissionClosingEntries', // G8
+      'ListCommissionClosings', // G8
+      'ListCostProfiles', // G9
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      'ListEmployeeCommissionTiers', // G8
       'ListEmployees',
+      'ListOrderParticipants', // G8
       'ListOrderProfessionalHistory',
       'ListOrders',
+      'ListPartnerCommissionTiers', // G8
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
@@ -674,6 +706,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
+      'ListTechnicalReserves', // G8
       'ListWorks',
     ])
   })

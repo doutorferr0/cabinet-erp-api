@@ -131,6 +131,18 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // COMISSÕES (G8, web#337) e PERFIL DE CUSTO (G9, web#335), herdadas do
+  // `sync:contract` desta PR. As oito publicam `sortBy` e respondem 501 — as de
+  // comissão porque `src/modules/comissoes/` tem o cálculo e não tem `rotas.ts`;
+  // `cost-profiles` porque o trilho do preço ainda não tem migração aqui.
+  'ListOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'ListCommissionClosingEntries',
+  'ListCostProfiles',
 ]
 
 /**
