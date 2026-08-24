@@ -386,8 +386,30 @@ const MODOS = [
   // política — que é exatamente o que a sabotagem desliga.
   //
   // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
-  { modo: 'rls-off', piso: 68 },
-  { modo: 'sem-force', piso: 94 },
+  // Re-medido em 24/08/2026, com os quatro casos de `cost_profiles` da api#187
+  // (perfil de custo, metade CUSTO do G9): 68 → 71 e 94 → 98.
+  //
+  // **A TABELA é da `0082` (api#189, metade VENDA) — os CASOS são daqui.** Foi a
+  // outra metade do mesmo trilho que criou `cost_profiles`, porque o índice
+  // precisava da FK composta para ela, e declarou por escrito que a tabela
+  // entrava "sem as ROTAS dela". Este PR traz as rotas e, com elas, os quatro
+  // eixos que faltavam medir.
+  //
+  // **+3 num modo e +4 no outro, e a assimetria tem causa nomeada.** Três são
+  // eixos de POLÍTICA e sobem nos dois: leitura (`USING` do SELECT) · gravar em
+  // nome da outra (`WITH CHECK` do INSERT) · editar o desconto alheio (`USING` do
+  // UPDATE). O quarto mede `GRANT`: `cost_profiles` não concede `DELETE` — perfil
+  // se DESATIVA, e o contrato não publica `DELETE` em caminho nenhum (§9, padrão
+  // 8). Sob `rls-off` ele fica VERDE, porque desligar política não devolve
+  // privilégio que nunca foi concedido; sob `sem-force` ele cai, porque ali a
+  // aplicação conecta como dono do schema e o dono apaga.
+  //
+  // O delta +3/+4 se manteve em TRÊS bases diferentes desta mesma PR (58/84,
+  // 62/88 e agora 68/94) enquanto a `main` andava por baixo. O delta é estável; a
+  // soma, não — quem tivesse somado ao número velho escreveria 65/92 e deixaria o
+  // CI vermelho sem explicação. O piso é serial: quem rebaseia, re-mede.
+  { modo: 'rls-off', piso: 71 },
+  { modo: 'sem-force', piso: 98 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

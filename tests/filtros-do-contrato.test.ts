@@ -369,7 +369,6 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'GetCommissionEarnings',
   'ListCommissionClosingEntries',
   'ListCommissionClosings',
-  'ListCostProfiles',
   'ListEmployeeCommissionTiers',
   'ListOrderParticipants',
   'ListPartnerCommissionTiers',

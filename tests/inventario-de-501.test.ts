@@ -147,16 +147,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListCommissionClosingEntries:
     'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ListCostProfiles:
-    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
-  CreateCostProfile:
-    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
-  GetCostProfile:
-    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
-  UpdateCostProfile:
-    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
-  SimulateCostProfile:
-    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
 
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',

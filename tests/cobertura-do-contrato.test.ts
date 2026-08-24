@@ -74,6 +74,7 @@ import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
+import { rotasDePerfisDeCusto } from '../src/modules/precos/perfis.ts'
 import { rotasDePrecos } from '../src/modules/precos/rotas.ts'
 import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
@@ -133,11 +134,6 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'ListCommissionClosings',
   'CreateCommissionClosing',
   'ListCommissionClosingEntries',
-  'ListCostProfiles',
-  'CreateCostProfile',
-  'GetCostProfile',
-  'UpdateCostProfile',
-  'SimulateCostProfile',
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
   // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
   // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
@@ -265,6 +261,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeSaldos(),
       ...rotasDeServicos(),
       ...rotasDePrecos(),
+      ...rotasDePerfisDeCusto(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),

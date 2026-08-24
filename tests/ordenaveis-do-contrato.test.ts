@@ -63,6 +63,7 @@ import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
+import { CAMPOS_DO_PERFIL } from '../src/modules/precos/perfis.ts'
 import { CAMPOS_DO_INDICE } from '../src/modules/precos/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
@@ -82,6 +83,7 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
+  ListCostProfiles: CAMPOS_DO_PERFIL,
   ListDeliveries: ENTREGAS,
   ListCrmLostReasons: PERDAS,
   ListCrmOpportunities: OPORTUNIDADES,
@@ -146,7 +148,6 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'GetCommissionEarnings',
   'ListCommissionClosingEntries',
   'ListCommissionClosings',
-  'ListCostProfiles',
   'ListEmployeeCommissionTiers',
   'ListOrderParticipants',
   'ListPartnerCommissionTiers',

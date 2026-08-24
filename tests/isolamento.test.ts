@@ -2810,6 +2810,126 @@ describe('3b. o dinheiro de uma empresa não aparece nem se classifica na outra'
   })
 })
 
+// --- 3c. a MARGEM de uma empresa não se lê nem se edita na outra ---------------
+
+describe('3c. o perfil de custo é da empresa, nos quatro eixos', () => {
+  // `cost_profiles` (`0090`, trilho G9) é a tabela que guarda a NEGOCIAÇÃO com o
+  // fornecedor — a cascata de descontos de onde sai a margem. É por isso que ela
+  // ganha caso próprio em vez de confiar na varredura do bloco 5: a varredura
+  // confere que a política EXISTE; só o caso confere que ela RECORTA. Tabela sem
+  // caso próprio já atravessou nove migrações com as duas guardas verdes.
+  //
+  // TRÊS eixos de política, um por porta que o `GRANT` abre: leitura (`USING` do
+  // SELECT) · gravar em nome da outra (`WITH CHECK` do INSERT) · editar o
+  // desconto alheio (`USING` do UPDATE). O quarto caso mede o `GRANT` e não a
+  // política — `DELETE` não é concedido, porque perfil se DESATIVA e o contrato
+  // não publica `DELETE` em caminho nenhum (§9, padrão 8).
+
+  let daAbacaxi = ''
+  let daUva = ''
+
+  beforeAll(async () => {
+    // Semeados AQUI e não no cenário base: quem semeia no cenário quebra quem
+    // conta linhas nos outros arquivos.
+    daAbacaxi = await semearPerfil(banco.cenario.abacaxi, banco.cenario.parceiroAbacaxi, 200000)
+    daUva = await semearPerfil(banco.cenario.uva, banco.cenario.parceiroUva, 300000)
+  })
+
+  it('SELECT: cada empresa lê só o seu, e o id da vizinha não vira detalhe', async () => {
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        // Sem `WHERE tenant_id`: é a política que recorta, e é isso que o caso mede.
+        const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cost_profiles')
+        return rows.map((r) => r.id)
+      })
+
+    expect(await vistos(banco.cenario.abacaxi)).toEqual([daAbacaxi])
+    expect(await vistos(banco.cenario.uva)).toEqual([daUva])
+
+    const espiado = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      const { rowCount } = await cliente.query('SELECT 1 FROM cost_profiles WHERE id = $1', [daUva])
+      return rowCount
+    })
+    expect(espiado).toBe(0)
+  })
+
+  it('INSERT: a abacaxi não cadastra condição de custo em nome da uva', async () => {
+    const erro = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      return await cliente
+        .query(
+          `INSERT INTO cost_profiles (tenant_id, supplier_id, name, discount1_percent)
+           VALUES ($1, $2, 'INVASÃO', 900000)`,
+          [banco.cenario.uva, banco.cenario.parceiroUva],
+        )
+        .then(() => null)
+        .catch((e: Error) => e)
+    })
+    // `WITH CHECK` recusa em voz alta — não é linha gravada e escondida.
+    expect(erro?.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('UPDATE: a abacaxi não refaz a cascata de desconto da uva', async () => {
+    const alcancadas = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE cost_profiles SET discount1_percent = 0 WHERE id = $1',
+        [daUva],
+      )
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaVale = await comEmpresa(banco.runtime, banco.cenario.uva, async (cliente) => {
+      const { rows } = await cliente.query<{ discount1_percent: number }>(
+        'SELECT discount1_percent FROM cost_profiles WHERE id = $1',
+        [daUva],
+      )
+      return rows[0]?.discount1_percent
+    })
+    // Zerar o desconto da vizinha não some da tela: some da MARGEM dela, no fim
+    // do mês. É o defeito silencioso que esta política existe para impedir.
+    expect(Number(aindaVale)).toBe(300000)
+  })
+
+  it('DELETE: o GRANT não concede, nem para a PRÓPRIA empresa', async () => {
+    // Este caso não mede política, mede `GRANT` — e por isso ele NÃO sobe o piso
+    // da prova negativa: sabotar o RLS não devolve um privilégio que nunca foi
+    // concedido. Ele existe porque a alternativa é não medir nada: perfil se
+    // desativa (`active`), o contrato não publica `DELETE` em lugar nenhum, e o
+    // dia em que alguém acrescentar `DELETE` ao GRANT "só para o handler novo"
+    // é o dia em que a decisão do §9 vira dívida silenciosa.
+    const erro = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      return await cliente
+        .query('DELETE FROM cost_profiles WHERE id = $1', [daAbacaxi])
+        .then(() => null)
+        .catch((e: Error) => e)
+    })
+    expect(erro?.message.toLowerCase()).toContain('permission denied')
+
+    const continua = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      const { rowCount } = await cliente.query('SELECT 1 FROM cost_profiles WHERE id = $1', [
+        daAbacaxi,
+      ])
+      return rowCount
+    })
+    expect(continua).toBe(1)
+  })
+
+  async function semearPerfil(
+    empresa: string,
+    fornecedor: string,
+    desconto: number,
+  ): Promise<string> {
+    return await comEmpresa(banco.runtime, empresa, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO cost_profiles (tenant_id, supplier_id, name, discount1_percent)
+         VALUES ($1, $2, 'CONDIÇÃO', $3) RETURNING id`,
+        [empresa, fornecedor, desconto],
+      )
+      return rows[0]?.id as string
+    })
+  }
+})
+
 // --- 4. a aplicação não desliga nem burla a política --------------------------
 
 describe('4. o papel de runtime não afrouxa a própria trava', () => {
