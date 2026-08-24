@@ -77,6 +77,21 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/purchase-orders/:id/reschedule', 'purchase_orders'],
   ['/api/purchase-orders/:id/send', 'purchase_orders'],
   ['/api/purchase-requests/:id/cancel', 'purchase_requests'],
+  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR. As
+  // tabelas ja existem (`0044`) e os handlers nao — mas a guarda varre o
+  // CONTRATO, nao o mapa de rotas: caminho de mutacao publicado sem entidade
+  // reprova aqui, tenha handler ou nao. Declarar cedo e barato; o que custa e
+  // rastro anonimo em tabela append-only. Dono: api#118.
+  //
+  // As tres de sub-recurso apontam para a tabela FILHA e nao para o pai: um
+  // `PUT` em `/api/orders/{id}/participants` reescreve `order_participants`, e
+  // dizer `orders` faria "quem mexeu no rateio" nao ter resposta no log.
+  ['/api/orders/:id/participants', 'order_participants'],
+  ['/api/employees/:id/commission-tiers', 'commission_tiers'],
+  ['/api/partners/:id/commission-tiers', 'commission_tiers'],
+  ['/api/technical-reserves/:id/cancel', 'technical_reserves'],
+  ['/api/technical-reserves', 'technical_reserves'],
+  ['/api/commissions/closings', 'commission_closings'],
   // A SIMULAÇÃO, e ela é o caso mais forte desta lista: `POST
   // /api/cost-profiles/:id/simulate` não escreve linha nenhuma. Sem a linha
   // própria, a guarda a veria herdar `cost_profiles` do prefixo do pai — o

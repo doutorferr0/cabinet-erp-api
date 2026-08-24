@@ -143,6 +143,23 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // preço — sem esconder o preço.
   ['/api/cost-profiles', 'custo:gerenciar'],
 
+  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR — o
+  // front publicou as seis familias depois da web#335, e caminho de dominio sem
+  // linha aqui e o que esta guarda reprova.
+  //
+  // Nascem com a permissao RESERVADA, e isso NAO e palpite: e a regra escrita do
+  // repo — familia nova fecha, para que caminho esquecido pare de funcionar em
+  // vez de funcionar calado. Escolher `pedidos:editar` ou `colaboradores:
+  // gerenciar` aqui seria decidir, por um trilho de PRECO, quem pode mexer no
+  // rateio de comissao dos outros — e foi assim que `compras:editar` quase
+  // entrou num template de fabrica por palpite.
+  //
+  // Consequencia declarada: hoje so `owner` e `admin` (papel de sistema,
+  // `grants_all`) escreveriam nelas — e as seis respondem 501 de qualquer forma.
+  // Quem implementar o modulo troca estas seis linhas de proposito. Dono: api#118.
+  ['/api/technical-reserves', PERMISSAO_RESERVADA],
+  ['/api/commissions', PERMISSAO_RESERVADA],
+
   // Operacional de venda.
   ['/api/quotes', 'orcamento:editar'],
   ['/api/orders', 'pedidos:editar'],

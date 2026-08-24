@@ -230,6 +230,12 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   // A LEITURA (listar, detalhar e SIMULAR) não passa por esta coluna: quem tem
   // vínculo lê tudo da empresa, e é para isso que `Visualizador` existe.
   '/api/cost-profiles',
+  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR.
+  // Nascem com a permissao RESERVADA — ver o comentario em `classificacao.ts`:
+  // decidir quem mexe no rateio de comissao alheia nao e escolha de um trilho de
+  // preco. Dono: api#118.
+  '/api/commissions',
+  '/api/technical-reserves',
 ]
 
 /**

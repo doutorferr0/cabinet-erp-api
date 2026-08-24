@@ -357,6 +357,22 @@ async function sondar(listagem: Listagem, consulta: string) {
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
+  // COMISSOES (G8) e RESERVA TECNICA — ver `cobertura-do-contrato.test.ts`.
+  // Herdadas do `sync:contract`, respondem 501, e por isso nao servem
+  // whitelist nenhuma. Dono: api#118.
+  'ListOrderParticipants',
+  'ReplaceOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ReplaceEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ReplacePartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'CreateTechnicalReserve',
+  'CancelTechnicalReserve',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'CreateCommissionClosing',
+  'ListCommissionClosingEntries',
   // COMPRAS (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
@@ -603,13 +619,22 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-      // 29 -> 33 no `sync:contract` desta PR: quatro listagens de COMPRAS
-      // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
-      // reposição). O número é cobrado por IGUALDADE de propósito: cobertura que
-      // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
-      // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
-      // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
-    ).toBe(33)
+      // 29 -> 33 no `sync:contract` da PR de COMPRAS: quatro listagens (`web#316`
+      // — pedido de compra, ordem de compra, previsão de chegada e reposição).
+      //
+      // **33 -> 41 no trilho G9 (api#184), e a trava fez exatamente o que existe
+      // para fazer: obrigou a conferir as OITO, uma a uma, em vez de deixá-las
+      // entrar caladas.** UMA é deste trilho — `ListCostProfiles`, servida por
+      // `CAMPOS_DO_PERFIL` — e SETE são herdadas do `sync:contract`, do trilho G8
+      // (comissões e reserva técnica, dono api#118): `ListOrderParticipants`,
+      // `ListEmployeeCommissionTiers`, `ListPartnerCommissionTiers`,
+      // `ListTechnicalReserves`, `GetCommissionEarnings`,
+      // `ListCommissionClosings` e `ListCommissionClosingEntries`. As sete
+      // respondem 501 e estão em `SEM_HANDLER_AINDA`.
+      //
+      // O número é cobrado por IGUALDADE de propósito: cobertura que sobe reprova
+      // pedindo o número novo no MESMO commit, como o piso da prova negativa.
+    ).toBe(41)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -642,6 +667,9 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
+      // COMISSOES (G8), herdada do `sync:contract` desta PR. 501, e por isso
+      // nomeada tambem em `SEM_HANDLER_AINDA`. Dono: api#118.
+      'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
       // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
@@ -656,12 +684,23 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetSupplierMovementReport',
       'ListActivities',
       'ListCatalogLookups',
+      // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR —
+      // as cinco respondem 501 e estao em `SEM_HANDLER_AINDA`. Dono: api#118.
+      'ListCommissionClosingEntries',
+      'ListCommissionClosings',
+      // A do trilho G9 (api#184), servida por `CAMPOS_DO_PERFIL` — `name`,
+      // `supplierName`, `active`, `createdAt`, conferida campo a campo em
+      // `tests/ordenaveis-do-contrato.test.ts`.
+      'ListCostProfiles',
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',
+      'ListPartnerCommissionTiers',
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
@@ -674,6 +713,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
+      'ListTechnicalReserves',
       'ListWorks',
     ])
   })

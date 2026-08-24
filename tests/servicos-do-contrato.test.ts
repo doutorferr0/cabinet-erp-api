@@ -101,7 +101,15 @@ const SERVIDO_POR: Readonly<Record<string, string>> = {
  * `Record<achado, motivo>` e não lista de nomes: nome sozinho envelhece mudo —
  * mesma decisão de `tests/inventario-de-501.test.ts`.
  */
-const PENDENTES: Readonly<Record<string, string>> = {}
+const PENDENTES: Readonly<Record<string, string>> = {
+  // Herdada do `sync:contract` desta PR, e NAO deste trilho: a reserva tecnica
+  // (G8) reparte o valor do documento entre produto e servico para calcular
+  // comissao, e `serviceCents` e a metade de servico dessa conta. As tres
+  // operacoes de `/api/technical-reserves` respondem 501 — a tabela existe desde
+  // a `0044`, o modulo e o trilho G8. Dono: api#118.
+  'prop:TechnicalReserveDto.serviceCents':
+    'reserva tecnica (G8) reparte produto x servico para apurar comissao; as tres operacoes respondem 501 e a tabela technical_reserves ja existe na 0044. Dono: api#118.',
+}
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */
 const MOTIVOS_DE_ENFEITE = ['todo', 'to do', 'wip', 'tbd', 'fixme', 'pendente', '-', 'x', '?']

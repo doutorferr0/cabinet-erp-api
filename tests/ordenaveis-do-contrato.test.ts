@@ -59,6 +59,7 @@ import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
+import { CAMPOS_DO_PERFIL } from '../src/modules/precos/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
 import { CAMPOS_DO_SERVICO as SERVICOS } from '../src/modules/servicos/rotas.ts'
@@ -77,6 +78,7 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
+  ListCostProfiles: CAMPOS_DO_PERFIL,
   ListCrmLostReasons: PERDAS,
   ListCrmOpportunities: OPORTUNIDADES,
   ListCrmPipelines: PIPELINES,
@@ -126,6 +128,15 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
  * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
  */
 const AINDA_SEM_WHITELIST: readonly string[] = [
+  // COMISSOES (G8) e RESERVA TECNICA — herdadas do `sync:contract` desta PR,
+  // respondem 501 e nao tem `MapaDeCampos` porque nao ha modulo. Dono: api#118.
+  'ListOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'ListCommissionClosingEntries',
   // Compras (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',

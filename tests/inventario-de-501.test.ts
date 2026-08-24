@@ -103,6 +103,32 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  ListOrderParticipants:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ReplaceOrderParticipants:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ListEmployeeCommissionTiers:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ReplaceEmployeeCommissionTiers:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ListPartnerCommissionTiers:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ReplacePartnerCommissionTiers:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ListTechnicalReserves:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  CreateTechnicalReserve:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  CancelTechnicalReserve:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  GetCommissionEarnings:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ListCommissionClosings:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  CreateCommissionClosing:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+  ListCommissionClosingEntries:
+    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   CreatePurchaseRequest:

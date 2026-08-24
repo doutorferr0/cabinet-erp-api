@@ -73,9 +73,9 @@ import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
+import { rotasDePrecos } from '../src/modules/precos/rotas.ts'
 import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
-import { rotasDePrecos } from '../src/modules/precos/rotas.ts'
 import { rotasDeServicos } from '../src/modules/servicos/rotas.ts'
 import { rotasDeTarefas } from '../src/modules/tarefas/rotas.ts'
 import { rotasDeVendas } from '../src/modules/vendas/rotas.ts'
@@ -99,6 +99,23 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
+  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR e
+  // NAO deste trilho: o front publicou as seis familias depois da web#335, e
+  // quem sincroniza paga a declaracao. As tabelas ja existem (`0044`) — o que
+  // falta e o modulo, que e o trilho G8. Dono: api#118.
+  'ListOrderParticipants',
+  'ReplaceOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ReplaceEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ReplacePartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'CreateTechnicalReserve',
+  'CancelTechnicalReserve',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'CreateCommissionClosing',
+  'ListCommissionClosingEntries',
   // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
   // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
   'ListPurchaseRequests',

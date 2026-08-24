@@ -77,6 +77,16 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:item-ja-em-ordem',
   'urn:cabinet:erro:ordem-ja-enviada',
   'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR pelo
+  // mesmo caminho das quatro de cima: o front publicou as seis familias depois
+  // da web#335. As cinco recusam operacoes que ainda nao existem aqui — o
+  // profissional que exige transferencia, o participante ja apurado, a reserva
+  // ja lancada, o periodo ja fechado e a origem ja paga. Dono: api#118.
+  'urn:cabinet:erro:profissional-exige-transferencia',
+  'urn:cabinet:erro:participante-ja-apurado',
+  'urn:cabinet:erro:reserva-ja-lancada',
+  'urn:cabinet:erro:periodo-ja-fechado',
+  'urn:cabinet:erro:origem-ja-paga',
 ]
 
 type Tabela = {
