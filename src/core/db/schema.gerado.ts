@@ -1740,6 +1740,70 @@ export const document_types = pgTable(
   ],
 )
 
+export const payment_term_group_adjustments = pgTable(
+  'payment_term_group_adjustments',
+  {
+    tenant_id: uuid().notNull(),
+    payment_term_id: uuid().notNull(),
+    product_group_id: uuid().notNull(),
+    discount_percent: integer().default(0).notNull(),
+    surcharge_percent: integer().default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_payment_term_group_adjustments_term',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'payment_term_group_adjustments_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'payment_term_group_adjustments_product_group_id_fkey',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.payment_term_id, table.product_group_id],
+      name: 'pk_payment_term_group_adjustments',
+    }),
+    pgPolicy('payment_term_group_adjustments_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('payment_term_group_adjustments_ins', {
+      as: 'permissive',
+      for: 'insert',
+      to: ['public'],
+    }),
+    pgPolicy('payment_term_group_adjustments_upd', {
+      as: 'permissive',
+      for: 'update',
+      to: ['public'],
+    }),
+    pgPolicy('payment_term_group_adjustments_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+    }),
+    check(
+      'ck_payment_term_group_adjustments_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_payment_term_group_adjustments_acrescimo', sql`surcharge_percent >= 0`),
+    check(
+      'ck_payment_term_group_adjustments_um_lado',
+      sql`(discount_percent = 0) OR (surcharge_percent = 0)`,
+    ),
+  ],
+)
+
 export const audit_log = pgTable(
   'audit_log',
   {

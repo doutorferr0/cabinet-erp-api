@@ -27,8 +27,11 @@ import {
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
 import {
+  ajustesDe,
   condicaoPorId,
+  gruposDeProdutoValidos,
   type LinhaDaCondicao,
+  type LinhaDeAjuste,
   type LinhaDeParcela,
   listar,
   parcelasDe,
@@ -36,6 +39,7 @@ import {
   recorteDaListagem,
 } from './consulta.ts'
 import {
+  type AjustePorGrupo,
   type CorpoDaCondicao,
   conferirCorpoDaCondicao,
   type ParcelaDaCondicao,
@@ -59,12 +63,15 @@ export function rotasDePagamento(): Record<string, RouteHandlerMethod> {
       if (req.db === undefined) return reply.send({ rows: [], total: 0 })
 
       const { linhas, total } = await listar(req.db, recorte)
-      const parcelas = await parcelasDe(
-        req.db,
-        linhas.map((l) => l.id),
-      )
+      const ids = linhas.map((l) => l.id)
+      // Duas consultas para a página inteira, não duas POR LINHA: a página de
+      // 100 condições viraria 201 idas ao banco.
+      const parcelas = await parcelasDe(req.db, ids)
+      const ajustes = await ajustesDe(req.db, ids)
       return reply.send({
-        rows: linhas.map((linha) => paraDto(linha, parcelas.get(linha.id) ?? [])),
+        rows: linhas.map((linha) =>
+          paraDto(linha, parcelas.get(linha.id) ?? [], ajustes.get(linha.id) ?? []),
+        ),
         total,
       })
     },
@@ -73,10 +80,11 @@ export function rotasDePagamento(): Record<string, RouteHandlerMethod> {
       const cliente = exigirCliente(req.db)
       const empresa = req.empresaAtiva as string
       const politica = await politicaDaEmpresa(cliente)
-      const { nome, ativo, parcelas } = conferirCorpoDaCondicao(
+      const { nome, ativo, parcelas, ajustes } = conferirCorpoDaCondicao(
         req.body as CorpoDaCondicao,
         politica.maxInstallments,
       )
+      await conferirGrupos(cliente, ajustes)
       await conferirNomeLivre(cliente, nome, ativo, null)
 
       const { rows } = await comConflitoDeNome(nome, () =>
@@ -87,6 +95,9 @@ export function rotasDePagamento(): Record<string, RouteHandlerMethod> {
       )
       const id = rows[0]?.id as string
       await gravarParcelas(cliente, empresa, id, parcelas)
+      // Na CRIAÇÃO não há o que conservar, então `undefined` e `[]` dão no
+      // mesmo — a assimetria só tem sentido no `PUT`.
+      await gravarAjustes(cliente, empresa, id, ajustes ?? [])
       return reply.code(201).send(await condicaoInteira(cliente, id))
     },
 
@@ -102,10 +113,11 @@ export function rotasDePagamento(): Record<string, RouteHandlerMethod> {
         throw naoEncontrado('Condição de pagamento não encontrada.')
       }
       const politica = await politicaDaEmpresa(cliente)
-      const { nome, ativo, parcelas } = conferirCorpoDaCondicao(
+      const { nome, ativo, parcelas, ajustes } = conferirCorpoDaCondicao(
         req.body as CorpoDaCondicao,
         politica.maxInstallments,
       )
+      await conferirGrupos(cliente, ajustes)
       await conferirNomeLivre(cliente, nome, ativo, id)
 
       await comConflitoDeNome(nome, () =>
@@ -119,6 +131,20 @@ export function rotasDePagamento(): Record<string, RouteHandlerMethod> {
       // operador apagou na tela.
       await cliente.query('DELETE FROM payment_term_installments WHERE payment_term_id = $1', [id])
       await gravarParcelas(cliente, empresa, id, parcelas)
+
+      // **`undefined` CONSERVA, `[]` apaga** — a única assimetria deste corpo, e
+      // ela está no contrato. O campo nasce DEPOIS das telas que já gravam
+      // condição: sem ela, a primeira tela antiga a salvar um nome apagaria em
+      // silêncio os ajustes configurados na tela nova, com 200. O `if` é o que
+      // separa "não mandei" de "mande vazio", e apagar fora dele seria tratar as
+      // duas como a mesma coisa.
+      if (ajustes !== undefined) {
+        await cliente.query(
+          'DELETE FROM payment_term_group_adjustments WHERE payment_term_id = $1',
+          [id],
+        )
+        await gravarAjustes(cliente, empresa, id, ajustes)
+      }
       return reply.send(await condicaoInteira(cliente, id))
     },
 
@@ -181,6 +207,60 @@ async function gravarParcelas(
       ],
     )
   }
+}
+
+async function gravarAjustes(
+  cliente: PoolClient,
+  empresa: string,
+  condicaoId: string,
+  ajustes: readonly AjustePorGrupo[],
+): Promise<void> {
+  for (const ajuste of ajustes) {
+    await cliente.query(
+      `INSERT INTO payment_term_group_adjustments
+         (tenant_id, payment_term_id, product_group_id, discount_percent, surcharge_percent)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [
+        empresa,
+        condicaoId,
+        ajuste.productGroupId,
+        ajuste.discountPercent.toString(),
+        ajuste.surchargePercent.toString(),
+      ],
+    )
+  }
+}
+
+/**
+ * O grupo tem de ser um `GRUPO_PRODUTO` ATIVO — a quinta recusa do contrato, e a
+ * única que precisa do banco.
+ *
+ * **Ela mora aqui e não em `parcelamento.ts` de propósito:** aquele arquivo é a
+ * regra sem banco, e é isso que o deixa exercitável com aritmética e nada mais.
+ *
+ * **400 e não 404**, porque o que está errado é um campo do CORPO e não o recurso
+ * pedido — e não 500, que é o que a FK da `0080` produziria sozinha: `23503`
+ * chegaria à tela como erro de servidor e mandaria quem integra procurar defeito
+ * onde não há. A FK continua sendo a verdade; isto é a mensagem, como
+ * `conferirNomeLivre` é para `uq_payment_terms_nome`.
+ */
+async function conferirGrupos(
+  cliente: PoolClient,
+  ajustes: readonly AjustePorGrupo[] | undefined,
+): Promise<void> {
+  if (ajustes === undefined || ajustes.length === 0) return
+  const validos = await gruposDeProdutoValidos(
+    cliente,
+    ajustes.map((a) => a.productGroupId),
+  )
+  const erros = ajustes
+    .map((ajuste, i) => ({ ajuste, i }))
+    .filter(({ ajuste }) => !validos.has(ajuste.productGroupId))
+    .map(({ i }) => ({
+      path: `groupAdjustments[${i}].productGroupId`,
+      message: 'Este grupo de produto não existe ou está desativado.',
+    }))
+  if (erros.length > 0) throw camposInvalidos(erros)
 }
 
 /**
@@ -262,10 +342,18 @@ async function comConflitoDeNome<T>(nome: string, executar: () => Promise<T>): P
 async function condicaoInteira(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
   const linha = await condicaoPorId(cliente, id)
   if (linha === undefined) throw naoEncontrado('Condição de pagamento não encontrada.')
-  return paraDto(linha, (await parcelasDe(cliente, [id])).get(id) ?? [])
+  return paraDto(
+    linha,
+    (await parcelasDe(cliente, [id])).get(id) ?? [],
+    (await ajustesDe(cliente, [id])).get(id) ?? [],
+  )
 }
 
-function paraDto(linha: LinhaDaCondicao, parcelas: LinhaDeParcela[]): Record<string, unknown> {
+function paraDto(
+  linha: LinhaDaCondicao,
+  parcelas: LinhaDeParcela[],
+  ajustes: LinhaDeAjuste[],
+): Record<string, unknown> {
   return {
     id: linha.id,
     name: linha.name,
@@ -280,6 +368,15 @@ function paraDto(linha: LinhaDaCondicao, parcelas: LinhaDeParcela[]): Record<str
       // dois é sempre nulo, e o `CHECK` da `0048` garante que nunca os dois.
       percent: p.percent === null ? null : Number(p.percent),
       amountCents: p.amount_cents === null ? null : Number(p.amount_cents),
+    })),
+    // Sempre ARRAY, nunca ausente: "esta condição não ajusta grupo nenhum" é o
+    // caso comum, e é `[]`. Omitir obrigaria cada tela a tratar `undefined` como
+    // estado próprio — o mesmo terceiro caso que um 404 na política criaria.
+    groupAdjustments: ajustes.map((a) => ({
+      productGroupId: a.product_group_id,
+      productGroupName: a.product_group_name,
+      discountPercent: Number(a.discount_percent),
+      surchargePercent: Number(a.surcharge_percent),
     })),
   }
 }

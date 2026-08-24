@@ -346,8 +346,28 @@ const MODOS = [
   // delta com o piso do vizinho. É a regra do arquivo aplicada a ele mesmo: o
   // piso é serial, quem rebaseia re-mede — e o delta que confere hoje é motivo
   // para conferir, nunca para transportar.
-  { modo: 'rls-off', piso: 58 },
-  { modo: 'sem-force', piso: 84 },
+  //
+  // Re-medido em 24/08/2026, com a `0080` (o ajuste da condição de pagamento por
+  // GRUPO DE PRODUTO), sobre a `main` `74b9c74`: **58 → 62 e 84 → 88, de 123
+  // casos.**
+  //
+  // **Cinco casos novos, QUATRO pontos em cada modo, e o que NÃO sobe é o que
+  // ensina.** Sobem os quatro eixos da política — leitura, INSERT em nome da
+  // outra empresa, UPDATE que zeraria o desconto alheio e DELETE que o apagaria.
+  // O quinto (`ajuste da abacaxi não pende da condição da uva`) mede a FK
+  // COMPOSTA `fk_payment_term_group_adjustments_term`, e ela continua recusando
+  // com o RLS desligado nos DOIS modos: integridade referencial ignora política
+  // sempre. Contá-lo como cobertura de isolamento seria contar errado — é a
+  // mesma leitura que a `0044`, a `0047` e a `0062` já fizeram aqui.
+  //
+  // **`DELETE` tem eixo próprio nesta tabela porque ela TEM `DELETE` no `GRANT`**,
+  // ao contrário de `payment_terms`: o `PUT` integral apaga e regrava os ajustes.
+  // A porta está aberta de propósito, e o que a fecha para o vizinho é só a
+  // política — que é exatamente o que a sabotagem desliga.
+  //
+  // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
+  { modo: 'rls-off', piso: 62 },
+  { modo: 'sem-force', piso: 88 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

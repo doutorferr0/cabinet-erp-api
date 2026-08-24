@@ -2270,6 +2270,131 @@ describe('3. escrita não atravessa a fronteira', () => {
     expect(vistas).not.toContain(daUva)
   })
 
+  // --- o ajuste por grupo de produto (0080) -----------------------------------
+
+  it('o AJUSTE POR GRUPO da condição alheia não vaza — a terceira porta também fecha', async () => {
+    // `payment_term_group_adjustments` guarda desconto e acréscimo por grupo:
+    // quem o lê sabe a política de PREÇO da outra empresa por linha de produto,
+    // sem nunca tocar em `payment_terms` nem nas parcelas. É a terceira porta da
+    // mesma sala, e ela precisa de caso próprio pelo motivo que a memória já
+    // pagou: a varredura confere POLÍTICA, não recorte — tabela sem caso passa
+    // migrações inteiras com as duas guardas verdes.
+    const { abacaxi, uva } = banco.cenario
+    const grupo = await grupoDeProdutoDeTeste('PENDENTES DA PROVA')
+    const daUva = await condicaoDeTeste(uva, 'Com ajuste por grupo')
+    await ajusteDeTeste(uva, daUva, grupo, 50_000)
+
+    const vistos = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ payment_term_id: string }>(
+        'SELECT payment_term_id FROM payment_term_group_adjustments',
+      )
+      return rows.map((r) => r.payment_term_id)
+    })
+    expect(vistos).not.toContain(daUva)
+  })
+
+  it('INSERT de ajuste por grupo para a OUTRA empresa é recusado', async () => {
+    // `WITH CHECK` da política de INSERT. Sem ele, a abacaxi penduraria um
+    // desconto de 5% num grupo dentro da uva — e a uva venderia mais barato sem
+    // ninguém lá ter decidido isso.
+    const { abacaxi, uva } = banco.cenario
+    const grupo = await grupoDeProdutoDeTeste('ARANDELAS DA PROVA')
+    const daUva = await condicaoDeTeste(uva, 'Alvo do INSERT intruso')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO payment_term_group_adjustments
+             (tenant_id, payment_term_id, product_group_id, discount_percent)
+           VALUES ($1, $2, $3, 50000)`,
+          [uva, daUva, grupo],
+        )
+      }),
+    )
+    expect(erro.code).toBe('42501')
+  })
+
+  it('UPDATE não muda o desconto por grupo da outra empresa', async () => {
+    // `USING` da política de UPDATE — quem pode escrever é quem pode escrever
+    // DEMAIS. Zerar o desconto alheio faz a outra empresa vender mais caro do
+    // que prometeu, e o `rowCount` 0 é o que separa "recusado" de "não achei".
+    const { abacaxi, uva } = banco.cenario
+    const grupo = await grupoDeProdutoDeTeste('EMBUTIDOS DA PROVA')
+    const daUva = await condicaoDeTeste(uva, 'Alvo do UPDATE intruso')
+    await ajusteDeTeste(uva, daUva, grupo, 50_000)
+
+    const alcancadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE payment_term_group_adjustments SET discount_percent = 0 WHERE payment_term_id = $1',
+        [daUva],
+      )
+      return r.rowCount
+    })
+    expect(alcancadas).toBe(0)
+
+    const aindaVale = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ discount_percent: number }>(
+        'SELECT discount_percent FROM payment_term_group_adjustments WHERE payment_term_id = $1',
+        [daUva],
+      )
+      return rows[0]?.discount_percent
+    })
+    expect(aindaVale).toBe(50_000)
+  })
+
+  it('DELETE não apaga o ajuste por grupo da outra empresa', async () => {
+    // `USING` da política de DELETE, e ela tem caso próprio porque esta tabela
+    // TEM `DELETE` no `GRANT` — ao contrário de `payment_terms`. O `PUT` integral
+    // apaga e regrava, então a porta está aberta de propósito; o que a fecha para
+    // o vizinho é só a política.
+    const { abacaxi, uva } = banco.cenario
+    const grupo = await grupoDeProdutoDeTeste('PLAFONS DA PROVA')
+    const daUva = await condicaoDeTeste(uva, 'Alvo do DELETE intruso')
+    await ajusteDeTeste(uva, daUva, grupo, 70_000)
+
+    const apagadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'DELETE FROM payment_term_group_adjustments WHERE payment_term_id = $1',
+        [daUva],
+      )
+      return r.rowCount
+    })
+    expect(apagadas).toBe(0)
+
+    const sobreviveu = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query(
+        'SELECT 1 FROM payment_term_group_adjustments WHERE payment_term_id = $1',
+        [daUva],
+      )
+      return rows.length
+    })
+    expect(sobreviveu).toBe(1)
+  })
+
+  it('ajuste da abacaxi não pende da condição da uva — a FK é COMPOSTA', async () => {
+    // O que o RLS NÃO faz: ele filtra LINHA, não valida REFERÊNCIA, e integridade
+    // referencial ignora política sempre. Com FK simples em `payment_term_id`, a
+    // abacaxi penduraria o ajuste dela na condição da uva — linha legítima para o
+    // RLS (o `tenant_id` é o dela) apontando para fora. Quem recusa é a chave
+    // composta, e por isso ela tem caso próprio.
+    const { abacaxi, uva } = banco.cenario
+    const grupo = await grupoDeProdutoDeTeste('FITAS DA PROVA')
+    const daUva = await condicaoDeTeste(uva, 'Condição de outra empresa')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.dono, abacaxi, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO payment_term_group_adjustments
+             (tenant_id, payment_term_id, product_group_id, discount_percent)
+           VALUES ($1, $2, $3, 50000)`,
+          [abacaxi, daUva, grupo],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_payment_term_group_adjustments_term')
+  })
+
   it('a POLÍTICA de parcelamento não atravessa, e é singleton por empresa', async () => {
     // Uma linha por empresa (`PRIMARY KEY (tenant_id)`). Ler a da outra é ler o
     // limite de crédito que ela dá aos clientes dela.
@@ -2986,6 +3111,44 @@ async function condicaoDeTeste(empresa: string, nome: string): Promise<string> {
     )
     return id
   })
+}
+
+/**
+ * Um grupo de produto em `catalog_lookups`, que é GLOBAL — sem `tenant_id` e sem
+ * RLS.
+ *
+ * Criado DENTRO do caso e não no cenário base de propósito: semear no cenário faz
+ * quem conta linhas de apoio (`lookups.test.ts` espera um número exato) reprovar
+ * sem nada de errado com ele. O `code` leva o nome inteiro porque
+ * `uq_catalog_lookups_kind_code` é global — dois casos com o mesmo rótulo
+ * colidiriam entre si, e o segundo falharia por `23505` num teste que nada tem a
+ * ver com unicidade.
+ */
+async function grupoDeProdutoDeTeste(nome: string): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name) VALUES ('GRUPO_PRODUTO', $1, $2)
+     ON CONFLICT (kind, code) DO UPDATE SET name = EXCLUDED.name
+     RETURNING id`,
+    [nome, nome],
+  )
+  return rows[0]?.id as string
+}
+
+/** Um ajuste por grupo NAQUELA empresa, pela URL do DONO (o cenário, não a regra). */
+async function ajusteDeTeste(
+  empresa: string,
+  condicao: string,
+  grupo: string,
+  desconto: number,
+): Promise<void> {
+  await comEmpresa(banco.dono, empresa, (cliente) =>
+    cliente.query(
+      `INSERT INTO payment_term_group_adjustments
+         (tenant_id, payment_term_id, product_group_id, discount_percent)
+       VALUES ($1, $2, $3, $4)`,
+      [empresa, condicao, grupo, desconto],
+    ),
+  )
 }
 
 /**
