@@ -1045,7 +1045,7 @@ export interface paths {
          *
          *     **Recusas:** pedido cancelado, ou já concluído, é 409 `urn:cabinet:erro:transicao-invalida` — os dois estados são terminais. Demonstração com peça fora (`demoReturnedAt` nulo) é 409 `urn:cabinet:erro:demonstracao-em-aberto`: concluir empréstimo sem o retorno perderia o rastro do que está na rua.
          *
-         *     **O que esta operação NÃO faz, e é blocker escrito, não esquecimento:** no legado a conclusão exige as ENTREGAS fechadas, ou força com permissão especial. Entrega não existe neste contrato — não há `/api/deliveries`, não há estado físico, não há quadro de cargas. Declarar aqui um `force` que nada libera seria publicar botão sem efeito, e a tela que o mostrasse ensinaria o operador a confiar num controle que não controla. A pré-condição entra junto com o módulo de entrega, e aí o `force` nasce com o que forçar.
+         *     **O que esta operação NÃO faz, e continua sendo blocker escrito:** no legado a conclusão exige as ENTREGAS fechadas, ou força com permissão especial (`QryConclusaoPedido` do `frmControleEntrega` só carimba a data quando nenhuma linha tem entregue abaixo do vendido). **A metade que faltava chegou:** `/api/deliveries` existe, o estado físico existe (`GET /api/orders/{id}/fulfillment`), e a pergunta "este pedido saiu inteiro?" tem resposta — é `physicalState: delivered`. O que ainda NÃO existe é a PRÉ-CONDIÇÃO aqui: concluir segue sem olhar o físico, e um `force` sem recusa para forçar continuaria sendo botão sem efeito. Ligar as duas é decisão do trilho do ciclo do documento, não efeito colateral de publicar a entrega — e quando ela vier, o `force` nasce com o que forçar.
          */
         post: operations["ConcludeOrder"];
         delete?: never;
@@ -1846,6 +1846,204 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/orders/{id}/fulfillment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. A SITUAÇÃO FÍSICA do pedido, item a item — a consulta nº 17 do volume 02 do legado.
+         *
+         *     Leitura, e por isso NÃO é filtrada por papel: quem tem vínculo com a empresa lê tudo o que ela tem, e é para isso que `viewer` existe. **Sem empresa ativa é 409**, como todo detalhe por id.
+         */
+        get: operations["GetOrderFulfillment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{lineNumber}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. LIBERA a linha para separação e RESERVA o saldo no depósito.
+         *
+         *     **É a única operação da escada que exige a permissão `venda:liberar-entrega`** — separar e entregar são execução do que já foi autorizado, e no legado o gesto é o mesmo `FrmLiberarProdutos` ("Liberar separação e entrega de produtos"). Quem não tem a permissão recebe 403 `urn:cabinet:erro:papel-insuficiente`.
+         *
+         *     Liberar não baixa estoque: a peça continua no galpão, só deixa de estar disponível para a próxima venda. Acima do vendido é 409 `urn:cabinet:erro:liberacao-acima-do-vendido`.
+         *
+         *     O depósito se decide AQUI e a separação o herda. Passar um depósito diferente na separação é a exceção, não a regra.
+         */
+        post: operations["ReleaseOrderItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/items/{lineNumber}/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. SEPARA a linha: a peça sai da prateleira e o estoque BAIXA, na mesma transação do fato. O movimento do kardex nasce com origem tipada (`sale` + o pedido), então o estorno não precisa casar texto livre para achar a linha.
+         *
+         *     A reserva morre junto com a baixa — separar e continuar reservado contaria a mesma peça duas vezes para a próxima venda.
+         *
+         *     **Acima do liberado é 409 `urn:cabinet:erro:separacao-sem-liberacao`.** O gate é o CHECK monótono do banco e não depende de papel nenhum: quem pula a liberação não separa.
+         *
+         *     Linha de SERVIÇO separa sem mover peça — ela não tem variante, e resolver depósito para ela apontaria a instalação de uma cozinha para uma prateleira.
+         */
+        post: operations["PickOrderItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/picking-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. A FILA DE SEPARAÇÃO: as linhas liberadas que ainda não saíram da prateleira, de todos os pedidos ativos da empresa.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — o operador recém-criado, ainda sem vínculo, não tem fila; não é erro dele.
+         *
+         *     A ordem padrão é a data prometida (`NULLS LAST`) e o número do pedido como desempate: o que atrasa aparece em cima, e item sem data combinada não fura a fila de quem tem uma.
+         */
+        get: operations["ListPickingQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os ROMANEIOS da empresa ativa — o "Controle de Entrega" do legado.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`.**
+         */
+        get: operations["ListDeliveries"];
+        put?: never;
+        /** @description Proposto. Abre um romaneio para o pedido. Nasce `open` e vazio; os itens entram por `POST /api/deliveries/{id}/items`. */
+        post: operations["CreateDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deliveries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. O romaneio com os itens lançados nele. */
+        get: operations["GetDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deliveries/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Lança um item ENTREGUE dentro do romaneio. Não mexe em estoque — a peça já saiu do galpão na separação.
+         *
+         *     **Só entra em romaneio ABERTO** (409 `urn:cabinet:erro:entrega-fechada`): fechado é documento assinado, e acrescentar item a ele reescreveria o que o cliente conferiu; cancelado, idem, pelo motivo oposto.
+         *
+         *     O romaneio tem de ser do MESMO pedido da linha (409 `urn:cabinet:erro:entrega-de-outro-pedido`), e a quantidade não passa do separado (409 `urn:cabinet:erro:entrega-sem-separacao`).
+         */
+        post: operations["AddDeliveryItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deliveries/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. FECHA o romaneio, exigindo quando saiu e quem recebeu — seis meses depois, quando o cliente diz que não recebeu, é essa linha que responde.
+         *
+         *     **Romaneio vazio não fecha** (409 `urn:cabinet:erro:entrega-vazia`). Fechar de novo, ou fechar o cancelado, é 409 `urn:cabinet:erro:entrega-fechada`.
+         */
+        post: operations["CloseDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deliveries/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Cancela o romaneio. **NÃO desfaz os fatos já lançados nele** — o log de entregas é append-only por GRANT, e corrigir o passado é estornar, não editar. O ato de estorno (o `cep_quantidade_entregueRET` do legado) é a fase seguinte e ainda não tem caminho.
+         *
+         *     Cancelar duas vezes, ou cancelar o fechado, é 409 `urn:cabinet:erro:entrega-fechada`.
+         */
+        post: operations["CancelDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2316,6 +2514,12 @@ export interface components {
          *     | `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |
          *     | `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |
          *     | `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |
+         *     | `urn:cabinet:erro:liberacao-acima-do-vendido` | 409 | `Liberação acima do vendido` | liberar mais peça do que a linha vendeu. Sem ação na tela: o operador digitou o número errado, e o campo é que se corrige |
+         *     | `urn:cabinet:erro:separacao-sem-liberacao` | 409 | `Separação sem liberação` | separar acima do que foi liberado. A tela oferece `liberar` — e o gate é o CHECK monótono do banco, que não depende de papel: quem pula a liberação não separa |
+         *     | `urn:cabinet:erro:entrega-sem-separacao` | 409 | `Entrega sem separação` | entregar acima do que saiu da prateleira. A tela oferece `separar` |
+         *     | `urn:cabinet:erro:entrega-fechada` | 409 | `Entrega fechada` | o romaneio não está `open` — fechado ou cancelado. **Uma URN para os dois estados**, porque a tela faz a mesma coisa: abrir outro romaneio. Qual dos dois é informação de leitura, e viaja em `status` do próprio recurso |
+         *     | `urn:cabinet:erro:entrega-vazia` | 409 | `Entrega vazia` | fechar romaneio sem um item lançado. A saída é a OPOSTA da tentada — quem não saiu se cancela, não se fecha —, e sem o discriminador o "conflito" no botão Fechar sugere tentar de novo |
+         *     | `urn:cabinet:erro:entrega-de-outro-pedido` | 409 | `Entrega de outro pedido` | lançar item de um pedido no romaneio de outro. Acontece de verdade: a expedição tem vários romaneios abertos ao mesmo tempo. A tela troca o romaneio; um 409 sem nome a faria duvidar da quantidade |
          *     | `urn:cabinet:erro:nao-encontrado` | 404 | `Não encontrado` | id que não existe, ou que existe fora do recorte da sessão |
          *     | `urn:cabinet:erro:sem-empresa-ativa` | 409 | `Sem empresa ativa` | o recurso EXIGE empresa e a sessão não tem uma. 409 e não 400: falta uma AÇÃO da pessoa (escolher empresa), o pedido não está malformado. **Listagem não usa isto** — ela devolve `{rows:[],total:0}` |
          *     | `urn:cabinet:erro:documento-ja-cadastrado` | 409 | `Documento já cadastrado` | CNPJ/CPF repetido no grupo. Vem com `existingPartnerId`, que é o que habilita vincular em vez de duplicar |
@@ -2342,7 +2546,7 @@ export interface components {
          *     **Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:liberacao-acima-do-vendido" | "urn:cabinet:erro:separacao-sem-liberacao" | "urn:cabinet:erro:entrega-sem-separacao" | "urn:cabinet:erro:entrega-fechada" | "urn:cabinet:erro:entrega-vazia" | "urn:cabinet:erro:entrega-de-outro-pedido" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -3883,6 +4087,11 @@ export interface components {
              * @description Ordem de exibição. O PDF do orçamento agrupa por ambiente e vai para o cliente, então a ordem é dado, não apresentação. NÃO vem do legado — `VendaAmbiente` não tem coluna de ordem.
              */
             order: number;
+            /**
+             * Format: date
+             * @description Data prometida do AMBIENTE inteiro. É a data que os itens sem data própria herdam na leitura — a cozinha combina um dia, e não cada peça dela.
+             */
+            scheduledDeliveryAt?: string | null;
         };
         /** @description Proposto. Linha do pedido. Snapshot da CONVERSÃO, não do orçamento: o pedido nasce com cópia de descrição, acabamento, tamanho e preço, e repreçar o orçamento depois não move o pedido. */
         OrderItemDto: {
@@ -3946,6 +4155,26 @@ export interface components {
              * @description Valor do item. Calculado pelo servidor — a escrita não manda.
              */
             totalCents: number;
+            /**
+             * Format: double
+             * @description Quanto da linha já foi LIBERADO para separação. Sai de `order_fulfillments`, não de coluna que alguém digita. `0` na linha que ninguém liberou ainda.
+             */
+            quantityReleased?: number;
+            /**
+             * Format: double
+             * @description Quanto já saiu da prateleira. É o ato que baixa estoque.
+             */
+            quantityPicked?: number;
+            /**
+             * Format: double
+             * @description Quanto já saiu com romaneio.
+             */
+            quantityDelivered?: number;
+            /**
+             * Format: date
+             * @description Data prometida da linha, JÁ com a herança do ambiente aplicada. O detalhe completo — com `scheduledDateInherited` dizendo de onde ela veio — está em `GET /api/orders/{id}/fulfillment`.
+             */
+            scheduledDeliveryAt?: string | null;
         };
         /** @description Proposto. Linha do pedido na escrita. Sem `totalCents`: quem soma é o servidor. */
         OrderItemWriteRequest: {
@@ -6216,6 +6445,321 @@ export interface components {
             discountPercent: number;
             /** Format: int32 */
             surchargePercent: number;
+        };
+        /** @description Proposto. O progresso físico de UMA linha do pedido. As três quantidades convivem — a linha de 10 peças com 10 liberadas, 6 separadas e 2 entregues é o caso normal de uma cozinha que sai em três viagens —, e por isso o estado é derivação e não coluna. O legado guarda os mesmos parciais em `controle_entrega_prod` (`cep_quantidade_separada`, `cep_quantidade_entregue`). */
+        OrderItemFulfillmentDto: {
+            /**
+             * Format: int32
+             * @description Coluna `Item` do pedido.
+             */
+            lineNumber: number;
+            /** @description Descrição congelada na emissão. */
+            description: string;
+            /**
+             * Format: uuid
+             * @description Ambiente da linha (`CatalogLookupDto.id`, kind `AMBIENTE`).
+             */
+            environmentCode?: string | null;
+            /** @description Nome congelado do ambiente. */
+            environmentName?: string | null;
+            /**
+             * Format: double
+             * @description Quantidade vendida. Até 3 casas.
+             */
+            quantity: number;
+            /**
+             * Format: double
+             * @description Quanto já foi LIBERADO para separação — e, com isso, reservado no depósito.
+             */
+            quantityReleased: number;
+            /**
+             * Format: double
+             * @description Quanto já saiu da prateleira. É o ato que BAIXA estoque.
+             */
+            quantityPicked: number;
+            /**
+             * Format: double
+             * @description Quanto já saiu com romaneio. NÃO baixa estoque de novo: a peça já saiu do galpão na separação, e baixar aqui é o defeito clássico da expedição — o saldo cai duas vezes e a conferência do mês não fecha.
+             */
+            quantityDelivered: number;
+            /**
+             * @description O degrau da escada física, DERIVADO das três quantidades e nunca guardado. É o mais avançado que cobre a linha INTEIRA: `delivered` só quando entregue == quantidade, `picked` só quando separado == quantidade, e assim por diante. A alternativa — o degrau mais avançado com QUALQUER progresso — marcaria como entregue a linha de 10 com 1 entregue, e é assim que peça fica no galpão com o pedido dizendo que saiu. Errar para baixo mostra item a mais na fila de separação; errar para cima faz o cliente ligar. O `partial` ao lado carrega o resto da verdade.
+             * @enum {string}
+             */
+            physicalState: "pending" | "released" | "picked" | "delivered";
+            /** @description Há progresso ACIMA do degrau exibido em `physicalState`. É o que permite a tela pintar "6 de 10" sem mentir sobre o degrau. */
+            partial: boolean;
+            /**
+             * Format: double
+             * @description Quanto ainda falta liberar.
+             */
+            pendingRelease: number;
+            /**
+             * Format: double
+             * @description Quanto está liberado e ainda não foi separado.
+             */
+            pendingPick: number;
+            /**
+             * Format: double
+             * @description Quanto está separado e ainda não foi entregue.
+             */
+            pendingDelivery: number;
+            /**
+             * Format: int32
+             * @description Percentual ENTREGUE, não separado. Quem pergunta "quanto falta" quer saber o que chegou na casa dele; o separado é informação do galpão. Inteiro de 0 a 100.
+             */
+            percentDelivered: number;
+            /**
+             * Format: date
+             * @description Data prometida do item. HERDA a do ambiente quando o item não tem uma própria — e a herança é de LEITURA, não coluna: gravá-la nos dois lugares faria mudar a data do ambiente deixar os itens antigos apontando para o dia velho. `scheduledDateInherited` diz qual dos dois respondeu.
+             */
+            scheduledDeliveryAt?: string | null;
+            /** @description A data acima veio do AMBIENTE, não do item. */
+            scheduledDateInherited?: boolean;
+        };
+        /** @description Proposto. A "Situação do Pedido de Venda" — a consulta nº 17 do volume 02 do legado (`FrmConsultaSeparacaoPedidoVenda`). É a tela que a loja abre quando o cliente liga perguntando onde está a cozinha: item a item, quanto foi liberado, separado e entregue, com a data prometida e o percentual. */
+        OrderFulfillmentDto: {
+            /** Format: uuid */
+            orderId: string;
+            /** @description Número do pedido (`OrderDto.number`). */
+            orderNumber: string;
+            /** @description Situação do DOCUMENTO (`OrderDto.status`) — outra coisa que o degrau físico. */
+            status: string;
+            /**
+             * @description O degrau da escada física, DERIVADO das três quantidades e nunca guardado. É o mais avançado que cobre a linha INTEIRA: `delivered` só quando entregue == quantidade, `picked` só quando separado == quantidade, e assim por diante. A alternativa — o degrau mais avançado com QUALQUER progresso — marcaria como entregue a linha de 10 com 1 entregue, e é assim que peça fica no galpão com o pedido dizendo que saiu. Errar para baixo mostra item a mais na fila de separação; errar para cima faz o cliente ligar. O `partial` ao lado carrega o resto da verdade.
+             * @enum {string}
+             */
+            physicalState: "pending" | "released" | "picked" | "delivered";
+            /**
+             * Format: int32
+             * @description Percentual entregue do pedido inteiro, ponderado pela QUANTIDADE de cada linha: a linha de 100 peças e a de 1 não pesam igual no que o cliente ainda espera.
+             */
+            percentDelivered: number;
+            items: components["schemas"]["OrderItemFulfillmentDto"][];
+        };
+        /** @description Proposto. O ato gravado — uma linha do log append-only de `order_fulfillments` — junto do progresso RESULTANTE da linha. Devolver os dois numa resposta só evita a segunda consulta que toda tela faria em seguida, e garante que o número exibido é o que ficou gravado, não o que o cliente calculou. */
+        FulfillmentFactDto: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Qual ato aconteceu.
+             * @enum {string}
+             */
+            kind: "release" | "pick" | "deliver";
+            /**
+             * Format: double
+             * @description Quanto foi lançado NESTE ato.
+             */
+            quantity: number;
+            /**
+             * Format: uuid
+             * @description Depósito envolvido. Sai da LIBERAÇÃO e a separação o herda: reservar num galpão e baixar de outro deixaria a reserva presa no primeiro para sempre. `null` na linha de serviço, que não tem peça.
+             */
+            locationId?: string | null;
+            /**
+             * Format: uuid
+             * @description Romaneio do ato de entrega. Sempre presente em `kind: deliver`.
+             */
+            deliveryId?: string | null;
+            /**
+             * Format: uuid
+             * @description Movimento do kardex que a separação causou (`StockMovementDto.id`). `null` fora de `kind: pick` e na linha de serviço.
+             */
+            stockMovementId?: string | null;
+            /**
+             * Format: date-time
+             * @description Quando o ato foi lançado.
+             */
+            occurredAt: string;
+            item: components["schemas"]["OrderItemFulfillmentDto"];
+        };
+        /** @description Proposto. Liberar é o gesto que autoriza a peça a sair — e o único da escada que exige a permissão `venda:liberar-entrega`. No legado é a flag de cabeçalho `Ven_LiberaSeparacao` do `FrmLiberarProdutos`; aqui é quantidade por linha, porque a liberação parcial existe na operação e a flag não a representa. */
+        ReleaseOrderItemRequest: {
+            /**
+             * Format: double
+             * @description Quanto liberar NESTE ato, somando ao já liberado. Acima do vendido é 409 `urn:cabinet:erro:liberacao-acima-do-vendido`.
+             */
+            quantity: number;
+            /**
+             * Format: uuid
+             * @description Depósito de onde a peça vai sair. Omitido, o servidor resolve o padrão da empresa. É AQUI que ele se decide, e não na separação.
+             */
+            locationId?: string | null;
+            /** @description Observação do ato, guardada no log. */
+            notes?: string | null;
+        };
+        /** @description Proposto. Separar tira a peça da prateleira e BAIXA o estoque, na mesma transação do fato. A baixa não recusa saldo negativo, ao contrário do lançamento de tela: peça vendida sai antes de a nota de entrada do fornecedor ser lançada, e recusar aqui pararia a expedição pela papelada de terceiro. */
+        PickOrderItemRequest: {
+            /**
+             * Format: double
+             * @description Quanto separar NESTE ato. Acima do LIBERADO é 409 `urn:cabinet:erro:separacao-sem-liberacao` — quem pula a liberação não separa, e o gate é CHECK no banco, não regra de handler.
+             */
+            quantity: number;
+            /**
+             * Format: uuid
+             * @description Exceção declarada: o depósito da liberação é o que vale, e este campo só deve ser usado pelo operador que SABE que a peça mudou de galpão — é ele quem paga o acerto da reserva.
+             */
+            locationId?: string | null;
+            notes?: string | null;
+        };
+        /** @description Proposto. Lança um item entregue DENTRO de um romaneio aberto. A entrega sempre tem romaneio — não existe entregar avulso, porque seis meses depois, quando o cliente diz que não recebeu, é o romaneio que responde. */
+        AddDeliveryItemRequest: {
+            /**
+             * Format: int32
+             * @description A linha do pedido a que o romaneio pertence.
+             */
+            lineNumber: number;
+            /**
+             * Format: double
+             * @description Acima do SEPARADO é 409 `urn:cabinet:erro:entrega-sem-separacao`. Não se entrega o que ninguém tirou da prateleira.
+             */
+            quantity: number;
+            notes?: string | null;
+        };
+        /** @description Proposto. Uma linha da FILA DE SEPARAÇÃO: o que já pode sair da prateleira e ainda não saiu. É a "Situação do Pedido" virada do avesso, e o recorte (`liberado > separado`, pedido ativo) mora no servidor — a fila de uma loja com dois anos de pedidos é uma varredura de tudo que já se vendeu se a conta subir para a tela. */
+        PickingQueueItemDto: {
+            /** Format: uuid */
+            orderId: string;
+            orderNumber: string;
+            customerName: string;
+            /** Format: int32 */
+            lineNumber: number;
+            description: string;
+            environmentName?: string | null;
+            /**
+             * Format: double
+             * @description Quanto está liberado e esperando separação.
+             */
+            pendingPick: number;
+            /**
+             * Format: date
+             * @description Data prometida, já com a herança do ambiente aplicada. É a primeira chave da ordenação, `NULLS LAST`: item sem data combinada não fura a fila de quem tem uma.
+             */
+            scheduledDeliveryAt?: string | null;
+        };
+        /** @description Proposto. O ROMANEIO — o `Controle_entrega` do legado. Cabeçalho do que saiu numa viagem, com transportadora, data prometida e, depois de fechado, quando saiu e quem recebeu. */
+        DeliveryDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Número do romaneio, sequência global do grupo atribuída pelo servidor. String pelo mesmo motivo de `OrderDto.number`: número de documento se lê e se digita, não se soma. */
+            number: string;
+            /**
+             * Format: uuid
+             * @description Pedido de venda a que o romaneio pertence.
+             */
+            orderId: string;
+            orderNumber?: string | null;
+            customerName?: string | null;
+            /**
+             * @description `open` recebe itens; `closed` e `cancelled` são terminais. **Cancelar NÃO desfaz os fatos já lançados** — o log é append-only por GRANT, e corrigir é estornar, não editar o passado.
+             * @enum {string}
+             */
+            status: "open" | "closed" | "cancelled";
+            /**
+             * Format: date
+             * @description Data prometida da viagem.
+             */
+            scheduledFor?: string | null;
+            /**
+             * Format: date-time
+             * @description Quando a entrega aconteceu. Obrigatória para fechar.
+             */
+            deliveredAt?: string | null;
+            /**
+             * Format: uuid
+             * @description Transportadora (`PartnerDto.id`).
+             */
+            carrierId?: string | null;
+            /** @description Nome da transportadora CONGELADO ao lado do id, como o do cliente no pedido: renomear a empresa de frete não pode reescrever romaneio assinado. */
+            carrierName?: string | null;
+            /** @description Quem recebeu. Obrigatório para fechar. */
+            receivedBy?: string | null;
+            /** @description Documento de quem recebeu. */
+            receivedDocument?: string | null;
+            /** Format: date-time */
+            closedAt?: string | null;
+            notes?: string | null;
+        };
+        /** @description Proposto. Uma linha do romaneio. **Não existe tabela própria para ela** (diverge do `ShipmentItem` do OFBiz): o conteúdo do romaneio SÃO os fatos `deliver` que apontam para ele, e uma segunda lista teria de ser mantida igual à primeira. */
+        DeliveryItemDto: {
+            /** Format: int32 */
+            lineNumber: number;
+            description: string;
+            environmentName?: string | null;
+            /**
+             * Format: double
+             * @description Quanto saiu NESTE romaneio.
+             */
+            quantity: number;
+            /** Format: date-time */
+            occurredAt: string;
+            notes?: string | null;
+        };
+        /** @description Proposto. O romaneio com o que foi lançado nele. */
+        DeliveryDetailDto: {
+            /** Format: uuid */
+            id: string;
+            number: string;
+            /** Format: uuid */
+            orderId: string;
+            orderNumber?: string | null;
+            customerName?: string | null;
+            /** @enum {string} */
+            status: "open" | "closed" | "cancelled";
+            /** Format: date */
+            scheduledFor?: string | null;
+            /** Format: date-time */
+            deliveredAt?: string | null;
+            /** Format: uuid */
+            carrierId?: string | null;
+            carrierName?: string | null;
+            receivedBy?: string | null;
+            receivedDocument?: string | null;
+            /** @description Referência da assinatura do recebedor — o `Controle_entrega_Assinaturas` do legado. **Texto, e o upload está ADIADO:** binário numa tabela sob RLS mistura documento e arquivo e faz o `pg_dump` crescer sem teto. A coluna existe para que o dia do upload seja migração de zero linhas. */
+            signatureRef?: string | null;
+            /** Format: date-time */
+            closedAt?: string | null;
+            notes?: string | null;
+            items: components["schemas"]["DeliveryItemDto"][];
+        };
+        /** @description Proposto. Abre o romaneio. Nasce `open` e VAZIO — os itens entram um a um. */
+        CreateDeliveryRequest: {
+            /**
+             * Format: uuid
+             * @description Pedido de venda. Pedido cancelado não recebe entrega (409).
+             */
+            orderId: string;
+            /** Format: date */
+            scheduledFor?: string | null;
+            /** Format: uuid */
+            carrierId?: string | null;
+            /** @description Congelado. Omitido, o servidor copia o nome atual do parceiro. */
+            carrierName?: string | null;
+            notes?: string | null;
+        };
+        /** @description Proposto. Fechar é o que faz o romaneio valer alguma coisa, e por isso exige QUANDO e para QUEM — a exigência é CHECK no banco, não regra de handler. **Romaneio vazio não fecha** (409 `urn:cabinet:erro:entrega-vazia`): fechar entrega sem item é assinar papel em branco, some da fila de abertos e ninguém percebe até alguém procurar a peça. Quem não saiu se CANCELA. */
+        CloseDeliveryRequest: {
+            /**
+             * Format: date-time
+             * @description Quando a entrega aconteceu.
+             */
+            deliveredAt: string;
+            /** @description Quem recebeu, por extenso. */
+            receivedBy: string;
+            /** @description Documento de quem recebeu. */
+            receivedDocument?: string | null;
+            /** @description Referência da assinatura, quando houver. */
+            signatureRef?: string | null;
+        };
+        PagedResultOfPickingQueueItemDto: {
+            rows: components["schemas"]["PickingQueueItemDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfDeliveryDto: {
+            rows: components["schemas"]["DeliveryDto"][];
+            /** Format: int32 */
+            total: number;
         };
     };
     responses: {
@@ -11969,6 +12513,500 @@ export interface operations {
             };
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["SemPermissao"];
+        };
+    };
+    GetOrderFulfillment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderFulfillmentDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReleaseOrderItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                /** @description Coluna `Item` da linha do pedido. */
+                lineNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseOrderItemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FulfillmentFactDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — pedido, linha ou depósito inexistente nesta empresa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa, pedido cancelado, ou quantidade acima do vendido (`urn:cabinet:erro:liberacao-acima-do-vendido`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PickOrderItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                lineNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickOrderItemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FulfillmentFactDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa, pedido cancelado, ou quantidade acima do liberado (`urn:cabinet:erro:separacao-sem-liberacao`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListPickingQueue: {
+        parameters: {
+            query?: {
+                /** @description Busca por número do pedido, cliente ou descrição do item. */
+                q?: string;
+                /**
+                 * @description Whitelist: `scheduledDeliveryAt`, `orderNumber`, `customerName`, `pendingPick`. Campo fora dela é 400 `urn:cabinet:erro:ordenacao-invalida`.
+                 *
+                 *     `description` fica de fora: ordenar a fila do galpão por nome de peça embaralha as linhas do mesmo pedido, que é justamente o agrupamento que quem separa usa para não fazer duas viagens.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Só a fila deste pedido. */
+                orderId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPickingQueueItemDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Busca por número do romaneio, pedido, cliente ou transportadora. */
+                q?: string;
+                /**
+                 * @description Whitelist: `number`, `scheduledFor`, `deliveredAt`, `status`. Campo fora dela é 400.
+                 *
+                 *     `customerName` e `carrierName` ficam de fora pelo motivo de sempre — são eco de outra tabela, congelado num caso e por junção no outro.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Recorta por situação do romaneio (`open`, `closed`, `cancelled`). */
+                status?: string;
+                /** @description Só os romaneios deste pedido. */
+                orderId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfDeliveryDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDeliveryRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — pedido inexistente nesta empresa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa, ou pedido cancelado. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddDeliveryItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddDeliveryItemRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FulfillmentFactDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — romaneio ou linha inexistente nesta empresa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa, romaneio não aberto (`urn:cabinet:erro:entrega-fechada`), romaneio de outro pedido (`urn:cabinet:erro:entrega-de-outro-pedido`) ou quantidade acima do separado (`urn:cabinet:erro:entrega-sem-separacao`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CloseDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseDeliveryRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa, romaneio já fechado ou cancelado (`urn:cabinet:erro:entrega-fechada`), ou romaneio sem itens (`urn:cabinet:erro:entrega-vazia`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa, ou romaneio já fechado/cancelado (`urn:cabinet:erro:entrega-fechada`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
 }

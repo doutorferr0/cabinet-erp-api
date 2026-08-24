@@ -603,13 +603,20 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-      // 29 -> 33 no `sync:contract` desta PR: quatro listagens de COMPRAS
+      // 29 -> 33 no `sync:contract` da api#176: quatro listagens de COMPRAS
       // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
       // reposição). O número é cobrado por IGUALDADE de propósito: cobertura que
       // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
       // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
-      // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
-    ).toBe(33)
+      // contrato antes daquela PR e o que mudou lá é que passaram a ter handler.
+      //
+      // 33 -> 35 com a FASE A do G4: `ListPickingQueue` (a fila do galpão) e
+      // `ListDeliveries` (os romaneios). As duas foram conferidas campo a campo
+      // contra `CAMPOS_DA_FILA` e `CAMPOS_DA_ENTREGA` de
+      // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
+      // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
+      // igualdade das duas whitelists contra o contrato, por operação.
+    ).toBe(35)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -659,12 +666,19 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      // O bloco FÍSICO da venda (G4). As duas ordenam e NÃO filtram — o contrato
+      // publica `sortBy` sem publicar `filters`, e a ausência é declarada: filtro
+      // que chegasse é 400 em voz alta, e não recorte por campo que a tela não
+      // sabe que existe. Whitelists conferidas contra `CAMPOS_DA_ENTREGA` e
+      // `CAMPOS_DA_FILA` em `tests/ordenaveis-do-contrato.test.ts`.
+      'ListDeliveries',
       'ListEmployees',
       'ListOrderProfessionalHistory',
       'ListOrders',
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
+      'ListPickingQueue',
       'ListProducts',
       'ListPurchaseOrders',
       'ListPurchaseRequests',

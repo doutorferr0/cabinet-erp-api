@@ -77,6 +77,25 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/purchase-orders/:id/reschedule', 'purchase_orders'],
   ['/api/purchase-orders/:id/send', 'purchase_orders'],
   ['/api/purchase-requests/:id/cancel', 'purchase_requests'],
+  // O bloco FÍSICO da venda (G4). As três primeiras são atos sobre a LINHA do
+  // pedido, e a tabela do rastro é `order_fulfillments` e não `orders`: é lá que
+  // o fato entra, e é por ela que alguém procura "quem liberou esta peça". O
+  // cache em `order_items.quantity_*` é efeito, como a trilha de indicação é
+  // efeito da transferência de profissional.
+  //
+  // Caminho com trecho FIXO depois do parâmetro declara a sua tabela mesmo
+  // quando a resposta é óbvia — herdar do pai em silêncio é o que a guarda não
+  // distingue de esquecer, e aqui herdar daria `orders` nas três.
+  ['/api/orders/:id/items/:lineNumber/release', 'order_fulfillments'],
+  ['/api/orders/:id/items/:lineNumber/pick', 'order_fulfillments'],
+  ['/api/deliveries/:id/items', 'order_fulfillments'],
+  // Estas duas mexem no ROMANEIO, não no log: fechar e cancelar escrevem em
+  // `deliveries`. O `cancel` ainda chama `auditar` no handler para corrigir o
+  // VERBO — o padrão derivaria `create` de um POST —, e o `close` não precisa:
+  // o verbo derivado já é o certo pelo mesmo motivo errado, então a linha aqui é
+  // o que garante a TABELA.
+  ['/api/deliveries/:id/close', 'deliveries'],
+  ['/api/deliveries/:id/cancel', 'deliveries'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],
@@ -92,6 +111,7 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/crm/pipelines', 'crm_pipelines'],
   ['/api/employees', 'employees'],
   ['/api/installment-policy', 'installment_policy'],
+  ['/api/deliveries', 'deliveries'],
   ['/api/orders', 'orders'],
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],

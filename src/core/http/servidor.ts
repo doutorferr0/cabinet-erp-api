@@ -26,6 +26,7 @@ import { rotasDeOportunidades } from '../../modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../../modules/crm/perdas.ts'
 import { rotasDeCrm } from '../../modules/crm/rotas.ts'
 import { rotasDeDashboard } from '../../modules/dashboard/rotas.ts'
+import { rotasDeEntrega } from '../../modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../../modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../../modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../../modules/estoque/saldos.ts'
@@ -214,6 +215,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDePessoas(),
     ...rotasDePlanner(),
     ...rotasDeVendas(),
+    ...rotasDeEntrega(),
     ...rotasDeAtividades(),
     ...rotasDeDashboard(),
     ...rotasDeRelatorios(),

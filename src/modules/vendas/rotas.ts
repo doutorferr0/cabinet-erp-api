@@ -1146,6 +1146,12 @@ function paraDtoDoDocumento(
       productGroup: item.product_group,
       pieceType: item.piece_type,
       totalCents: Number(item.total_cents),
+      // O progresso físico (G4). `numeric` chega em string; o contrato quer
+      // número, como em `quantity`.
+      quantityReleased: Number(item.quantity_released),
+      quantityPicked: Number(item.quantity_picked),
+      quantityDelivered: Number(item.quantity_delivered),
+      scheduledDeliveryAt: item.scheduled_delivery_at,
     })),
   }
 }

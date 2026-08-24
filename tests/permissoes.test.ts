@@ -220,6 +220,23 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/purchase-orders',
   '/api/purchase-requests',
   '/api/purchases',
+  // O BLOCO FÍSICO da venda (G4). Três linhas novas, e as três decidem coisas
+  // diferentes — é o motivo de não serem uma só:
+  //
+  // `/api/orders/:id/items/:lineNumber/release` exige `venda:liberar-entrega`,
+  // que nenhum template de fábrica concede. Nasce fechada e é DECISÃO: liberar
+  // reserva saldo e promete a peça ao cliente, e conceder a todo `Operação
+  // completa` existente seria dar poder novo a quem já está em produção — efeito
+  // que implementar handler não pode ter.
+  //
+  // `/api/deliveries` e `/api/picking-queue` pedem `pedidos:editar`, a mesma do
+  // documento de que derivam. Não nascem fechadas de propósito: carregar o
+  // caminhão é execução do que já foi autorizado, e exigir papel próprio poria a
+  // expedição parada esperando um `admin`. Quem NÃO pode é quem também não pode
+  // mexer no pedido.
+  '/api/deliveries',
+  '/api/orders/:id/items/:lineNumber/release',
+  '/api/picking-queue',
 ]
 
 /**
@@ -243,6 +260,17 @@ const NASCIDAS_DEPOIS: readonly string[] = [
  */
 const ABERTAS_A_TEMPLATE: Readonly<Record<string, readonly string[]>> = {
   '/api/services': ['operator-full'],
+  // O ROMANEIO e a FILA (G4) nascem abertas aos dois templates de venda, e a
+  // declaração é o que separa isso de inércia: as duas pedem `pedidos:editar`,
+  // que `Vendedor` e `Operação completa` já têm, então elas abrem porque a linha
+  // da matriz aponta para a permissão do DOCUMENTO — não porque ninguém pensou.
+  //
+  // A decisão é a assimetria da escada: liberar (o ato que compromete a peça)
+  // fica fechado em `venda:liberar-entrega`; separar, carregar e fechar o
+  // romaneio são execução do que já foi autorizado. Fechar estas duas poria a
+  // expedição esperando um `admin` para dar baixa no que já está no caminhão.
+  '/api/deliveries': ['operator-sales', 'operator-full'],
+  '/api/picking-queue': ['operator-sales', 'operator-full'],
 }
 
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([

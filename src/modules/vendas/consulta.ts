@@ -163,6 +163,21 @@ export type LinhaDeItem = {
   product_group: string | null
   piece_type: string | null
   total_cents: string
+  /**
+   * O PROGRESSO FÍSICO da linha (`0062`), publicado no `OrderItemDto` pela Fase A
+   * do G4. Sai do cache em `order_items`, que a mesma transação de
+   * `order_fulfillments` mantém — a grade do documento não varre o log para
+   * desenhar "6 de 10".
+   *
+   * A situação COMPLETA, com degrau derivado e data herdada do ambiente, é
+   * `GET /api/orders/{id}/fulfillment`. Aqui vão só os três números, que é o que
+   * o detalhe do documento precisa.
+   */
+  quantity_released: string
+  quantity_picked: string
+  quantity_delivered: string
+  /** Data prometida da LINHA. A herdada do ambiente é resolvida na situação. */
+  scheduled_delivery_at: string | null
 }
 
 /**
@@ -255,7 +270,9 @@ export async function itensDe(cliente: PoolClient, orderId: string): Promise<Lin
     `SELECT line_number, environment_code, variant_id, description, finish, size,
             quantity, unit, unit_price_cents, discount_percent,
             supplier_id, supplier_name, supplier_code, supplier_description,
-            product_group, piece_type, total_cents
+            product_group, piece_type, total_cents,
+            quantity_released, quantity_picked, quantity_delivered,
+            scheduled_delivery_at
        FROM order_items
       WHERE order_id = $1 ORDER BY line_number`,
     [orderId],

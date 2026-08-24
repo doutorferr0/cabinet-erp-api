@@ -49,6 +49,10 @@ import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
 import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
 import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
 import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
+import {
+  CAMPOS_DA_ENTREGA as ENTREGAS,
+  CAMPOS_DA_FILA as FILA_DE_SEPARACAO,
+} from '../src/modules/entrega/consulta.ts'
 import { CAMPOS_DO_DEPOSITO as DEPOSITOS } from '../src/modules/estoque/depositos.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
 import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
@@ -77,12 +81,14 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
+  ListDeliveries: ENTREGAS,
   ListCrmLostReasons: PERDAS,
   ListCrmOpportunities: OPORTUNIDADES,
   ListCrmPipelines: PIPELINES,
   ListEmployees: PESSOAS,
   ListOrders: PEDIDOS,
   ListPartnerContacts: CONTATOS,
+  ListPickingQueue: FILA_DE_SEPARACAO,
   ListPaymentTerms: CONDICOES_DE_PAGAMENTO,
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
