@@ -74,7 +74,7 @@ import { rotasDePapeis } from '../src/modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../src/modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../src/modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../src/modules/planner/rotas.ts'
-import { rotasDePrecos } from '../src/modules/precos/rotas.ts'
+import { rotasDePerfisDeCusto } from '../src/modules/precos/perfis.ts'
 import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
 import { rotasDeServicos } from '../src/modules/servicos/rotas.ts'
@@ -264,7 +264,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeDepositos(),
       ...rotasDeSaldos(),
       ...rotasDeServicos(),
-      ...rotasDePrecos(),
+      ...rotasDePerfisDeCusto(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
       ...rotasDeOrcamento(),

@@ -37,7 +37,7 @@ import { rotasDePapeis } from '../../modules/papeis/rotas.ts'
 import { rotasDeParceiros } from '../../modules/parceiros/rotas.ts'
 import { rotasDePessoas } from '../../modules/pessoas/rotas.ts'
 import { rotasDePlanner } from '../../modules/planner/rotas.ts'
-import { rotasDePrecos } from '../../modules/precos/rotas.ts'
+import { rotasDePerfisDeCusto } from '../../modules/precos/perfis.ts'
 import { rotasDeRelatorios } from '../../modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
 import { rotasDeServicos } from '../../modules/servicos/rotas.ts'
@@ -205,7 +205,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeDepositos(),
     ...rotasDeSaldos(),
     ...rotasDeServicos(),
-    ...rotasDePrecos(),
+    ...rotasDePerfisDeCusto(),
     ...rotasDeParceiros(),
     ...rotasDeObras(),
     ...rotasDePagamento(),

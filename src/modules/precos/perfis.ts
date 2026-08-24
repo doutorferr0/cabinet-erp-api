@@ -125,7 +125,7 @@ type CorpoDaSimulacao = {
   externalCommissionPercent?: number | null
 }
 
-export function rotasDePrecos(): Record<string, RouteHandlerMethod> {
+export function rotasDePerfisDeCusto(): Record<string, RouteHandlerMethod> {
   return {
     ListCostProfiles: async (req, reply) => {
       // O recorte sai ANTES de olhar a sessão: `sortBy` inválido é 400 mesmo sem
