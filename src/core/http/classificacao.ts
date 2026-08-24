@@ -172,6 +172,22 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // separado em lote é o candidato óbvio), e é a mesma do documento de que ela é
   // derivada.
   ['/api/picking-queue', 'pedidos:editar'],
+
+  // --- HERDADAS do `sync:contract`, e de trilhos que não são este ------------
+  //
+  // O contrato é cópia e não se escolhe aos pedaços: trazer a entrega trouxe
+  // PERFIL DE CUSTO (`web#335`) e COMISSÕES (`web#337`) junto. Nenhuma delas tem
+  // módulo, tabela ou handler no api — as 18 operações respondem 501, nomeadas
+  // em `AINDA_SEM_HANDLER` e em `PENDENTES`.
+  //
+  // **Nascem em `sistema:administrar`, que é o mesmo efeito de não ter linha —**
+  // caminho de domínio sem entrada já cai ali. O que a linha acrescenta não é
+  // política, é DONO: escolher a permissão de um módulo alheio seria palpite, e
+  // a `api#176` já pagou esse palpite uma vez. Quem implementar decide, e trocar
+  // esta linha é uma linha.
+  ['/api/commissions', 'sistema:administrar'],
+  ['/api/technical-reserves', 'sistema:administrar'],
+  ['/api/cost-profiles', 'sistema:administrar'],
   ['/api/crm', 'crm:editar'],
   ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela

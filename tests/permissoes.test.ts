@@ -237,6 +237,14 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/deliveries',
   '/api/orders/:id/items/:lineNumber/release',
   '/api/picking-queue',
+  // HERDADAS do `sync:contract` desta PR, de dois trilhos alheios: perfil de
+  // custo (`web#335`) e comissões (`web#337`). Nascem FECHADAS em
+  // `sistema:administrar` — sem módulo, sem tabela, sem handler no api —, e a
+  // linha existe para dar DONO à dívida, não para decidir política que não é
+  // deste trilho.
+  '/api/commissions',
+  '/api/cost-profiles',
+  '/api/technical-reserves',
 ]
 
 /**

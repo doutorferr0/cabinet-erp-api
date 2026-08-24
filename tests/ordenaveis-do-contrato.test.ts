@@ -137,6 +137,16 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501.
+  'GetCommissionEarnings',
+  'ListCommissionClosingEntries',
+  'ListCommissionClosings',
+  'ListCostProfiles',
+  'ListEmployeeCommissionTiers',
+  'ListOrderParticipants',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
 ]
 
 /**

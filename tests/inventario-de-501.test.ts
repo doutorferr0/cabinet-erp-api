@@ -103,6 +103,43 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  ListOrderParticipants:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ReplaceOrderParticipants:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListEmployeeCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ReplaceEmployeeCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListPartnerCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ReplacePartnerCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListTechnicalReserves:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  CreateTechnicalReserve:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  CancelTechnicalReserve:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  GetCommissionEarnings:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListCommissionClosings:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  CreateCommissionClosing:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListCommissionClosingEntries:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListCostProfiles:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  CreateCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  GetCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  UpdateCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  SimulateCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   CreatePurchaseRequest:
