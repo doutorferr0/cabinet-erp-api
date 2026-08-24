@@ -58,26 +58,18 @@ const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
  * handlers de conclusão, devolução e revisão. É assim que esta lista encolhe, e o
  * caso do espelho abaixo é quem cobra que ela encolha.
  *
- * As quatro que ficam são do bloco de COMPRAS (G2, web#316), herdado pelo mesmo
- * `sync:contract` — as catorze operações estão em `AINDA_SEM_HANDLER` e respondem
- * 501.
+ * **As quatro de COMPRAS SAÍRAM daqui na api#162**, pelo mesmo motivo das três do
+ * ciclo: os catorze handlers entraram, e agora o servidor as emite —
+ * `src/modules/compras/ordem.ts` lança as três recusas da ordem, e `rotas.ts`, a
+ * quarta. Com isso a lista fica **VAZIA**, o que é o estado que ela persegue: o
+ * contrato e o servidor dizendo a mesma coisa, sem dívida entre eles.
  *
- * **Elas NÃO entram em `TIPO`/`TITULO_POR_TIPO` de propósito.** Declarar o título
- * de um erro que nenhum handler lança faria esta guarda ficar verde sem que nada
- * fosse emitido — a tabela passaria a descrever intenção, não comportamento, e é
- * exatamente isso que ela existe para impedir.
+ * **Nada entra aqui e em `TIPO`/`TITULO_POR_TIPO` ao mesmo tempo.** Declarar o
+ * título de um erro que nenhum handler lança faria esta guarda ficar verde sem
+ * que nada fosse emitido — a tabela passaria a descrever intenção, não
+ * comportamento, e é exatamente isso que ela existe para impedir.
  */
-const AINDA_NAO_EMITIDAS: readonly string[] = [
-  // COMPRAS (G2), herdadas do `sync:contract` desta PR: a `web#316` publicou a
-  // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
-  // As quatro recusam operações de compra — fornecedor que não bate, item que já
-  // está numa ordem, ordem já enviada, faturamento mínimo do fornecedor — e não
-  // há o que recusar enquanto não há compra: as catorze operações respondem 501.
-  'urn:cabinet:erro:fornecedor-divergente',
-  'urn:cabinet:erro:item-ja-em-ordem',
-  'urn:cabinet:erro:ordem-ja-enviada',
-  'urn:cabinet:erro:faturamento-minimo-nao-atingido',
-]
+const AINDA_NAO_EMITIDAS: readonly string[] = []
 
 type Tabela = {
   /** URN → título canônico, tirado da coluna `title`. */

@@ -212,11 +212,16 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/roles',
   '/api/services',
   '/api/stock-locations',
-  // COMPRAS (G2), herdadas do `sync:contract` desta PR — a `web#316` publicou a
-  // família e a `main` ficou vermelha em `check:contract` até alguém sincronizar.
-  // Nascem FECHADAS: as duas famílias TÊM escrita, e quem pode COMPRAR não é
-  // necessariamente quem pode vender — é a decisão que não se herda de uma linha
-  // genérica, e que quem implementar o módulo toma de propósito.
+  // COMPRAS (G2, `web#316`). Deixaram de cair em `PERMISSAO_RESERVADA` na
+  // api#162 — a matriz passou a exigir `compras:editar`, que o contrato nomeia
+  // nas duas criações — e **continuam fora do alcance de todo template de
+  // fábrica**: o contrato diz QUAL permissão, não QUEM a recebe. `Proprietário` e
+  // `Administrador` alcançam por `grants_all`; o resto se monta no checkbox.
+  //
+  // `/api/purchases` leva a mesma linha embora só publique GET: esta coluna
+  // governa ESCRITA, então nenhuma das duas consultas passa por ela hoje — e o
+  // dia em que a família ganhar escrita, ela nasce com o poder da família em vez
+  // de cair no fechamento por omissão.
   '/api/purchase-orders',
   '/api/purchase-requests',
   '/api/purchases',

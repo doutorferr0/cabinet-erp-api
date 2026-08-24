@@ -356,13 +356,10 @@ async function sondar(listagem: Listagem, consulta: string) {
  *
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
-const SEM_HANDLER_AINDA: readonly string[] = [
-  // COMPRAS (web#316/api#129): fundação presente, handlers ainda em 501.
-  'ListPurchaseRequests',
-  'ListPurchaseOrders',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
-]
+// VAZIA desde a api#162, e é o caso 7 quem cobrou a remoção destas quatro linhas:
+// as listagens de COMPRAS ganharam handler, e as quatro passaram a ser cobradas
+// como qualquer outra.
+const SEM_HANDLER_AINDA: readonly string[] = []
 
 /**
  * Campos que o contrato publica e o servidor ainda NÃO serve, com o motivo.
@@ -642,8 +639,10 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetBirthdaysReport',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
-      // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
-      // handlers no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
+      // COMPRAS (G2), publicadas pela `web#316`. Ganharam handler na api#162 e
+      // saíram de `SEM_HANDLER_AINDA`; continuam aqui porque continuam
+      // DECLARANDO whitelist de `sortBy` — esta lista conta quem declara, não
+      // quem falta.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',

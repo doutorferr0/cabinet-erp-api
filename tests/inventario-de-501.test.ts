@@ -98,40 +98,16 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  *   ListStockTransfers: 'contrato publicou em web#301; a regra de transferência
  *                        entre depósitos depende da migração 0031 — api#95',
  *
- * As pendências atuais são as famílias de serviço, ciclo do documento e
- * compras; cada uma permanece aqui somente enquanto responde 501 e carrega o
- * dono da dívida no motivo.
+ * **Está VAZIO desde a api#162, e é a primeira vez.** As 14 operações da família
+ * `compras` eram a última dívida deste tipo: contrato publicado em web#316,
+ * fundação de dados na `main`, e nenhum handler. Vazio aqui significa que toda
+ * operação do contrato tem handler — não que nada falte, porque a lista de baixo
+ * (`PARCIAIS`) continua contando o que este servidor grava pela metade.
+ *
+ * Entrada nova aqui é dívida DECLARADA, com dono: enquanto ela existir, a
+ * operação responde 501 em voz alta em vez de fingir que funciona.
  */
-const PENDENTES: Readonly<Record<string, string>> = {
-  ListPurchaseRequests:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CreatePurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  UpdatePurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CancelPurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  ListPurchaseOrders:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CreatePurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  UpdatePurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  SendPurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  ReschedulePurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CancelPurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseArrivalForecast:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseStockReplenishment:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-}
+const PENDENTES: Readonly<Record<string, string>> = {}
 
 /**
  * O OUTRO 501 — o que tem handler e ainda assim recusa.

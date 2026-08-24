@@ -59,6 +59,7 @@ import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { rotasDeAtividades } from '../src/modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../src/modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../src/modules/catalogo/rotas.ts'
+import { rotasDeCompras } from '../src/modules/compras/rotas.ts'
 import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
@@ -97,24 +98,10 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * contrato ainda não publicou a operação, e o que não está publicado não aparece
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
-const AINDA_SEM_HANDLER: readonly string[] = [
-  // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
-  // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
-  'ListPurchaseRequests',
-  'CreatePurchaseRequest',
-  'GetPurchaseRequest',
-  'UpdatePurchaseRequest',
-  'CancelPurchaseRequest',
-  'ListPurchaseOrders',
-  'CreatePurchaseOrder',
-  'GetPurchaseOrder',
-  'UpdatePurchaseOrder',
-  'SendPurchaseOrder',
-  'ReschedulePurchaseOrder',
-  'CancelPurchaseOrder',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
-]
+// VAZIA desde a api#162: as 14 de COMPRAS eram as últimas, e ganharam handler.
+// Entrada nova aqui é operação publicada sem handler — sempre dívida, sempre com
+// dono nomeado no comentário.
+const AINDA_SEM_HANDLER: readonly string[] = []
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
 
@@ -239,6 +226,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePessoas(),
       ...rotasDePlanner(),
       ...rotasDeVendas(),
+      ...rotasDeCompras(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
     }),

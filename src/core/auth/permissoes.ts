@@ -106,6 +106,18 @@ export const PERMISSOES = [
   // `grants_all`, e `Operação completa` vende sem redesenhar a política de
   // crédito da casa.
   'pagamento:gerenciar',
+  // COMPRAR — pedido e ordem de compra (`/api/purchase-requests`,
+  // `/api/purchase-orders`). Nasce agora porque agora existe operação que ela
+  // alcança: a linha de `classificacao.ts` dizia, por escrito, que a ação
+  // "entra junto dos handlers, para não criar hoje um poder que não alcança
+  // operação nenhuma".
+  //
+  // **Separada de `pedidos:editar`, e o contrato diz por quê:** aquele é o pedido
+  // de VENDA. "Comprar é comprometer dinheiro da empresa com um terceiro, e é a
+  // primeira ação deste contrato que faz isso. O vendedor que fecha a venda não é
+  // necessariamente quem compra — no legado o setor COMPRAS tem 92 opções de RBAC
+  // próprias."
+  'compras:editar',
   // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
   // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
   // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.
@@ -268,6 +280,26 @@ export const TEMPLATES: readonly Template[] = [
     // entrou aqui em 2026-08-20 (issue #66) e não em `Administrador`: um nome
     // digitado errado no `+...` reaparece no combo de TODAS as empresas, porque
     // `catalog_lookups` não tem `tenant_id` para o RLS recortar.
+    //
+    // **`compras:editar` NÃO está aqui, e a ausência é decisão.** O argumento a
+    // favor era plausível — este é o template do galpão, quem movimenta estoque é
+    // quem repõe —, e plausível não basta: o contrato nomeia a permissão nas duas
+    // criações e diz que "o vendedor que fecha a venda não é necessariamente quem
+    // compra", mas **não diz qual template a recebe**. Onde ele decidiu, a linha
+    // abre (`/api/services` cita "`operator-full` ou superior" e por isso a
+    // matriz lhe dá `produtos:editar`); onde não decidiu, quem decide é produto.
+    //
+    // O critério é o de `pagamento:gerenciar` e `depositos:gerenciar`: nascem sem
+    // template, `Proprietário` e `Administrador` as alcançam por `grants_all`, e
+    // quem quiser dar a mais alguém monta o papel no checkbox — onde a decisão
+    // fica visível e reversível.
+    //
+    // **E há uma segunda razão, que é mecânica:** os templates de fábrica são
+    // semeados pela `0031`, que está APLICADA e não se edita. Pôr a permissão só
+    // aqui faz `tests/permissoes.test.ts` reprovar por divergência entre o banco
+    // e o código — foi exatamente o que aconteceu —, e pô-la nos dois exigiria
+    // uma migração que CONCEDE poder novo a todo `operator-full` que já existe em
+    // produção. Isso não é efeito colateral de implementar handler.
     permissoes: [...DE_VENDA, 'produtos:editar', 'estoque:movimentar', 'lookups:gerenciar'],
   },
   {

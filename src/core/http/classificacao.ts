@@ -184,13 +184,21 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // ESCRITA — nenhuma delas passa por ela. A LEITURA continua sendo "quem tem
   // vínculo lê", que é o desenho de todo o resto.
   ['/api/reports', PERMISSAO_RESERVADA],
-  // COMPRAS (web#316/api#129). A fundação de dados está integrada, mas os 14
-  // handlers ainda respondem 501. O contrato pede `compras:editar`; essa ação
-  // entra junto dos handlers, para não criar hoje um poder que não alcança
-  // operação nenhuma. Até lá a família nasce fechada.
-  ['/api/purchase-orders', PERMISSAO_RESERVADA],
-  ['/api/purchase-requests', PERMISSAO_RESERVADA],
-  ['/api/purchases', PERMISSAO_RESERVADA],
+  // COMPRAS (web#316, handlers na api#162). A linha que estava aqui dizia que a
+  // ação `compras:editar` "entra junto dos handlers, para não criar hoje um poder
+  // que não alcança operação nenhuma" — os handlers chegaram, e ela entrou.
+  //
+  // O contrato a nomeia nas duas criações: "**Permissão: `compras:editar`.** Não
+  // é `pedidos:editar` (que é o pedido de VENDA) nem `estoque:movimentar`".
+  //
+  // **`/api/purchases` fica com a mesma linha embora só tenha GET**, e é de
+  // propósito: esta coluna governa ESCRITA, então nenhuma das duas consultas
+  // passa por ela hoje. O dia em que a família ganhar escrita, ela nasce com o
+  // poder da família a que pertence — em vez de cair no fechamento por omissão e
+  // parar de funcionar para todo mundo menos `owner`/`admin`.
+  ['/api/purchase-orders', 'compras:editar'],
+  ['/api/purchase-requests', 'compras:editar'],
+  ['/api/purchases', 'compras:editar'],
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],

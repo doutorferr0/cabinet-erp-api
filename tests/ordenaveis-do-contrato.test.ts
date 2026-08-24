@@ -46,6 +46,12 @@ import type { MapaDeCampos } from '../src/core/listagem/campos.ts'
 import { CAMPOS as ATIVIDADES } from '../src/modules/atividades/rotas.ts'
 import { CAMPOS as LOOKUPS } from '../src/modules/catalogo/lookups.ts'
 import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
+import {
+  CAMPOS_DA_ORDEM as ORDENS_DE_COMPRA,
+  CAMPOS_DO_PEDIDO as PEDIDOS_DE_COMPRA,
+  CAMPOS_DA_PREVISAO as PREVISAO_DE_CHEGADA,
+  CAMPOS_DA_REPOSICAO as REPOSICAO,
+} from '../src/modules/compras/consulta.ts'
 import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
 import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
 import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
@@ -83,6 +89,13 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListEmployees: PESSOAS,
   ListOrders: PEDIDOS,
   ListPartnerContacts: CONTATOS,
+  // COMPRAS (api#162). As duas consultas caem aqui pelo mesmo motivo dos
+  // relatórios: publicam `pageSize`, então paginam, então têm de dizer por onde
+  // ordenam.
+  ListPurchaseRequests: PEDIDOS_DE_COMPRA,
+  ListPurchaseOrders: ORDENS_DE_COMPRA,
+  GetPurchaseArrivalForecast: PREVISAO_DE_CHEGADA,
+  GetPurchaseStockReplenishment: REPOSICAO,
   ListPaymentTerms: CONDICOES_DE_PAGAMENTO,
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
@@ -125,13 +138,9 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
  * allowlist existe para dar dono à dívida, não para calá-la. Enquanto ela vive,
  * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
  */
-const AINDA_SEM_WHITELIST: readonly string[] = [
-  // Compras (web#316/api#129): fundação presente, handlers ainda em 501.
-  'ListPurchaseRequests',
-  'ListPurchaseOrders',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
-]
+// VAZIA desde a api#162: as quatro listagens de COMPRAS ganharam handler e
+// `MapaDeCampos`, e a conferência campo a campo passou a ser a deste arquivo.
+const AINDA_SEM_WHITELIST: readonly string[] = []
 
 /**
  * Campos que o contrato publica na whitelist e o servidor ainda NÃO serve.
