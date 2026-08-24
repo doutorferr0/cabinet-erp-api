@@ -15,10 +15,15 @@ RUN apk add --no-cache rclone
 # e o erro que aparece é sobre PGDATA, que não tem nada a ver com backup.
 ENTRYPOINT []
 
-COPY backup.sh restaurar.sh agendador.sh /usr/local/bin/
+COPY backup.sh restaurar.sh agendador.sh provar-restauracao-agendada.sh /usr/local/bin/
 COPY comum.sh /usr/local/lib/cabinet/comum.sh
-RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restaurar.sh /usr/local/bin/agendador.sh
+RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restaurar.sh \
+             /usr/local/bin/agendador.sh /usr/local/bin/provar-restauracao-agendada.sh
 
-# Padrão do serviço `backup`: roda uma vez e sai, como o `migrate`. O serviço
-# `backup-cron` sobrescreve com `agendador.sh`.
+# Padrão do serviço `backup`: roda uma vez e sai, como o `migrate`. Os serviços
+# `backup-cron` e `prova-cron` sobrescrevem com `agendador.sh`; o serviço
+# `prova`, com `provar-restauracao-agendada.sh`. Uma imagem só: o caminho de
+# volta não pode depender de ferramenta que só existe na máquina de quem
+# escreveu o backup — e a prova não pode depender de ferramenta que só existe
+# fora do dia do desastre.
 CMD ["backup.sh"]

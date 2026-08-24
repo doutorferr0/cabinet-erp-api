@@ -1,6 +1,13 @@
 #!/bin/sh
 # O "cron dentro do compose": monta o crontab a partir do ambiente e entrega o
-# processo ao crond. Fica de pé; quem roda e SAI é o backup que ele dispara.
+# processo ao crond. Fica de pé; quem roda e SAI é a tarefa que ele dispara.
+#
+# Dois serviços o usam, com a MESMA mecânica e agendas diferentes:
+#   backup-cron  agendador.sh                                  -> backup.sh
+#   prova-cron   agendador.sh /usr/local/bin/provar-...-agendada.sh
+#
+# Sem argumento ele agenda o backup, que é como nasceu — o `command` do
+# `backup-cron` continua valendo sem mudança.
 #
 # ---------------------------------------------------------------------------
 # DUAS ARMADILHAS DO CRON EM CONTAINER, as duas medidas em 22/08/2026
@@ -20,15 +27,20 @@
 # ---------------------------------------------------------------------------
 set -eu
 
-AGENDA="${BACKUP_CRON:-17 3 * * *}"   # 03:17 UTC. Minuto quebrado de propósito:
-                                      # a hora cheia é quando todo mundo agenda.
+# A tarefa é o argumento; a agenda é AGENDA_CRON, com BACKUP_CRON como o nome
+# antigo do mesmo valor — quem já tinha BACKUP_CRON no .env não precisa mexer.
+TAREFA="${*:-/usr/local/bin/backup.sh}"
+AGENDA="${AGENDA_CRON:-${BACKUP_CRON:-17 3 * * *}}"   # 03:17 UTC. Minuto quebrado
+                                      # de propósito: a hora cheia é quando todo
+                                      # mundo agenda.
 
 mkdir -p /etc/crontabs
-printf '%s /usr/local/bin/backup.sh >/proc/1/fd/1 2>/proc/1/fd/2\n' "$AGENDA" > /etc/crontabs/root
+printf '%s %s >/proc/1/fd/1 2>/proc/1/fd/2\n' "$AGENDA" "$TAREFA" > /etc/crontabs/root
 
+echo "[agendador] tarefa:  ${TAREFA}"
 echo "[agendador] crontab: ${AGENDA} (UTC — o container não tem TZ local por escolha)"
-echo '[agendador] o primeiro backup só sai no horário; para um agora:'
-echo '[agendador]   docker compose -f docker-compose.prod.yml run --rm backup'
+echo '[agendador] a primeira execução só sai no horário; para uma agora:'
+echo '[agendador]   docker compose -f docker-compose.prod.yml run --rm backup   # ou: ... run --rm prova'
 
 # -f primeiro plano (o container morre com ele, como deve), -l 8 loga o disparo.
 exec crond -f -l 8

@@ -4,6 +4,11 @@
 #
 #   ./deploy/provar-restauracao.sh
 #
+# É a prova de BANCADA. A irmã dela, `provar-restauracao-agendada.sh`, roda na
+# VPS por crond, todo dia, contra o R2 de verdade — e os dois últimos passos
+# daqui existem para que ela não estreie em produção: o script que vai vigiar o
+# backup é exercitado aqui antes, verde E vermelho.
+#
 # O ciclo inteiro, sem atalho em nenhuma ponta:
 #   1-2. MinIO + imagem  — S3 de verdade (a mesma API do R2), para o envio não
 #                          ser simulado com cópia de arquivo local
@@ -15,6 +20,8 @@
 #   8.   Postgres B      — CRU, como no dia do desastre: nem papéis, nem schema
 #   9.   conferência     — linhas iguais, RLS de volta, e o isolamento
 #                          FUNCIONANDO (não só as flags ligadas)
+#   10.  vigia VERDE     — a prova agendada da VPS, contra este mesmo bucket
+#   11.  vigia VERMELHO  — e ela sabe BERRAR quando o backup fica velho
 #
 # PROVA_MANTER=1 deixa os containers de pé para inspeção.
 set -euo pipefail
@@ -22,6 +29,7 @@ set -euo pipefail
 AQUI="$(cd "$(dirname "$0")" && pwd)"
 RAIZ="$(dirname "$AQUI")"
 REDE=cabinet-prova-restauracao
+ESTADO=cabinet-prova-estado   # o volume que leva a marca do backup até o vigia
 SENHA=provaprova
 BUCKET=cabinet-backups
 DESTINO="R2:${BUCKET}/prova"
@@ -33,6 +41,7 @@ falha() { printf '  \033[31mFALHA\033[0m %s\n' "$*" >&2; exit 1; }
 limpar() {
   docker rm -f prova-minio prova-pg-a prova-pg-b prova-cron >/dev/null 2>&1 || true
   docker network rm "$REDE" >/dev/null 2>&1 || true
+  docker volume rm "$ESTADO" >/dev/null 2>&1 || true
 }
 
 # Esperar pelo TCP, não pelo socket. Durante o init (o momento em que
@@ -63,7 +72,7 @@ ENV_RCLONE=(
   -e RCLONE_CONFIG_R2_NO_CHECK_BUCKET=true
 )
 
-azul '1/9  rede + MinIO (S3)'
+azul '1/11 rede + MinIO (S3)'
 docker network create "$REDE" >/dev/null
 docker run -d --name prova-minio --network "$REDE" \
   -e MINIO_ROOT_USER=provaminio -e MINIO_ROOT_PASSWORD=provaminio123 \
@@ -75,7 +84,7 @@ for _ in $(seq 1 40); do
 done
 ok 'MinIO no ar'
 
-azul '2/9  imagem de backup (Dockerfile.backup, sem alteração)'
+azul '2/11 imagem de backup (Dockerfile.backup, sem alteração)'
 docker build -q -t cabinet-backup:prova -f "$AQUI/Dockerfile.backup" "$AQUI" >/dev/null
 ok 'cabinet-backup:prova construída'
 # O `no_check_bucket=true` do ambiente de produção não só pula a verificação: ele
@@ -88,7 +97,7 @@ docker run --rm --network "$REDE" "${ENV_RCLONE[@]}" \
   rclone mkdir "R2:${BUCKET}" >/dev/null 2>&1
 ok "bucket ${BUCKET} criado (fora do backup, como no R2)"
 
-azul '3/9  Postgres A com as migrations reais e duas empresas'
+azul '3/11 Postgres A com as migrations reais e duas empresas'
 docker run -d --name prova-pg-a --network "$REDE" \
   -e POSTGRES_PASSWORD="$SENHA" -e POSTGRES_DB=cabinet \
   -e CABINET_OWNER_PASSWORD="$SENHA" -e CABINET_BACKUP_PASSWORD="$SENHA" \
@@ -195,7 +204,7 @@ ENV_BACKUP=(
   -e CABINET_BACKUP_PASSWORD="$SENHA"
 )
 
-azul '4/9  backup.sh (o do compose, sem modo de teste)'
+azul '4/11 backup.sh (o do compose, sem modo de teste)'
 SAIDA="$(docker run --rm "${ENV_BACKUP[@]}" cabinet-backup:prova backup.sh 2>&1)" \
   || { echo "$SAIDA"; falha 'backup.sh falhou'; }
 echo "$SAIDA" | sed 's/^/      /'
@@ -203,7 +212,7 @@ LINHAS_ORIGEM="$(echo "$SAIDA" | sed -n 's/.*banco com \([0-9]*\) linhas.*/\1/p'
 [ -n "$LINHAS_ORIGEM" ] && [ "$LINHAS_ORIGEM" -gt 0 ] || falha 'backup não relatou linhas'
 ok "origem com ${LINHAS_ORIGEM} linhas"
 
-azul '5/9  a guarda sabe ficar VERMELHA?'
+azul '5/11 a guarda sabe ficar VERMELHA?'
 # Guarda que nunca reprovou não é guarda. Aqui o MESMO backup.sh recebe a
 # credencial do dono do schema — a escolha natural de quem não sabe do FORCE RLS
 # — e tem de RECUSAR. Sem esta guarda, o que subiria para o R2 seria um dump
@@ -217,7 +226,7 @@ echo "$SAIDA_RUIM" | grep -q 'BYPASSRLS' \
   || falha "recusou, mas por outro motivo: ${SAIDA_RUIM}"
 ok 'com cabinet_owner, backup.sh recusa antes de gerar o dump (exit != 0)'
 
-azul '6/9  retenção 7 + 4 (9 execuções, todo dia é dia semanal aqui)'
+azul '6/11 retenção 7 + 4 (9 execuções, todo dia é dia semanal aqui)'
 # BACKUP_DIA_SEMANAL com o %w de hoje força a cópia semanal em toda execução —
 # é o jeito de medir a poda das DUAS pastas sem esperar quatro domingos.
 HOJE="$(date -u '+%w')"
@@ -235,7 +244,7 @@ N_DIARIO="$(listar diario)"; N_SEMANAL="$(listar semanal)"
 [ "$N_SEMANAL" = '4' ] || falha "semanal/ ficou com ${N_SEMANAL} arquivos, esperava 4"
 ok "9 backups enviados → diario/ com 7, semanal/ com 4"
 
-azul '7/9  o cron do compose dispara sozinho?'
+azul '7/11 o cron do compose dispara sozinho?'
 # O agendador é o único pedaço que o `run --rm backup` nunca exercita: ele roda o
 # backup por CRON, com o ambiente que o crond repassa. Aqui ele sobe com agenda
 # de minuto em minuto e a prova é o arquivo NOVO aparecendo no bucket sem
@@ -260,7 +269,7 @@ docker logs prova-cron 2>&1 | grep -q 'concluído' \
 docker rm -f prova-cron >/dev/null
 ok "crond disparou sozinho (${DISPAROU}) e o log apareceu em docker logs"
 
-azul '8/9  Postgres B, CRU — restaurar.sh'
+azul '8/11 Postgres B, CRU — restaurar.sh'
 # Sem preparar-banco.sh de propósito: no dia do desastre a VM é nova e não tem
 # papel nenhum. Quem os recria é o restaurar.sh, a partir do .env.
 docker run -d --name prova-pg-b --network "$REDE" \
@@ -273,7 +282,7 @@ SAIDA="$(docker run --rm "${ENV_BACKUP[@]}" \
 echo "$SAIDA" | sed 's/^/      /'
 ok 'restauração concluída'
 
-azul '9/9  o banco restaurado é o banco de origem?'
+azul '9/11 o banco restaurado é o banco de origem?'
 psql_b() { docker exec -i prova-pg-b psql -tA -U postgres -d cabinet -c "$1" | tr -d ' '; }
 
 [ "$(psql_b 'SELECT count(*) FROM tenants')" = '2' ] || falha 'as duas empresas não voltaram'
@@ -314,5 +323,60 @@ SEM_GUC="$(docker exec -e PGPASSWORD="$SENHA" -i prova-pg-b \
   -c 'SELECT count(*) FROM product_tenant' 2>/dev/null | tr -d ' ')"
 [ "$SEM_GUC" = '0' ] || falha "runtime sem GUC viu ${SEM_GUC} linhas — o isolamento NÃO voltou"
 ok 'isolamento funcionando: A vê só 18990, B vê só 20150, sem GUC não vê nada'
+
+azul '10/11 o vigia da VPS aprova este bucket? (provar-restauracao-agendada.sh)'
+# O script que vai rodar por crond na VPS, exercitado aqui contra o MESMO MinIO.
+# Ele não é chamado por `docker run` a cada passo como o resto desta prova: ele
+# roda DENTRO do container de backup, com psql/pg_restore/rclone e nada mais —
+# porque na VPS o serviço do cron não monta o socket do Docker, de propósito.
+#
+# Um backup com o volume de estado montado primeiro, para a marca `ultimo-sucesso`
+# existir do lado de lá: é ela que faz o vigia exigir contagem de linhas IDÊNTICA
+# em vez de só "veio alguma coisa".
+sleep 1
+docker run --rm "${ENV_BACKUP[@]}" -v "${ESTADO}:/var/lib/cabinet" \
+  cabinet-backup:prova backup.sh >/dev/null 2>&1 || falha 'backup com marca falhou'
+
+ENV_PROVA=(
+  "${ENV_BACKUP[@]}" -v "${ESTADO}:/var/lib/cabinet"
+  -e DATABASE_URL_PROVA_ADMIN="postgres://postgres:${SENHA}@prova-pg-b:5432/postgres"
+  -e DATABASE_URL_PROVA_RESTAURACAO="postgres://postgres:${SENHA}@prova-pg-b:5432/cabinet_prova_restauracao"
+)
+SAIDA="$(docker run --rm "${ENV_PROVA[@]}" \
+  cabinet-backup:prova provar-restauracao-agendada.sh 2>&1)" \
+  || { echo "$SAIDA"; falha 'o vigia reprovou um backup que acabou de ser feito'; }
+echo "$SAIDA" | sed 's/^/      /'
+echo "$SAIDA" | grep -q 'a marca local é deste mesmo arquivo' \
+  || falha 'o vigia não casou a marca do backup — não exigiu a contagem exata de linhas'
+echo "$SAIDA" | grep -q 'isolamento de volta' \
+  || falha 'o vigia não exercitou o isolamento (cabinet_runtime sem GUC)'
+echo "$SAIDA" | grep -q 'PROVA OK' || falha 'o vigia terminou sem dizer PROVA OK'
+# E o banco descartável tem de ter ido embora junto: prova que não deixa lixo é
+# prova que pode rodar todo dia.
+RESTOU="$(docker exec -e PGPASSWORD="$SENHA" prova-pg-b psql -tA -U postgres -h 127.0.0.1 -d postgres \
+  -c "SELECT count(*) FROM pg_database WHERE datname = 'cabinet_prova_restauracao'" | tr -d ' ')"
+[ "$RESTOU" = '0' ] || falha 'o banco descartável da prova ficou de pé'
+ok 'vigia VERDE: mesmo arquivo, linhas idênticas, isolamento exercitado, banco derrubado'
+
+azul '11/11 e o vigia sabe ficar VERMELHO?'
+# Guarda que nunca reprovou não é guarda — o mesmo raciocínio do passo 5, agora
+# para o alarme de idade. Com o limite em 1 segundo, o dump recém-criado JÁ está
+# velho, e o vigia tem de berrar e sair != 0. Sem esta medição, "alarma se
+# passar de 24h" seria uma promessa que ninguém viu acontecer.
+sleep 2
+if SAIDA_VELHO="$(docker run --rm "${ENV_PROVA[@]}" -e PROVA_IDADE_MAXIMA=1 \
+     cabinet-backup:prova provar-restauracao-agendada.sh 2>&1)"; then
+  echo "$SAIDA_VELHO"; falha 'o vigia ACEITOU um backup fora do limite de idade'
+fi
+echo "$SAIDA_VELHO" | grep -q 'acima do limite' \
+  || falha "saiu != 0, mas por outro motivo: ${SAIDA_VELHO}"
+echo "$SAIDA_VELHO" | grep -q 'A PROVA DE RESTAURAÇÃO FALHOU' \
+  || falha 'reprovou em silêncio — o bloco de alarme não apareceu'
+# O alarme de idade NÃO pode abortar a restauração: backup velho que ainda volta
+# é um problema diferente de backup velho que também não volta, e quem for
+# acordado precisa saber qual dos dois tem na mão.
+echo "$SAIDA_VELHO" | grep -q 'restauração concluída' \
+  || falha 'o alarme de idade abortou a prova de restauração no meio'
+ok 'vigia VERMELHO: berra pela idade, exit != 0, e ainda assim prova a restauração'
 
 printf '\n\033[1;32mPROVA COMPLETA — o backup volta, e volta com a fronteira no lugar.\033[0m\n'

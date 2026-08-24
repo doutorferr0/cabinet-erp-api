@@ -39,6 +39,27 @@ x-ambiente-backup: &ambiente-backup
   # rclone tenta o HEAD do bucket antes de escrever e leva 403 no primeiro envio.
   RCLONE_CONFIG_R2_NO_CHECK_BUCKET: 'true'
 
+# A prova de restauração herda TODO o ambiente do backup — mesmo destino, mesmas
+# credenciais de R2 — e acrescenta só o que é dela. Herdar, e não copiar, é o
+# mesmo motivo da âncora acima: destino divergente faz a prova aprovar a pasta
+# em que o backup não escreve, e um verde desses é pior que vermelho nenhum.
+x-ambiente-prova: &ambiente-prova
+  <<: *ambiente-backup
+  # SUPERUSUÁRIO, e no banco de manutenção: a prova precisa CRIAR e DERRUBAR um
+  # banco. Ela nunca escreve no `cabinet` — o banco vivo não é cobaia.
+  DATABASE_URL_PROVA_ADMIN: 'postgres://postgres:${POSTGRES_SUPER_PASSWORD:?defina no .env}@postgres:5432/postgres'
+  # O banco DESCARTÁVEL onde o dump volta. O script lê o nome daqui e recusa
+  # rodar contra `cabinet` ou `postgres` — uma fonte só para o nome.
+  DATABASE_URL_PROVA_RESTAURACAO: 'postgres://postgres:${POSTGRES_SUPER_PASSWORD:?}@postgres:5432/cabinet_prova_restauracao'
+  # 24h: o backup é diário, um ciclo perdido já é notícia. Diferente das 48h do
+  # healthcheck do `backup-cron` de propósito — lá a pergunta é "o serviço
+  # morreu?", aqui é "o arquivo de ontem chegou no R2?".
+  PROVA_IDADE_MAXIMA: ${PROVA_IDADE_MAXIMA:-86400}
+  # Depois do backup das 03:17, com folga para um dump grande. Minuto quebrado
+  # pelo mesmo motivo de sempre.
+  AGENDA_CRON: ${PROVA_CRON:-47 5 * * *}
+  PROVA_HEALTHCHECK_IDADE: ${PROVA_HEALTHCHECK_IDADE:-172800}   # 48h, lido pelo healthcheck
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -136,6 +157,59 @@ services:
         - test -f /var/lib/cabinet/ultimo-sucesso &&
           test $$(( $$(date +%s) - $$(stat -c %Y /var/lib/cabinet/ultimo-sucesso) ))
                -lt $${BACKUP_IDADE_MAXIMA:-172800}
+      interval: 15m
+      timeout: 10s
+      retries: 2
+      start_period: 1m
+
+  # A prova de restauração sob demanda: baixa o dump mais novo do R2, restaura
+  # num banco descartável ao lado, confere e derruba o banco. Roda e sai, como o
+  # `backup`. Fica no profile porque quem a chama todo dia é o `prova-cron`.
+  #   docker compose -f docker-compose.prod.yml run --rm prova
+  prova:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    image: cabinet-backup:prod
+    profiles: ['tarefas']
+    command: ['provar-restauracao-agendada.sh']
+    environment: *ambiente-prova
+    # Lê a marca do último backup (para exigir a contagem EXATA de linhas) e
+    # escreve a marca da última prova. É o único motivo de compartilhar o volume.
+    volumes:
+      - backup-estado:/var/lib/cabinet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  # O cron da prova. Mesmo agendador do backup, outra tarefa e outra agenda —
+  # serviço separado de propósito: prova que falha não pode derrubar o backup,
+  # e os dois logs não podem se misturar na hora em que alguém for ler.
+  prova-cron:
+    build:
+      context: .
+      dockerfile: Dockerfile.backup
+    image: cabinet-backup:prod
+    command: ['agendador.sh', '/usr/local/bin/provar-restauracao-agendada.sh']
+    environment: *ambiente-prova
+    volumes:
+      - backup-estado:/var/lib/cabinet
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    # Backup que nunca foi restaurado não é backup — e prova que parou de rodar
+    # é o mesmo silêncio de novo, um andar acima. Passou de
+    # PROVA_HEALTHCHECK_IDADE (48h, duas rodadas) sem uma prova VERDE, o serviço
+    # fica `unhealthy` no `docker compose ps`. Fica unhealthy até a primeira
+    # prova passar: antes disso ele não provou nada, que é a verdade.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - test -f /var/lib/cabinet/ultima-prova-ok &&
+          test $$(( $$(date +%s) - $$(stat -c %Y /var/lib/cabinet/ultima-prova-ok) ))
+               -lt $${PROVA_HEALTHCHECK_IDADE:-172800}
       interval: 15m
       timeout: 10s
       retries: 2
