@@ -1,0 +1,136 @@
+# SMOKE DE PRODUÇÃO — o alarme que faltava.
+#
+# O CI de sempre mede o REPOSITÓRIO: tipos, contrato, isolamento, schema. Nada
+# nele olha para a VPS. Foi por isso que a lista de origens do CORS ficou
+# defasada por semanas com todos os jobs verdes — o defeito não morava no
+# código, morava na distância entre a `main` e o que estava no ar.
+#
+# Este workflow fecha essa distância uma vez por dia. Ele não constrói nada, não
+# instala nada e não toca no banco: fala com `api.cabinetonline.cc` pela
+# internet, como o navegador de quem usa o sistema.
+#
+# CONFIGURAÇÃO NECESSÁRIA (uma vez, e sem ela o job falha em voz alta):
+#   1. na VPS, semear a conta de sonda — `scripts/semear-smoke.ts`, cabeçalho lá;
+#   2. guardar a senha gerada no segredo `CABINET_SMOKE_SENHA` do repositório.
+#
+# O GitHub DESLIGA workflow agendado depois de 60 dias sem commit no repositório.
+# Se um dia o repo hibernar, este alarme hiberna junto e em silêncio — é a única
+# forma conhecida de ele falhar sem gritar, e está escrita aqui para quem for
+# procurar. Reativar é um clique na aba Actions.
+
+name: Smoke de produção
+
+on:
+  schedule:
+    # Diário, 09:17 UTC (06:17 em Brasília) — antes do expediente, para que o
+    # defeito de ontem seja notícia de hoje de manhã e não descoberta da tarde.
+    # Minuto quebrado de propósito: o agendador do GitHub enfileira o mundo
+    # inteiro na virada da hora, e a fila atrasa o alarme.
+    - cron: '17 9 * * *'
+  # Rodar na mão depois de um deploy, sem esperar o dia seguinte.
+  workflow_dispatch:
+  # E rodar quando o próprio smoke muda: guarda que ninguém exercita até o cron
+  # da madrugada seguinte é guarda que estreia quebrada.
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/smoke-producao.mjs'
+      - '.github/workflows/smoke-producao.yml'
+
+# Um alarme por vez. Sem isto, um `workflow_dispatch` no meio do agendado abriria
+# duas sessões na produção ao mesmo tempo e os dois logs mentiriam um sobre o
+# outro. `cancel-in-progress: false`: o que está medindo termina de medir.
+concurrency:
+  group: smoke-producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # Para abrir (e fechar) a issue do alarme. O e-mail de job vermelho chega e é
+  # ignorado; issue aberta fica no caminho de quem trabalha.
+  issues: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      # SEM `pnpm install`, de propósito. O smoke é Node puro — `fetch` e nada
+      # mais. Depender do install faria o alarme ficar vermelho por lockfile
+      # quebrado, e alarme que fica vermelho por motivo alheio ao que ele vigia
+      # é alarme que se aprende a ignorar.
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+
+      # A senha ausente tem de dizer o próprio nome. Sem este passo, o sintoma
+      # seria "login falhou: 401" — que aponta para a produção quando o problema
+      # é o segredo do repositório.
+      - name: O segredo da sonda está configurado
+        env:
+          SENHA: ${{ secrets.CABINET_SMOKE_SENHA }}
+        run: |
+          if [ -z "$SENHA" ]; then
+            echo "::error::O segredo CABINET_SMOKE_SENHA não está configurado neste repositório."
+            echo "Semeie a conta de sonda na VPS (scripts/semear-smoke.ts) e guarde a senha em"
+            echo "Settings → Secrets and variables → Actions → CABINET_SMOKE_SENHA."
+            exit 1
+          fi
+
+      - name: Provar a produção
+        id: smoke
+        env:
+          CABINET_SMOKE_SENHA: ${{ secrets.CABINET_SMOKE_SENHA }}
+        run: |
+          set -o pipefail
+          node scripts/smoke-producao.mjs 2>&1 | tee smoke.log
+
+      # A partir daqui é só o alarme. `always()` porque o passo de recuperação
+      # precisa rodar justamente quando tudo deu certo.
+      - name: Abrir o alarme
+        if: failure() && steps.smoke.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITULO: 'Produção regrediu: o smoke diário está vermelho'
+        run: |
+          set -euo pipefail
+          # Deduplicação por TÍTULO exato, não por busca fuzzy: o `--search` do gh
+          # casa por relevância e abriria uma issue nova por dia assim que
+          # alguém editasse o título da anterior.
+          aberta=$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"$TITULO\")] | first | .number // empty")
+
+          corpo=$(printf '%s\n' \
+            "O smoke de produção falhou em [\`$GITHUB_RUN_ID\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." \
+            "" \
+            'Ele fala com `api.cabinetonline.cc` pela internet — vermelho aqui é defeito no AR, não no repositório.' \
+            "" \
+            '```' \
+            "$(tail -n 40 smoke.log)" \
+            '```')
+
+          if [ -n "$aberta" ]; then
+            gh issue comment "$aberta" --body "$corpo"
+            echo "alarme já estava aberto (#$aberta); comentado."
+          else
+            gh issue create --title "$TITULO" --body "$corpo"
+          fi
+
+      # Recuperação silenciosa é como o alarme morre: a issue fica aberta para
+      # sempre, todo mundo aprende a rolar por cima dela, e a próxima queda de
+      # verdade não interrompe ninguém.
+      - name: Fechar o alarme quando a produção volta
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITULO: 'Produção regrediu: o smoke diário está vermelho'
+        run: |
+          set -euo pipefail
+          aberta=$(gh issue list --state open --limit 100 --json number,title \
+            --jq "[.[] | select(.title == \"$TITULO\")] | first | .number // empty")
+          if [ -n "$aberta" ]; then
+            gh issue close "$aberta" --comment \
+              "Smoke verde de novo em [\`$GITHUB_RUN_ID\`]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."
+          fi
