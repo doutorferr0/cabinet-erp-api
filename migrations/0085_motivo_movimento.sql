@@ -1,0 +1,55 @@
+-- ============================================================================
+-- 0085 — o motivo deixa de falar só de devolução
+-- ============================================================================
+--
+-- Decisão nº 3 da api#116, tomada pelo user em 24/08/2026: o kind
+-- `MOTIVO_DEVOLUCAO` passa a se chamar `MOTIVO_MOVIMENTO`.
+--
+-- **A medição que a decidiu, e ela não é de opinião:** no Cabinet já são DUAS
+-- tabelas apontando para este catálogo, e uma delas não é devolução —
+-- `sales_returns` (`0063`) e `sales_complements` (`0077`). No legado é pior:
+-- `Motivo_devolucao` NÃO recebe FK de `DevolucaoProduto` e recebe de
+-- `Nota_entrada` (duas), `NotaFiscal`, `TransferenciaEstoque` e
+-- `controle_entrega_data`, e as telas de contas a pagar/receber também a leem.
+-- O catálogo nunca foi só da devolução; o nome é que dizia isso.
+--
+-- **Por que AGORA e não depois.** Renomear kind é migração de DADO, e o custo
+-- cresce com o número de linhas e de trilhos que já o reusam. Hoje são duas
+-- tabelas e quatro sementes de dev; quando o Fiscal e o Financeiro entrarem,
+-- serão mais — e a essa altura o nome errado já estará em relatório e em tela.
+--
+-- Sem `CREATE TABLE`: `catalog_lookups` é da `0001`, e por isso não há bloco de
+-- procedência aqui — `scripts/verificar-procedencia.mjs` cobra
+-- `fonte:`/`tomado:`/`divergido:` de tabela NOVA, e a origem desta (ADR-011,
+-- opção B) está gravada onde ela nasceu.
+--
+-- **Tabela GLOBAL, sem `tenant_id` e sem RLS** (a `0022` explica por quê), e é
+-- isso que faz este `UPDATE` ser seguro numa migração: ele roda como
+-- `cabinet_owner`, sem GUC de empresa, e alcança TODAS as linhas. Numa tabela
+-- por empresa o mesmo comando atualizaria ZERO linhas **em silêncio**, porque
+-- `FORCE ROW LEVEL SECURITY` vale também para o dono e `app.current_tenant` não
+-- está posto durante a migração. Nada aqui mexe em política, `FORCE` ou
+-- `TABELAS_POR_EMPRESA`, e o piso da prova negativa não se mexe: não há linha a
+-- recortar numa tabela que não tem recorte.
+--
+-- **As linhas continuam as MESMAS, e isso é o ponto.** O `id` não muda, então
+-- `sales_returns.reason_id` e `sales_complements.reason_id` seguem apontando
+-- para o motivo que o operador escolheu. O caminho óbvio — apagar o kind velho
+-- e semear o novo — faria toda devolução já gravada perder o motivo, com as FKs
+-- recusando o `DELETE` ou, pior, com `ON DELETE SET NULL` limpando o campo sem
+-- ninguém notar.
+--
+-- **Os dois únicos da tabela são por `kind`** — `uq_catalog_lookups_kind_code`
+-- (`0001`) e `uq_catalog_lookups_kind_nome` (`0022`). Mover o grupo INTEIRO de
+-- um kind para outro preserva os dois, porque a unicidade é DENTRO do kind e
+-- nenhuma linha `MOTIVO_MOVIMENTO` existe para colidir. Mover metade é que
+-- quebraria.
+--
+-- `updated_at` entra à mão: `catalog_lookups` não tem trigger de toque, e a
+-- linha realmente mudou — deixar a data velha faria a lista parecer intocada
+-- desde a instalação.
+
+UPDATE catalog_lookups
+SET    kind = 'MOTIVO_MOVIMENTO',
+       updated_at = now()
+WHERE  kind = 'MOTIVO_DEVOLUCAO';

@@ -340,11 +340,17 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
   // quando a lista real chegar, ela substitui esta, e é por isso que o `code`
   // aqui não é chave de negócio de lugar nenhum.
   //
-  // **O catálogo é mais largo que o nome:** `Motivo_devolucao` recebe FK de
-  // `Nota_entrada` (duas), `NotaFiscal`, `TransferenciaEstoque` e
-  // `controle_entrega_data`. Se o Cabinet reusar a lista fora da devolução, o
-  // kind fica apertado — decisão na issue #116.
-  MOTIVO_DEVOLUCAO: [
+  // **O catálogo é mais largo que o nome, e o nome cedeu:** era
+  // `MOTIVO_DEVOLUCAO` e virou `MOTIVO_MOVIMENTO` na `0085` (decisão nº 3 da
+  // api#116). No legado `Motivo_devolucao` recebe FK de `Nota_entrada` (duas),
+  // `NotaFiscal`, `TransferenciaEstoque` e `controle_entrega_data` — e nenhuma
+  // de `DevolucaoProduto`. Aqui já são duas: `sales_returns` e
+  // `sales_complements`.
+  //
+  // As quatro sementes seguem falando de devolução porque é o que o par local
+  // precisa hoje; a lista da complementação ("faltou peça", "peça trocada") é
+  // dado de instalação e entra pela tela, não por semente inventada aqui.
+  MOTIVO_MOVIMENTO: [
     ['AVARIA', 'Avaria no transporte'],
     ['DEFEITO', 'Defeito de fabricação'],
     ['ERRO_PEDIDO', 'Item divergente do pedido'],

@@ -175,22 +175,28 @@ describe('1. o que a inclusão aceita', () => {
     }
   })
 
-  // `MOTIVO_DEVOLUCAO` é a ÚNICA parte do ciclo pós-entrega (G5) que existe hoje:
-  // o contrato não tem rota, schema nem URN de devolução, e o status que ela
-  // mexeria é o que o G4 ainda não publicou (issue #116). Um caso PRÓPRIO, e não
-  // mais um item no laço acima, porque o que se mede aqui é diferente — lá é
-  // "a fase 1 dos Cadastros entrou inteira"; aqui é "a porta dos fundos da
-  // ADR-011 continua aberta". No dia em que este kind sumir do vocabulário, a
-  // devolução volta a não ter NENHUM ponto de apoio no servidor, e o sintoma
-  // seria um combo de motivos respondendo 200 vazio para sempre.
-  it('`MOTIVO_DEVOLUCAO` entrou sem contrato — a devolução tem por onde começar', async () => {
-    expect(KINDS).toContain('MOTIVO_DEVOLUCAO')
+  // `MOTIVO_MOVIMENTO` é o kind do ciclo pós-entrega (G5) que entrou sem
+  // contrato nenhum: `kind` é `string` livre e lista de apoio é dado da
+  // instalação (ADR-011). Um caso PRÓPRIO, e não mais um item no laço acima,
+  // porque o que se mede aqui é diferente — lá é "a fase 1 dos Cadastros entrou
+  // inteira"; aqui é "a porta dos fundos da ADR-011 continua aberta". No dia em
+  // que este kind sumir do vocabulário, devolução e complementação ficam sem
+  // NENHUM ponto de apoio no servidor, e o sintoma seria um combo de motivos
+  // respondendo 200 vazio para sempre.
+  //
+  // **Ele se chamou `MOTIVO_DEVOLUCAO` até a `0085`**, e o caso guarda o nome
+  // NOVO de propósito: se alguém reintroduzir o velho em `KINDS`, os dois
+  // conviveriam e a mesma lista passaria a ter duas portas — o combo da
+  // complementação mostrando metade dos motivos, sem erro nenhum.
+  it('`MOTIVO_MOVIMENTO` entrou sem contrato — o pós-entrega tem por onde começar', async () => {
+    expect(KINDS).toContain('MOTIVO_MOVIMENTO')
+    expect(KINDS).not.toContain('MOTIVO_DEVOLUCAO')
     const criada = await criar({
-      kind: 'MOTIVO_DEVOLUCAO',
-      name: nomeNovo('MOTIVO_DEVOLUCAO'),
+      kind: 'MOTIVO_MOVIMENTO',
+      name: nomeNovo('MOTIVO_MOVIMENTO'),
       active: true,
     })
-    expect(criada.kind).toBe('MOTIVO_DEVOLUCAO')
+    expect(criada.kind).toBe('MOTIVO_MOVIMENTO')
   })
 
   it('nome em branco e `active` ausente são 400, cada um com o SEU campo', async () => {

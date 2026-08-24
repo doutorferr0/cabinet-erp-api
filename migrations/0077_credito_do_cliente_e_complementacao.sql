@@ -208,11 +208,12 @@ CREATE TABLE sales_complements (
   -- normal. Complementar é UMA decisão — "faltou peça nesta entrega" — e o
   -- motivo por linha prometeria um controle que nenhuma tela dá.
   --
-  -- Reusa o kind `MOTIVO_DEVOLUCAO` (api#119). A ressalva já estava escrita lá:
-  -- no legado `Motivo_devolucao` não recebe FK de `DevolucaoProduto` e recebe de
-  -- nota de entrada, nota fiscal e transferência — **o catálogo sempre foi mais
-  -- largo que o nome dele**, e esta é a segunda tabela a confirmá-lo. Renomear
-  -- o kind é migração de DADO e continua sendo decisão em aberto na api#116.
+  -- Reusa o kind do motivo (api#119). A ressalva já estava escrita lá: no legado
+  -- `Motivo_devolucao` não recebe FK de `DevolucaoProduto` e recebe de nota de
+  -- entrada, nota fiscal e transferência — **o catálogo sempre foi mais largo
+  -- que o nome dele**, e esta é a segunda tabela a confirmá-lo. Ser a segunda é
+  -- o que fechou a decisão nº 3 da api#116: o kind se chama `MOTIVO_MOVIMENTO`
+  -- desde a `0085`, e é para lá que este `reason_id` aponta.
   reason_id       uuid         REFERENCES catalog_lookups (id),
   created_at      timestamptz  NOT NULL DEFAULT now(),
   updated_at      timestamptz  NOT NULL DEFAULT now(),

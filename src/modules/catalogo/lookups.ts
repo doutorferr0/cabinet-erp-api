@@ -179,14 +179,19 @@ export const KINDS = [
   // linha, o kind não existiria para gravar e o cancelamento motivado seria
   // impossível de cadastrar pela tela.
   'MOTIVO_CANCELAMENTO',
-  // G5, ciclo pós-entrega: por que a peça voltou. Entra ANTES do resto da
-  // devolução de propósito, e é a única parte dela que cabe hoje — `kind` é
-  // `string` livre no contrato e lista de apoio é dado da INSTALAÇÃO, então o
-  // motivo não precisa de PR no front (ADR-011). O documento de devolução, o
-  // deságio e o crédito do cliente NÃO entram: o contrato não tem rota nem URN
-  // para nenhum dos três, e o status que a devolução mexeria é o que o G4 ainda
-  // não publicou. Medido na issue #116.
-  'MOTIVO_DEVOLUCAO',
+  // G5, ciclo pós-entrega: por que a peça se moveu. Entrou como
+  // `MOTIVO_DEVOLUCAO` na api#119 e **foi renomeado na `0085`** — decisão nº 3
+  // da api#116, tomada em 24/08/2026 sobre medição, não sobre gosto: já são DUAS
+  // tabelas apontando para ele e uma delas não é devolução (`sales_returns` na
+  // `0063`, `sales_complements` na `0077`), e no legado `Motivo_devolucao` NÃO
+  // recebe FK de `DevolucaoProduto` — recebe de `Nota_entrada` (duas),
+  // `NotaFiscal`, `TransferenciaEstoque` e `controle_entrega_data`. O catálogo
+  // nunca foi só da devolução; o nome é que dizia isso, e renomear kind é
+  // migração de DADO, que só encarece.
+  //
+  // `kind` é `string` livre no contrato e lista de apoio é dado da INSTALAÇÃO,
+  // então nem a entrada nem o rename precisaram de PR no front (ADR-011).
+  'MOTIVO_MOVIMENTO',
   // A coluna `Operação` da grade de regra fiscal do legado (venda, devolução,
   // transferência, bonificação, remessa…). Entra como LOOKUP e não como CHECK
   // com lista fechada em `tax_rules` por dois motivos: a transcrição mostra o

@@ -1761,11 +1761,6 @@ export const payment_term_group_adjustments = pgTable(
   },
   (table) => [
     foreignKey({
-      columns: [table.tenant_id, table.payment_term_id],
-      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
-      name: 'fk_payment_term_group_adjustments_term',
-    }).onDelete('cascade'),
-    foreignKey({
       columns: [table.tenant_id],
       foreignColumns: [tenants.id],
       name: 'payment_term_group_adjustments_tenant_id_fkey',
@@ -1775,6 +1770,11 @@ export const payment_term_group_adjustments = pgTable(
       foreignColumns: [catalog_lookups.id],
       name: 'payment_term_group_adjustments_product_group_id_fkey',
     }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_payment_term_group_adjustments_term',
+    }).onDelete('cascade'),
     primaryKey({
       columns: [table.tenant_id, table.payment_term_id, table.product_group_id],
       name: 'pk_payment_term_group_adjustments',
