@@ -103,6 +103,34 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  CheckGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  CreateGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  CreatePriceIndex:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  GetGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListGoodsReceipts:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListPriceIndexes:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListVariantTablePrices:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  PostGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ReplaceVariantTablePrices:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  UpdateGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  UpdatePriceIndex:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+
   ListOrderParticipants:
     'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ReplaceOrderParticipants:

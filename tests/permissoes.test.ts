@@ -245,6 +245,9 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/commissions',
   '/api/cost-profiles',
   '/api/technical-reserves',
+  '/api/goods-receipts',
+  '/api/price-indexes',
+  '/api/table-prices',
 ]
 
 /**

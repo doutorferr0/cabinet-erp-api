@@ -147,6 +147,13 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListOrderParticipants',
   'ListPartnerCommissionTiers',
   'ListTechnicalReserves',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
 ]
 
 /**

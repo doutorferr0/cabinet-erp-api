@@ -188,6 +188,9 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/commissions', 'sistema:administrar'],
   ['/api/technical-reserves', 'sistema:administrar'],
   ['/api/cost-profiles', 'sistema:administrar'],
+  ['/api/goods-receipts', 'sistema:administrar'],
+  ['/api/price-indexes', 'sistema:administrar'],
+  ['/api/table-prices', 'sistema:administrar'],
   ['/api/crm', 'crm:editar'],
   ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela

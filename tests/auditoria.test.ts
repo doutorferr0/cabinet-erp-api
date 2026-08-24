@@ -578,6 +578,21 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/technical-reserves',
     '/api/technical-reserves/:id/cancel',
     '/api/commissions/closings',
+    // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+    // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+    // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+    // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+    // tabela no api, e todas respondem 501.
+    '/api/employees/:id/commission-tiers',
+    '/api/goods-receipts',
+    '/api/goods-receipts/:id',
+    '/api/goods-receipts/:id/check',
+    '/api/goods-receipts/:id/post',
+    '/api/orders/:id/participants',
+    '/api/partners/:id/commission-tiers',
+    '/api/price-indexes',
+    '/api/price-indexes/:id',
+    '/api/table-prices/:variantId',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {

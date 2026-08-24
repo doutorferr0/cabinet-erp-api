@@ -374,6 +374,13 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListOrderParticipants',
   'ListPartnerCommissionTiers',
   'ListTechnicalReserves',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
 ]
 
 /**
@@ -629,7 +636,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
       // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
       // igualdade das duas whitelists contra o contrato, por operação.
-    ).toBe(43)
+    ).toBe(45)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -654,22 +661,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
-      // OS DEZ RELATÓRIOS (`web#314`), que ganharam handler nesta PR. Eles caem
-      // nesta guarda por publicarem `pageSize`, e isso é correto: relatório
-      // PAGINA, e por paginar precisa dizer por onde ordena — sem `sortBy`
-      // declarado, a coluna que a tela desenhar clicável vira 400 no clique. A
-      // whitelist de cada um é conferida por IGUALDADE contra o `MapaDeCampos` do
-      // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
-      // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
-      // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501 e
-      // nomeadas em `SEM_HANDLER_AINDA`.
       'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
-      // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
-      // handlers no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
@@ -686,14 +682,10 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
-      // O bloco FÍSICO da venda (G4). As duas ordenam e NÃO filtram — o contrato
-      // publica `sortBy` sem publicar `filters`, e a ausência é declarada: filtro
-      // que chegasse é 400 em voz alta, e não recorte por campo que a tela não
-      // sabe que existe. Whitelists conferidas contra `CAMPOS_DA_ENTREGA` e
-      // `CAMPOS_DA_FILA` em `tests/ordenaveis-do-contrato.test.ts`.
       'ListDeliveries',
       'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListGoodsReceipts',
       'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',
@@ -702,6 +694,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartners',
       'ListPaymentTerms',
       'ListPickingQueue',
+      'ListPriceIndexes',
       'ListProducts',
       'ListPurchaseOrders',
       'ListPurchaseRequests',
