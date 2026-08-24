@@ -51,6 +51,15 @@ export const ORIGENS_COM_DOCUMENTO = [
   // Consumo INTERNO — a peça que a empresa gasta em vez de vender. Separada de
   // `sale` de propósito: junta, ela entraria em todo relatório de faturamento.
   'requisition',
+  // A transferência entre EMPRESAS do grupo (`0085`), e ela NÃO é `transfer`.
+  //
+  // O documento atrás mora em `intercompany_transfers`, não em
+  // `stock_transfers`. Como `source_id` é polimórfico e sem FK, reusar
+  // `transfer` passaria no banco sem reclamação e quebraria quem ESTORNA: ele
+  // procura o id na tabela errada e não acha — ou acha, por acidente, uma
+  // transferência entre depósitos. Origem que significa duas tabelas é origem
+  // que não significa nada.
+  'intercompany',
 ] as const
 
 export type OrigemComDocumento = (typeof ORIGENS_COM_DOCUMENTO)[number]

@@ -30,6 +30,7 @@
     "db:runtime": "node --env-file-if-exists=.env src/core/db/runtime.ts",
     "db:pull": "node scripts/conferir-schema.ts --write",
     "check:schema": "node scripts/conferir-schema.ts",
+    "job:giro": "node --env-file-if-exists=.env src/jobs/recalcular-giro.ts",
     "dev": "node --env-file-if-exists=.env --watch src/main.ts",
     "start": "node src/main.ts"
   },
