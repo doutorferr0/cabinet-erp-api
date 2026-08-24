@@ -112,23 +112,13 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   CreateGoodsReceipt:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
-  CreatePriceIndex:
-    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   GetGoodsReceipt:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   ListGoodsReceipts:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
-  ListPriceIndexes:
-    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
-  ListVariantTablePrices:
-    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   PostGoodsReceipt:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
-  ReplaceVariantTablePrices:
-    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   UpdateGoodsReceipt:
-    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
-  UpdatePriceIndex:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
 
   ListOrderParticipants:

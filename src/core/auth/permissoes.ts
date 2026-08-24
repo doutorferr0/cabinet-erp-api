@@ -152,6 +152,32 @@ export const PERMISSOES = [
   // `grants_all`, e conceder a `Operação completa` seria dar poder novo a todo
   // operador já existente — efeito que implementar handler não pode ter.
   'venda:liberar-entrega',
+  // Os TRÊS fatores do preço de venda — o índice do fornecedor
+  // (`/api/price-indexes`), a tabela dele por variante
+  // (`/api/table-prices/{variantId}`) e as deduções da compra
+  // (`/api/cost-profiles`, cujos handlers ainda são do trilho de CUSTO). Uma
+  // permissão para os três de propósito: sem tabela o índice não multiplica nada,
+  // e quem edita a cascata move o preço final exatamente como quem edita o
+  // índice. Seriam três checkboxes que só funcionam marcados juntos.
+  //
+  // O caminho da tabela não é aninhado na variante, e a razão é a MATRIZ: ela
+  // casa por prefixo, e o trecho que a distinguiria do kardex vem depois do
+  // parâmetro. Aninhada, ela herdaria `estoque:movimentar`.
+  //
+  // Separada de `produtos:editar` e de `estoque:movimentar` pelo critério de
+  // `pagamento:gerenciar`: mexer no índice muda o preço de TODA peça daquele
+  // fornecedor, em todo orçamento que vier depois. Quem vende usa o preço; quem
+  // o define responde pela margem da casa.
+  //
+  // **É a permissão que este arquivo previu duas vezes e não pôde criar.** O
+  // cabeçalho diz que permissão entra "junto do código que a exige, nunca
+  // antes", e até a `0082` não havia caminho de preço no contrato. Nenhum
+  // template de fábrica a concede, pelo mesmo critério das outras duas.
+  //
+  // **`venda:ver-margem` continua fora, e o motivo do cabeçalho continua
+  // valendo:** o contrato publica o preço CALCULADO, não custo nem margem, e um
+  // checkbox que não apaga campo nenhum da resposta é pior que a ausência dele.
+  'precos:gerenciar',
   // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
   // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
   // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.

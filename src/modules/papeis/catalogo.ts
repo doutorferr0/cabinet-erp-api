@@ -76,6 +76,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     descricao:
       'Autorizar a peça vendida a sair para o galpão. Separar e entregar não dependem desta ação — quem a tem decide o que pode sair.',
   },
+  'precos:gerenciar': {
+    label: 'Gerenciar preços',
+    descricao: 'Índice do fornecedor e tabela por variante — os dois fatores do preço de venda.',
+  },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',

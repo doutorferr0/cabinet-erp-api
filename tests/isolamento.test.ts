@@ -2922,6 +2922,212 @@ describe('4. o papel de runtime não afrouxa a própria trava', () => {
   })
 })
 
+describe('3c. o preço de uma empresa não vaza nem se sobrescreve pela outra', () => {
+  // O par (índice, tabela) é o que a `0082` trouxe, e ele é POR EMPRESA sobre
+  // cadastro da ORGANIZAÇÃO: a variante e o fornecedor são os MESMOS para as
+  // duas, e só o preço difere. É exatamente a forma em que a varredura do
+  // catálogo (grupo 5) não diz nada — ela confere que a política EXISTE, não que
+  // ela RECORTA o que este trilho precisa que ela recorte.
+
+  /** O índice daquela empresa para aquele fornecedor. */
+  async function indiceDeTeste(
+    empresa: string,
+    fornecedor: string,
+    valor: number,
+  ): Promise<string> {
+    return comEmpresa(banco.dono, empresa, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO price_indexes (tenant_id, supplier_id, index_value)
+         VALUES ($1,$2,$3) RETURNING id`,
+        [empresa, fornecedor, valor],
+      )
+      return rows[0]?.id as string
+    })
+  }
+
+  /** Um perfil de custo daquela empresa, para aquele fornecedor. */
+  async function perfilDeTeste(empresa: string, fornecedor: string, nome: string): Promise<string> {
+    return comEmpresa(banco.dono, empresa, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO cost_profiles (tenant_id, supplier_id, name)
+         VALUES ($1,$2,$3) RETURNING id`,
+        [empresa, fornecedor, nome],
+      )
+      return rows[0]?.id as string
+    })
+  }
+
+  it('o perfil de custo de uma empresa não aparece na outra', async () => {
+    const { abacaxi, uva, parceiroUva } = banco.cenario
+    const daUva = await perfilDeTeste(uva, parceiroUva, `Só da uva ${randomUUID().slice(0, 8)}`)
+
+    const vistosPelaUva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cost_profiles')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaUva).toContain(daUva)
+
+    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM cost_profiles')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaAbacaxi).not.toContain(daUva)
+  })
+
+  it('o índice NÃO se pendura no perfil de custo da outra empresa', async () => {
+    // **O caso da FK COMPOSTA, e ele mede o que o RLS NÃO faz.** A política filtra
+    // LINHA; ela não valida REFERÊNCIA. Sem `tenant_id` nas duas pontas de
+    // `fk_price_indexes_cost_profile`, o índice da abacaxi apontaria para o perfil
+    // da uva — e a peça sairia precificada com a cascata que a vizinha negociou,
+    // sem erro em lugar nenhum. Repare que a abacaxi nem CONSEGUE ver esse perfil
+    // no `SELECT`: é justamente por isso que só a chave estrangeira pega.
+    const { abacaxi, uva, parceiroUva, parceiroAbacaxi } = banco.cenario
+    const perfilDaUva = await perfilDeTeste(uva, parceiroUva, `Alheio ${randomUUID().slice(0, 8)}`)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO price_indexes (tenant_id, supplier_id, cost_profile_id, index_value)
+           VALUES ($1, $2, $3, 25600)`,
+          [abacaxi, parceiroAbacaxi, perfilDaUva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('fk_price_indexes_cost_profile')
+  })
+
+  it('o índice de uma empresa não aparece na outra', async () => {
+    const { abacaxi, uva, parceiroUva } = banco.cenario
+    const daUva = await indiceDeTeste(uva, parceiroUva, 25600)
+
+    const vistosPelaUva = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM price_indexes')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaUva).toContain(daUva)
+
+    const vistosPelaAbacaxi = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>('SELECT id FROM price_indexes')
+      return rows.map((r) => r.id)
+    })
+    expect(vistosPelaAbacaxi).not.toContain(daUva)
+  })
+
+  it('INSERT de índice com tenant_id alheio é recusado pelo WITH CHECK', async () => {
+    const { abacaxi, uva, parceiroAbacaxi } = banco.cenario
+
+    // Positivo primeiro: o mesmo INSERT, na própria empresa, funciona. Sem ele o
+    // caso passaria por qualquer erro — inclusive por um CHECK de `index_value`.
+    await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      await cliente.query(
+        'INSERT INTO price_indexes (tenant_id, supplier_id, index_value) VALUES ($1,$2,20000)',
+        [abacaxi, parceiroAbacaxi],
+      )
+    })
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query(
+          'INSERT INTO price_indexes (tenant_id, supplier_id, index_value) VALUES ($1,$2,20000)',
+          [uva, parceiroAbacaxi],
+        )
+      }),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('UPDATE não consegue MOVER o índice para a outra empresa', async () => {
+    const { abacaxi, uva, parceiroUva } = banco.cenario
+    const indice = await indiceDeTeste(abacaxi, parceiroUva, 30000)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        await cliente.query('UPDATE price_indexes SET tenant_id = $1 WHERE id = $2', [uva, indice])
+      }),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('a MESMA variante do MESMO fornecedor tem preço próprio em cada empresa', async () => {
+    // **O caso que a varredura do catálogo não cobre, e o que ele mede.** A PK de
+    // `variant_table_prices` é `(tenant_id, variant_id, supplier_id)`: sem o
+    // tenant na chave, a segunda empresa a cadastrar o preço da mesma peça
+    // receberia violação de única — e a resposta seria "esse preço já existe",
+    // sobre uma linha que ela não pode ver. Com ele, as duas convivem e nenhuma
+    // enxerga a da outra.
+    //
+    // A variante é a da abacaxi para as DUAS de propósito: `product_variants` é
+    // cadastro da organização, então o par que colidiria é real, não construído.
+    const { abacaxi, uva, varianteAbacaxi, parceiroAbacaxi } = banco.cenario
+
+    for (const [empresa, preco] of [
+      [abacaxi, 10_000],
+      [uva, 25_000],
+    ] as ReadonlyArray<readonly [string, number]>) {
+      await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO variant_table_prices (tenant_id, variant_id, supplier_id, table_price_cents)
+           VALUES ($1,$2,$3,$4)`,
+          [empresa, varianteAbacaxi, parceiroAbacaxi, preco],
+        )
+      })
+    }
+
+    for (const [empresa, esperado] of [
+      [abacaxi, 10_000],
+      [uva, 25_000],
+    ] as ReadonlyArray<readonly [string, number]>) {
+      const vistos = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ table_price_cents: string }>(
+          'SELECT table_price_cents FROM variant_table_prices WHERE variant_id = $1',
+          [varianteAbacaxi],
+        )
+        return rows.map((r) => Number(r.table_price_cents))
+      })
+      // UMA linha, e é a sua: a da outra empresa não entra na contagem.
+      expect(vistos).toEqual([esperado])
+    }
+  })
+
+  it('DELETE não alcança a tabela de preço da outra empresa', async () => {
+    // `variant_table_prices` é a única das duas com `DELETE` no GRANT — o `PUT`
+    // substitui a lista inteira e precisa apagar o que não veio. Justamente por
+    // isso ela é a que precisa provar que o apagar PARA na fronteira: sem o
+    // `USING` da política de DELETE, um `PUT` na abacaxi levaria junto a tabela
+    // da uva, e o sintoma seria preço sumindo de uma empresa quando outra grava.
+    const { abacaxi, uva, varianteUva, parceiroUva } = banco.cenario
+
+    await comEmpresa(banco.runtime, uva, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO variant_table_prices (tenant_id, variant_id, supplier_id, table_price_cents)
+         VALUES ($1,$2,$3,7777)`,
+        [uva, varianteUva, parceiroUva],
+      )
+    })
+
+    // A abacaxi tenta apagar TUDO daquela variante, sem cláusula de empresa.
+    const apagadas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query('DELETE FROM variant_table_prices WHERE variant_id = $1', [
+        varianteUva,
+      ])
+      return r.rowCount
+    })
+    // Zero, e em SILÊNCIO — é assim que o RLS recusa DELETE. É por isso que este
+    // caso confere a linha DEPOIS: um `expect` só no `rowCount` passaria mesmo se
+    // a linha nunca tivesse sido gravada.
+    expect(apagadas).toBe(0)
+
+    const sobrou = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query(
+        'SELECT table_price_cents FROM variant_table_prices WHERE variant_id = $1',
+        [varianteUva],
+      )
+      return rows.map((r) => Number(r.table_price_cents))
+    })
+    expect(sobrou).toEqual([7777])
+  })
+})
+
 // --- 5. o catálogo, não o comportamento ---------------------------------------
 
 describe('5. cobertura conferida no catálogo do Postgres', () => {

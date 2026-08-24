@@ -63,6 +63,7 @@ import { CAMPOS_DE_PAPEL as PAPEIS_CRUD } from '../src/modules/papeis/rotas.ts'
 import { CAMPOS as PARCEIROS } from '../src/modules/parceiros/consulta.ts'
 import { CAMPOS as CONTATOS } from '../src/modules/parceiros/contatos.ts'
 import { CAMPOS as PESSOAS } from '../src/modules/pessoas/rotas.ts'
+import { CAMPOS_DO_INDICE } from '../src/modules/precos/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
 import { CAMPOS_DO_SERVICO as SERVICOS } from '../src/modules/servicos/rotas.ts'
@@ -116,6 +117,9 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   GetBirthdaysReport: CAMPOS_DE_ESTOQUE.aniversario,
   // A trilha de indicação do pedido (G13): whitelist própria, em `indicacao.ts`.
   ListOrderProfessionalHistory: TRILHA,
+  // O indice de venda (G9). `ListCostProfiles` NAO entra aqui: ela segue em
+  // `AINDA_SEM_WHITELIST`, porque sem handler nao ha `PlanoDeLista` a apontar.
+  ListPriceIndexes: CAMPOS_DO_INDICE,
 }
 
 /**
@@ -153,7 +157,9 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
   // tabela no api, e todas respondem 501.
   'ListGoodsReceipts',
-  'ListPriceIndexes',
+  // `ListPriceIndexes` SAIU desta lista neste PR: o modulo `precos` chegou, e a
+  // dividade dela foi paga. A guarda logo abaixo cobra que a allowlist encolha —
+  // nome ja servido que fica aqui e cobertura de mentira.
 ]
 
 /**

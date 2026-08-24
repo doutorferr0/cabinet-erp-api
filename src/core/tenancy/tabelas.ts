@@ -285,6 +285,36 @@ export const TABELAS_POR_EMPRESA = [
   'cash_transfers',
   'treasury_closings',
   'cash_movements',
+  // PREÇO (0082, G9). As três penduram no FORNECEDOR, que é
+  // `partners` — cadastro da ORGANIZAÇÃO —, então as FKs para ele são SIMPLES,
+  // como as de `commission_tiers`. O que é por empresa é o PREÇO: o mesmo
+  // fornecedor rende margens diferentes em duas empresas do grupo, e é essa
+  // diferença que justifica a tabela existir.
+  //
+  // `variant_table_prices` é a segunda tabela por empresa com PK sem `id`
+  // próprio — a primeira é `product_tenant`, e pela mesma razão: a linha não tem
+  // identidade fora do par que a nomeia, e o contrato não publica `id` nela
+  // porque o `PUT` substitui a lista inteira.
+  //
+  // Ela é também a única das três com `DELETE` no GRANT. "O fornecedor que não
+  // veio no corpo deixa de ter tabela" só se cumpre apagando a linha; índice e
+  // perfil se desativam, porque o orçamento emitido guarda o preço que saiu deles
+  // e a linha apagada deixaria o histórico sem explicação.
+  //
+  // **`price_indexes` → `cost_profiles` é a FK COMPOSTA deste bloco**, e é a
+  // única relação entre tabelas por empresa aqui: sem `tenant_id` nas duas
+  // pontas, o índice da empresa A poderia apontar para o perfil da B — o RLS
+  // filtra LINHA e não valida REFERÊNCIA. Ela é NULÁVEL de propósito (fornecedor
+  // sem cascata nem crédito é caso real), e com nulo a constraint não é cobrada,
+  // como o `environment_code` de `quote_items`.
+  //
+  // **`cost_profiles` entra sem as ROTAS dela**, que seguem em 501 com a
+  // `web#335` como dona: este trilho é a metade VENDA. A tabela vem junto porque
+  // o índice aponta para ela, e porque duplicar os sete campos de dedução daria
+  // duas autoridades divergindo em silêncio — ver o cabeçalho da `0082`.
+  'cost_profiles',
+  'price_indexes',
+  'variant_table_prices',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]

@@ -157,6 +157,8 @@ export type LinhaDeItem = {
   product_group: string | null
   piece_type: string | null
   total_cents: string
+  /** Nulo em toda linha gravada antes da `0082`, e em quem não tem fórmula. */
+  calculated_unit_price_cents: string | null
 }
 
 /**
@@ -239,7 +241,7 @@ export async function itensDe(cliente: PoolClient, quoteId: string): Promise<Lin
     `SELECT line_number, environment_code, variant_id, description, finish, size,
             quantity, unit, unit_price_cents, discount_percent,
             supplier_id, supplier_name, supplier_code, supplier_description,
-            product_group, piece_type, total_cents
+            product_group, piece_type, total_cents, calculated_unit_price_cents
        FROM quote_items
       WHERE quote_id = $1 ORDER BY line_number`,
     [quoteId],
