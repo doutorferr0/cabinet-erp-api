@@ -59,6 +59,7 @@ import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { rotasDeAtividades } from '../src/modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../src/modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../src/modules/catalogo/rotas.ts'
+import { rotasDeCompras } from '../src/modules/compras/rotas.ts'
 import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
@@ -100,23 +101,11 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * contrato ainda não publicou a operação, e o que não está publicado não aparece
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
+// As 14 de COMPRAS saíram daqui na api#162: eram as últimas da web#316 sem
+// handler, e agora `rotasDeCompras()` serve as quatro famílias. O que resta é
+// dívida de OUTROS trilhos, herdada pelo `sync:contract` — cada uma com dono
+// nomeado no comentário. Entrada nova aqui é operação publicada sem handler.
 const AINDA_SEM_HANDLER: readonly string[] = [
-  // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
-  // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
-  'ListPurchaseRequests',
-  'CreatePurchaseRequest',
-  'GetPurchaseRequest',
-  'UpdatePurchaseRequest',
-  'CancelPurchaseRequest',
-  'ListPurchaseOrders',
-  'CreatePurchaseOrder',
-  'GetPurchaseOrder',
-  'UpdatePurchaseOrder',
-  'SendPurchaseOrder',
-  'ReschedulePurchaseOrder',
-  'CancelPurchaseOrder',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
   // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4. O contrato é cópia e não se escolhe aos
   // pedaços: trazer a entrega trouxe as duas famílias junto. Nenhuma tem
@@ -273,6 +262,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePlanner(),
       ...rotasDeVendas(),
       ...rotasDeEntrega(),
+      ...rotasDeCompras(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
     }),
