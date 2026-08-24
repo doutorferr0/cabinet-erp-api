@@ -19,11 +19,13 @@ import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { BaixaRecusada, baixar, baixarEmLote } from '../src/modules/financeiro/baixa.ts'
 import { CEM_POR_CENTO, planejarParcelas, somarDias } from '../src/modules/financeiro/condicao.ts'
 import {
+  CondicoesDivergentes,
   gerarContaAPagarDoRecebimento,
   gerarContaAReceberDoPedido,
   lancarTituloManual,
 } from '../src/modules/financeiro/titulos.ts'
 import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type LinhaDaOrdem, semearOrdemDeCompra } from './apoio/compras.ts'
 
 let banco: Banco
 
@@ -211,48 +213,186 @@ describe('2. conta a receber nasce do pedido', () => {
 
 // --- 3. o CP nasce do recebimento ---------------------------------------------
 
+/**
+ * **O que mudou aqui, e por que o caso antigo não media o que dizia.**
+ *
+ * A geração recebia o id de um `stock_movements`. Com um movimento só — que era
+ * o que este arquivo semeava — o caso passava e parecia provar antiduplicidade.
+ * Uma nota de verdade lança um movimento POR LINHA, e `ux_financial_titles_origem`
+ * não recusa nenhum deles, porque cada movimento tem id próprio: dez linhas, dez
+ * contas a pagar, índice verde.
+ *
+ * A origem agora é a NOTA, e é por isso que estes casos semeiam o documento
+ * inteiro — ordem de compra com preço acordado, nota ligada a ela, lançamento —
+ * em vez de um movimento solto. Semear menos do que o caminho real percorre é
+ * como o defeito acima sobreviveu a uma revisão.
+ */
 describe('3. conta a pagar nasce do recebimento', () => {
-  it('recebimento de mercadoria vira CP do fornecedor, amarrado ao movimento', async () => {
-    const { financeiroAbacaxi, parceiroAbacaxi, abacaxi } = banco.cenario
+  it('nota lançada vira CP do fornecedor, com o preço da ORDEM e a condição dela', async () => {
+    const { financeiroAbacaxi } = banco.cenario
 
-    const { titulo, movimento } = await naAbacaxi(async (cliente) => {
-      const movimento = await criarMovimento(cliente, abacaxi, 'purchase')
-      const titulo = await gerarContaAPagarDoRecebimento(cliente, abacaxi, {
-        movimentoId: movimento,
-        partnerId: parceiroAbacaxi,
-        partnerName: 'Fornecedor de Teste',
-        totalCents: 250_000,
-        paymentTermId: financeiroAbacaxi.condicao,
+    const { conta, nota } = await naAbacaxi(async (cliente) => {
+      const ordem = await umaOrdemDeCompra(cliente, {
+        condicaoId: financeiroAbacaxi.condicao,
+        linhas: [
+          { quantidade: 10, custoUnitario: 30_000 },
+          { quantidade: 4, custoUnitario: 12_500 },
+        ],
+      })
+      const nota = await umaNotaLancada(cliente, {
+        invoice: 'NF-9001',
+        linhas: [
+          { ordem, ordemLinha: 1, recebido: 10 },
+          { ordem, ordemLinha: 2, recebido: 4 },
+        ],
+      })
+      const conta = await gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota, {
         chartAccountId: financeiroAbacaxi.conta,
       })
-      return { titulo, movimento }
+      return { conta, nota }
     })
 
-    expect(titulo?.direction).toBe('payable')
-    expect(titulo?.parcelas).toHaveLength(3)
-    expect(titulo?.parcelas.reduce((s, p) => s + p.amountCents, 0)).toBe(250_000)
+    // 10 × R$ 300,00 + 4 × R$ 125,00 = R$ 3.500,00. O preço é o da ORDEM; a nota
+    // não guarda preço nenhum, e é esse o ponto do elo da `0078`.
+    expect(conta.titulo?.direction).toBe('payable')
+    expect(conta.titulo?.totalCents).toBe(350_000)
+    expect(conta.linhasSemPreco).toBe(0)
+    // A condição saiu da ordem, não de um parâmetro: três parcelas sem ninguém
+    // ter dito "três".
+    expect(conta.titulo?.parcelas).toHaveLength(3)
+    expect(conta.titulo?.parcelas.reduce((s, p) => s + p.amountCents, 0)).toBe(350_000)
 
-    const origem = await naAbacaxi(async (cliente) => {
-      const { rows } = await cliente.query<{ source_type: string; source_id: string }>(
-        'SELECT source_type, source_id FROM financial_titles WHERE id = $1',
-        [titulo?.id],
-      )
+    const gravado = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{
+        source_type: string
+        source_id: string
+        document_number: string | null
+      }>('SELECT source_type, source_id, document_number FROM financial_titles WHERE id = $1', [
+        conta.titulo?.id,
+      ])
       return rows[0]
     })
-    expect(origem).toEqual({ source_type: 'goods_receipt', source_id: movimento })
+    // A origem é a NOTA. Se voltar a ser o movimento, este caso reprova — e é o
+    // único lugar em que a diferença aparece antes da conciliação.
+    expect(gravado).toEqual({
+      source_type: 'goods_receipt',
+      source_id: nota,
+      document_number: 'NF-9001',
+    })
   })
 
-  it('movimento que NÃO é de compra não gera conta a pagar', async () => {
-    const titulo = await naAbacaxi(async (cliente) => {
-      const movimento = await criarMovimento(cliente, banco.cenario.abacaxi, 'sale')
-      return gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, {
-        movimentoId: movimento,
-        partnerId: banco.cenario.parceiroAbacaxi,
-        partnerName: 'Fornecedor de Teste',
-        totalCents: 1_000,
+  it('recebeu menos do que pediu: a dívida é do que CHEGOU', async () => {
+    const conta = await naAbacaxi(async (cliente) => {
+      const ordem = await umaOrdemDeCompra(cliente, {
+        condicaoId: null,
+        linhas: [{ quantidade: 10, custoUnitario: 30_000 }],
       })
+      const nota = await umaNotaLancada(cliente, {
+        linhas: [{ ordem, ordemLinha: 1, recebido: 8 }],
+      })
+      return gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota)
     })
-    expect(titulo).toBeUndefined()
+
+    // Pediu 10, chegaram 8: deve-se 8. Cobrar as 10 pagaria mercadoria que está
+    // no fornecedor; cobrar zero por causa da divergência esconderia a dívida de
+    // quem já entregou.
+    expect(conta.titulo?.totalCents).toBe(240_000)
+  })
+
+  it('nota inteiramente AVULSA não gera título, e conta as linhas de fora', async () => {
+    const conta = await naAbacaxi(async (cliente) => {
+      const nota = await umaNotaLancada(cliente, { linhas: [{ recebido: 5 }, { recebido: 3 }] })
+      return gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota)
+    })
+
+    // Mercadoria sem ordem não tem preço acordado. O estoque entra (é o que
+    // `recebimento.test.ts` mede); a dívida não nasce de um custo inventado.
+    expect(conta.titulo).toBeUndefined()
+    expect(conta.linhasSemPreco).toBe(2)
+  })
+
+  it('nota MISTA cobra só as linhas com ordem, e diz quantas ficaram fora', async () => {
+    const conta = await naAbacaxi(async (cliente) => {
+      const ordem = await umaOrdemDeCompra(cliente, {
+        condicaoId: null,
+        linhas: [{ quantidade: 2, custoUnitario: 45_000 }],
+      })
+      const nota = await umaNotaLancada(cliente, {
+        linhas: [{ ordem, ordemLinha: 1, recebido: 2 }, { recebido: 7 }],
+      })
+      return gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota)
+    })
+
+    // O título cobre MENOS do que a nota, e isso é o caso perigoso: sem o
+    // contador, quem lançou concluiria que a nota inteira virou dívida.
+    expect(conta.titulo?.totalCents).toBe(90_000)
+    expect(conta.linhasSemPreco).toBe(1)
+  })
+
+  it('a MESMA nota não gera CP duas vezes — quem recusa é o índice', async () => {
+    const nota = await naAbacaxi(async (cliente) => {
+      const ordem = await umaOrdemDeCompra(cliente, {
+        condicaoId: null,
+        linhas: [{ quantidade: 1, custoUnitario: 10_000 }],
+      })
+      return umaNotaLancada(cliente, { linhas: [{ ordem, ordemLinha: 1, recebido: 1 }] })
+    })
+
+    // Positivo antes do negativo: a primeira passa.
+    const primeira = await naAbacaxi((cliente) =>
+      gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota),
+    )
+    expect(primeira.titulo).toBeDefined()
+
+    const erro = await naAbacaxi((cliente) =>
+      gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota).catch((e: Error) => e),
+    )
+    expect(String(erro)).toContain('ux_financial_titles_origem')
+  })
+
+  it('nota que fecha ordens com condições DIFERENTES é recusada, e diz por quê', async () => {
+    const erro = await naAbacaxi(async (cliente) => {
+      const trinta = await umaOrdemDeCompra(cliente, {
+        condicaoId: banco.cenario.financeiroAbacaxi.condicao,
+        linhas: [{ quantidade: 1, custoUnitario: 10_000 }],
+      })
+      const aVista = await umaOrdemDeCompra(cliente, {
+        condicaoId: null,
+        linhas: [{ quantidade: 1, custoUnitario: 20_000 }],
+      })
+      const nota = await umaNotaLancada(cliente, {
+        linhas: [
+          { ordem: trinta, ordemLinha: 1, recebido: 1 },
+          { ordem: aVista, ordemLinha: 1, recebido: 1 },
+        ],
+      })
+      return gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota).catch(
+        (e: Error) => e,
+      )
+    })
+
+    // Escolher uma das duas condições aqui fixaria no servidor uma regra que
+    // ninguém decidiu — e ela sairia num boleto.
+    expect(erro).toBeInstanceOf(CondicoesDivergentes)
+    expect(String(erro)).toContain('condições de pagamento diferentes')
+  })
+
+  it('recebimento que não foi LANÇADO não gera dívida', async () => {
+    const conta = await naAbacaxi(async (cliente) => {
+      const ordem = await umaOrdemDeCompra(cliente, {
+        condicaoId: null,
+        linhas: [{ quantidade: 3, custoUnitario: 5_000 }],
+      })
+      const nota = await umaNotaLancada(cliente, {
+        estado: 'checked',
+        linhas: [{ ordem, ordemLinha: 1, recebido: 3 }],
+      })
+      return gerarContaAPagarDoRecebimento(cliente, banco.cenario.abacaxi, nota)
+    })
+
+    // Conferida não é aceita. Dívida por mercadoria que ainda pode ser devolvida
+    // no cais é dívida por nada.
+    expect(conta.titulo).toBeUndefined()
   })
 })
 
@@ -557,20 +697,86 @@ async function criarPedido(
   return id
 }
 
-async function criarMovimento(
+/** A ordem de compra do cenário: mesmo fornecedor de sempre, preço acordado. */
+async function umaOrdemDeCompra(
   cliente: PoolClient,
-  empresa: string,
-  tipo: 'purchase' | 'sale',
+  dados: {
+    readonly condicaoId: string | null
+    readonly linhas: readonly LinhaDaOrdem[]
+  },
 ): Promise<string> {
+  return semearOrdemDeCompra(cliente, banco.cenario.abacaxi, {
+    fornecedorId: banco.cenario.parceiroAbacaxi,
+    ...dados,
+  })
+}
+
+/**
+ * Uma nota já LANÇADA, com as linhas ligadas (ou não) a uma ordem de compra.
+ *
+ * Semeia o documento direto em vez de passar por `lancarRecebimento`: o
+ * lançamento é assunto de `tests/recebimento.test.ts`, e chamá-lo aqui geraria o
+ * CP por dentro — o teste passaria a medir o gancho em vez da geração. A ligação
+ * entre os dois se mede lá, uma vez, no arquivo que é dono dela.
+ *
+ * `issued_at` fixo para que o vencimento das parcelas não dependa do dia em que a
+ * bateria rodou.
+ */
+async function umaNotaLancada(
+  cliente: PoolClient,
+  dados: {
+    readonly linhas: readonly {
+      readonly recebido: number
+      readonly pedido?: number
+      readonly ordem?: string
+      readonly ordemLinha?: number
+    }[]
+    readonly invoice?: string
+    readonly estado?: 'checked' | 'posted'
+  },
+): Promise<string> {
+  const empresa = banco.cenario.abacaxi
+  const estado = dados.estado ?? 'posted'
   const { rows } = await cliente.query<{ id: string }>(
-    `INSERT INTO stock_movements
-       (tenant_id, variant_id, delta, balance_after, reason, location_id, source_type, source_id)
-     VALUES ($1, $2, 5, 15, 'recebimento de teste', $3, $4, $5)
+    `INSERT INTO goods_receipts
+       (tenant_id, supplier_id, location_id, invoice_number, issued_at, status, posted_at)
+     VALUES ($1, $2, $3, $4, '2026-08-01', $5, $6)
      RETURNING id`,
-    [empresa, banco.cenario.varianteAbacaxi, banco.cenario.depositoAbacaxi, tipo, randomUUID()],
+    [
+      empresa,
+      banco.cenario.parceiroAbacaxi,
+      banco.cenario.depositoAbacaxi,
+      dados.invoice ?? null,
+      estado,
+      // `ck_goods_receipts_lancado` liga estado e carimbo nos dois sentidos: um
+      // `posted_at` num documento conferido seria estoque que se mexeu sem ter
+      // se mexido.
+      estado === 'posted' ? new Date() : null,
+    ],
   )
   const id = rows[0]?.id
-  if (id === undefined) throw new Error('seed do movimento não devolveu id')
+  if (id === undefined) throw new Error('seed da nota não devolveu id')
+
+  let numero = 0
+  for (const linha of dados.linhas) {
+    numero += 1
+    await cliente.query(
+      `INSERT INTO goods_receipt_items
+         (tenant_id, receipt_id, line_number, variant_id, description,
+          quantity_ordered, quantity_received, purchase_order_id, purchase_order_line)
+       VALUES ($1, $2, $3, $4, 'Peça de teste', $5, $6, $7, $8)`,
+      [
+        empresa,
+        id,
+        numero,
+        banco.cenario.varianteAbacaxi,
+        linha.pedido ?? linha.recebido,
+        linha.recebido,
+        linha.ordem ?? null,
+        linha.ordemLinha ?? null,
+      ],
+    )
+  }
   return id
 }
 

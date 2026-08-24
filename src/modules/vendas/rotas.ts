@@ -60,6 +60,7 @@ import {
   TIPO,
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
+import { gerarContaAReceberDoPedido } from '../financeiro/titulos.ts'
 import { conferirObra } from '../obras/conferencia.ts'
 import {
   calcularTotais,
@@ -326,9 +327,36 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
      * Carimba `closed_at` só quando ela está nula: a data que o operador digitou
      * na tela é dele, e sobrescrevê-la aqui apagaria a informação que ele deu
      * para trocá-la pela data em que alguém clicou no botão.
+     *
+     * ## E é aqui que a COBRANÇA nasce
+     *
+     * Concluir o pedido é o instante em que a venda vira dívida do cliente — a
+     * mesma opção "Conclusão do Pedido de Venda" do legado. Antes desta linha o
+     * financeiro sabia nascer do pedido (`gerarContaAReceberDoPedido`, do trilho
+     * G6) e ninguém o fazia nascer: a única chamada da função no repositório
+     * estava na bateria. Um pedido concluído não cobrava ninguém.
+     *
+     * O título nasce DENTRO da transação do request, depois do `UPDATE` — a
+     * conclusão e a cobrança são uma escrita só. Commitar a conclusão e falhar na
+     * cobrança deixaria a venda fechada e o cliente sem nada a pagar, que é a
+     * divergência que ninguém acha depois.
+     *
+     * **Só `sale`.** Demonstração é empréstimo: concluí-la encerra o
+     * empréstimo, não fatura nada. E pedido de total ZERO não vira título —
+     * `planejarParcelas` recusa total não positivo, com razão, e quem não deve
+     * nada não deve nascer devendo.
+     *
+     * **A condição de pagamento vem do próprio pedido** (`orders.payment_term_id`,
+     * `0048`), não daqui: passar a condição por parâmetro faria a mesma venda
+     * gerar financeiros diferentes conforme quem concluísse. Pedido sem condição
+     * vira parcela única vencendo na emissão, que é a venda à vista.
+     *
+     * O rastro sai de graça: `auditar(req, { acao: 'conclude' })` já registra a
+     * mutação, e o título nasceu dentro dela.
      */
     ConcludeOrder: async (req, reply) => {
       const cliente = req.db as PoolClient
+      const empresa = req.empresaAtiva as string
       const { id } = req.params as { id: string }
 
       const situacao = await exigirEstadoPara(cliente, id, 'conclude')
@@ -350,6 +378,9 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
           WHERE id = $1`,
         [id],
       )
+      if (situacao.type === 'sale' && Number(situacao.total_cents) > 0) {
+        await gerarContaAReceberDoPedido(cliente, empresa, id)
+      }
       auditar(req, { acao: 'conclude' })
       return reply.send(await documentoInteiro(cliente, id))
     },
@@ -669,7 +700,7 @@ async function exigirEstadoPara(
   cliente: PoolClient,
   id: string,
   acao: AcaoDoCiclo,
-): Promise<{ status: string; type: string; demo_returned_at: Date | null }> {
+): Promise<{ status: string; type: string; demo_returned_at: Date | null; total_cents: string }> {
   const situacao = await situacaoDe(cliente, id)
   if (situacao === undefined) throw naoEncontrado('Pedido não encontrado.')
   exigirTransicao(situacao.status, acao)

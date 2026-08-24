@@ -346,6 +346,29 @@ const MODOS = [
   // delta com o piso do vizinho. É a regra do arquivo aplicada a ele mesmo: o
   // piso é serial, quem rebaseia re-mede — e o delta que confere hoje é motivo
   // para conferir, nunca para transportar.
+  //
+  // **Re-medido em 24/08/2026, com a `0078` (elo do recebimento com a ordem de
+  // compra) sobre a `main` `74b9c74`: 58 → 58 e 84 → 84, de 119 casos.** Um caso
+  // NOVO e ZERO ponto de piso — e este par é o que mais precisa estar escrito,
+  // porque um piso que não se move parece piso que ninguém mediu.
+  //
+  // O caso novo ("linha conferida NÃO se liga à ordem de compra de outra
+  // empresa") mede a FK COMPOSTA `fk_goods_receipt_items_ordem`, e chave
+  // estrangeira recusa com o RLS desligado do mesmo jeito: nenhuma das duas
+  // sabotagens a alcança. É a mesma leitura da `0044`, da `0047` e da `0065` —
+  // sobe o piso só o que depende do RECORTE.
+  //
+  // A `0078` não traz tabela: são duas colunas por `ADD COLUMN`. `ADD COLUMN`
+  // não cria política para desligar, então a previsão era 0/0 — e ela foi
+  // MEDIDA assim mesmo. Previsão que confere não dispensa a execução; foi
+  // exatamente uma soma que conferia na véspera que este arquivo inteiro existe
+  // para não repetir.
+  //
+  // Nota de campo, porque custou uma rodada: a primeira medição devolveu
+  // `sem-force: 0`, que o script leu como "a bateria ficou mais estreita". Não
+  // era — era `Health check not healthy after 120000ms`, o container morrendo sob
+  // carga com os 119 casos PULADOS. Zero absoluto num modo é sintoma de suíte que
+  // não rodou, não de cobertura perdida; a segunda execução deu 84.
   { modo: 'rls-off', piso: 58 },
   { modo: 'sem-force', piso: 84 },
 ]

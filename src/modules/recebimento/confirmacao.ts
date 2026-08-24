@@ -40,7 +40,8 @@
  */
 
 import { eq, sql } from 'drizzle-orm'
-import { type BancoTipado, esquema } from '../../core/db/tipado.ts'
+import type { PoolClient } from 'pg'
+import { type BancoTipado, bancoTipado, esquema } from '../../core/db/tipado.ts'
 import {
   camposInvalidos,
   conflito,
@@ -48,6 +49,10 @@ import {
   naoEncontrado,
 } from '../../core/http/problema.ts'
 import { type LinhaDeMovimento, lancarMovimento } from '../estoque/lancamento.ts'
+import {
+  type ContaAPagarDoRecebimento,
+  gerarContaAPagarDoRecebimento,
+} from '../financeiro/titulos.ts'
 import { divergiu, type LinhaConferida, lerRecebimento, type Recebimento } from './documento.ts'
 
 /**
@@ -90,6 +95,16 @@ export type Lancamento = {
   readonly recebimento: Recebimento
   /** Um movimento por linha COM quantidade — ver `movimentaveis`. */
   readonly movimentos: readonly LinhaDeMovimento[]
+  /**
+   * A conta a pagar que a nota gerou — e as linhas que ficaram FORA dela.
+   *
+   * O título vem ausente quando nenhuma linha recebida tinha ordem de compra
+   * atrás: mercadoria avulsa entra no estoque e não vira dívida, porque não há
+   * preço acordado para cobrar. `linhasSemPreco` é o que impede essa omissão de
+   * ser silenciosa numa nota MISTA, em que parte das linhas tem ordem e parte
+   * não — ali o CP cobre menos do que a nota, e quem lançou precisa saber.
+   */
+  readonly contaAPagar: ContaAPagarDoRecebimento
 }
 
 /**
@@ -107,11 +122,35 @@ export type Lancamento = {
  * da mesma transação, e a linha do cabeçalho é travada pelo próprio `UPDATE`
  * final — dois lançamentos simultâneos do MESMO documento serializam, e o
  * segundo encontra `posted`. Sem isso, um duplo clique dobraria o estoque.
+ *
+ * ## Lançar a nota também faz nascer a DÍVIDA
+ *
+ * O mesmo ato que põe a mercadoria no galpão põe o fornecedor na lista de quem
+ * tem a receber. Separar as duas coisas em transações diferentes é o que produz
+ * estoque que ninguém pagou — e a reconciliação de um mês inteiro depois. Por
+ * isso o CP nasce aqui dentro, DEPOIS do `UPDATE` que carimba `posted`: a
+ * geração lê o próprio estado que acabou de ser gravado, e o `ROLLBACK` desfaz a
+ * nota, os movimentos e o título de uma vez.
+ *
+ * **Recebimento avulso continua lançando.** Sem ordem de compra não há preço
+ * acordado, então não há título — e recusar o lançamento faria a mercadoria que
+ * ESTÁ no galpão não existir no sistema, exatamente o defeito que a divergência
+ * já não comete aqui.
+ *
+ * ## Por que esta função recebe o `PoolClient` e `concluirConferencia` não
+ *
+ * A assimetria é a diferença real entre as duas transições. Conferir mexe só no
+ * documento, e a camada tipada basta. Lançar faz nascer o financeiro, e o módulo
+ * de títulos fala SQL cru — os dois têm de andar sobre o MESMO cliente, ou o
+ * título cai fora da transação da nota. Receber o cliente e embrulhá-lo aqui
+ * torna isso impossível de errar; receber os dois por parâmetro deixaria alguém
+ * passar um cliente e um `bancoTipado` de conexões diferentes.
  */
 export async function lancarRecebimento(
-  banco: BancoTipado,
+  cliente: PoolClient,
   pedido: { readonly empresa: string; readonly id: string },
 ): Promise<Lancamento> {
+  const banco = bancoTipado(cliente)
   const recebimento = await travarParaLancar(banco, pedido.id)
   if (recebimento.status === 'posted') throw conflito('Recebimento já foi lançado.')
   if (recebimento.status !== 'checked') {
@@ -142,7 +181,11 @@ export async function lancarRecebimento(
     .set({ status: 'posted', posted_at: sql`now()`, updated_at: sql`now()` })
     .where(eq(esquema.goods_receipts.id, pedido.id))
 
-  return { recebimento: { ...recebimento, status: 'posted' }, movimentos }
+  // Depois do carimbo, de propósito: a geração exige `posted` e lê o que este
+  // `UPDATE` acabou de gravar, dentro da mesma transação.
+  const contaAPagar = await gerarContaAPagarDoRecebimento(cliente, pedido.empresa, pedido.id)
+
+  return { recebimento: { ...recebimento, status: 'posted' }, movimentos, contaAPagar }
 }
 
 /**

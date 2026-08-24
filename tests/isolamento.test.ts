@@ -34,6 +34,7 @@ import {
   subirBanco,
   vincular,
 } from './apoio/banco.ts'
+import { semearOrdemDeCompra } from './apoio/compras.ts'
 
 let banco: Banco
 /** Semeado aqui, e não no cenário base — ver `CenarioFiscal` em `apoio/banco.ts`. */
@@ -2476,6 +2477,37 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(erro.code).toBe('23503')
     expect(erro.message).toContain('fk_goods_receipt_items_receipt')
+  })
+
+  it('linha conferida NÃO se liga à ordem de compra de outra empresa', async () => {
+    // O terceiro degrau, que a `0078` criou: a linha aponta para a LINHA da
+    // ordem, e é dali que sai o preço que vira conta a pagar. Sem `tenant_id` na
+    // chave, a uva penduraria a linha dela numa ordem da abacaxi — e o CP dela
+    // nasceria com o custo NEGOCIADO PELA VIZINHA. Vazamento de preço de compra
+    // não dá erro em lugar nenhum: dá uma dívida plausível com o número errado.
+    const { uva, abacaxi, varianteUva, parceiroAbacaxi } = banco.cenario
+    const daUva = await recebimentoDeTeste(uva)
+    const ordemDaAbacaxi = await comEmpresa(banco.dono, abacaxi, (cliente) =>
+      semearOrdemDeCompra(cliente, abacaxi, {
+        fornecedorId: parceiroAbacaxi,
+        condicaoId: null,
+        linhas: [{ quantidade: 5, custoUnitario: 99_900 }],
+      }),
+    )
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO goods_receipt_items
+             (tenant_id, receipt_id, line_number, variant_id, description,
+              quantity_received, purchase_order_id, purchase_order_line)
+           VALUES ($1, $2, 2, $3, 'linha com preço alheio', 1, $4, 1)`,
+          [uva, daUva, varianteUva, ordemDaAbacaxi],
+        )
+      }),
+    )
+    expect(erro.code).toBe('23503')
+    expect(erro.message).toContain('fk_goods_receipt_items_ordem')
   })
 
   it('romaneio NÃO pende do pedido de outra empresa — a FK composta', async () => {
