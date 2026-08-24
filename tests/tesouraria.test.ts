@@ -15,6 +15,10 @@
  * casos abaixo escrevem SQL cru: eles exercitam exatamente o chamador que não
  * passa pelo módulo.
  *
+ * O outro nível está em `tests/tesouraria-modulo.test.ts`, e os dois não se
+ * substituem: aqui se prova que o BANCO recusa; lá, que o módulo recusa ANTES e
+ * com a mensagem que a tela vai ler.
+ *
  * Todo teste conecta com a identidade de RUNTIME, como a bateria de isolamento —
  * contra o dono, `FORCE ROW LEVEL SECURITY` não estaria sendo exercido.
  */
@@ -132,6 +136,77 @@ describe('1. o par da transferência', () => {
     )
     expect(erro.code).toBe('CB001')
     expect(erro.message).toContain('mesmo valor')
+  })
+
+  it('só a ENTRADA é o meio par que CRIA dinheiro, e ele também não fica', async () => {
+    // Espelho do caso da saída solta, e o pior dos dois: meio par com só a saída
+    // faz o dinheiro sumir, e alguém abre chamado no mesmo dia; meio par com só a
+    // entrada faz o dinheiro APARECER no destino sem ter saído de lugar nenhum, e
+    // o extrato fecha bonito nos dois lugares em que alguém olha. `entradas <> 1`
+    // pelo lado que nenhum caso media.
+    const { abacaxi } = banco.cenario
+    const destino = await caixa(abacaxi)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        const transferencia = await criarTransferencia(cliente, abacaxi, 2222)
+        await perna(cliente, abacaxi, transferencia, {
+          caixa: destino,
+          sentido: 'in',
+          valor: 2222,
+        })
+      }),
+    )
+    expect(erro.code).toBe('CB001')
+    expect(erro.message).toContain('exatamente uma saída e uma entrada')
+  })
+
+  it('a saída gravada DUAS vezes não vira par, mesmo com a entrada no lugar', async () => {
+    // `saidas <> 1` pelo lado de cima: a importação que reprocessa o arquivo, ou
+    // o retry que grava a perna de novo. O par "existe", os dois sentidos estão
+    // lá, e o dinheiro sai duas vezes — a conferência CONTA as pernas em vez de
+    // perguntar se elas existem, e é essa diferença que este caso segura.
+    const { abacaxi } = banco.cenario
+    const origem = await conta(abacaxi)
+    const destino = await caixa(abacaxi)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        const transferencia = await criarTransferencia(cliente, abacaxi, 4444)
+        await perna(cliente, abacaxi, transferencia, { conta: origem, sentido: 'out', valor: 4444 })
+        await perna(cliente, abacaxi, transferencia, { conta: origem, sentido: 'out', valor: 4444 })
+        await perna(cliente, abacaxi, transferencia, { caixa: destino, sentido: 'in', valor: 4444 })
+      }),
+    )
+    expect(erro.code).toBe('CB001')
+    expect(erro.message).toContain('exatamente uma saída e uma entrada')
+  })
+
+  it('par com o mesmo valor em DIAS diferentes morre no COMMIT', async () => {
+    // A outra metade de `fora > 0`, e a que nenhum caso exercitava: os dois lados
+    // com o valor certo, em dias diferentes. O par fecha na soma do MÊS e mente
+    // no DIA — entre a saída e a entrada o dinheiro não está em conta nenhuma —,
+    // e dia de caixa é justamente a grandeza que o fechamento confere. Sem este
+    // caso, apagar `m.occurred_on <> NEW.occurred_on` do trigger deixa a bateria
+    // verde.
+    const { abacaxi } = banco.cenario
+    const origem = await conta(abacaxi)
+    const destino = await caixa(abacaxi)
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+        const transferencia = await criarTransferencia(cliente, abacaxi, 3333)
+        await perna(cliente, abacaxi, transferencia, { conta: origem, sentido: 'out', valor: 3333 })
+        await perna(cliente, abacaxi, transferencia, {
+          caixa: destino,
+          sentido: 'in',
+          valor: 3333,
+          diasDepois: 1,
+        })
+      }),
+    )
+    expect(erro.code).toBe('CB001')
+    expect(erro.message).toContain('mesma data')
   })
 
   it('a transferência nas QUATRO direções é aceita', async () => {
@@ -575,13 +650,28 @@ async function perna(
   cliente: Cliente,
   empresa: string,
   transferencia: string,
-  lado: { conta?: string; caixa?: string; sentido: 'in' | 'out'; valor: number },
+  lado: {
+    conta?: string
+    caixa?: string
+    sentido: 'in' | 'out'
+    valor: number
+    /** Dias de distância do cabeçalho. Zero — o padrão — é o par bem formado. */
+    diasDepois?: number
+  },
 ): Promise<void> {
   await cliente.query(
     `INSERT INTO cash_movements
        (tenant_id, bank_account_id, cash_register_id, direction, amount_cents,
         occurred_on, source_type, transfer_id, description)
-     VALUES ($1, $2, $3, $4, $5, CURRENT_DATE, 'transfer', $6, 'Perna')`,
-    [empresa, lado.conta ?? null, lado.caixa ?? null, lado.sentido, lado.valor, transferencia],
+     VALUES ($1, $2, $3, $4, $5, CURRENT_DATE + $7::int, 'transfer', $6, 'Perna')`,
+    [
+      empresa,
+      lado.conta ?? null,
+      lado.caixa ?? null,
+      lado.sentido,
+      lado.valor,
+      transferencia,
+      lado.diasDepois ?? 0,
+    ],
   )
 }
