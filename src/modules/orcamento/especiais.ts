@@ -136,16 +136,31 @@ function comoPercentual(valor: bigint): string {
  * exceção fica com meia cobertura, e meia cobertura em autorização é a metade
  * frouxa ganhando — vende-se pelo lado que não confere.
  *
- * **A segunda dívida é do DESCONTO, e é maior.** A `web#306` (main do front,
- * 2026-08-22) publicou o TERCEIRO modo de `Ven_TipoDesc`: `group`, com
- * `groupDiscounts[]` no documento — e é o modo mais usado da operação no legado
- * (`VendaDesconto` tem 300.337 linhas para 37.707 vendas, ~8 grupos por
- * documento). O contrato daqui ainda não o carrega, então não há campo a
- * conferir; no dia em que `sync:contract` o trouxer e o handler passar a gravar
- * grupo, **o teto tem de ser conferido linha a linha em `groupDiscounts`
- * também**. Sem isso a exceção fica aberta pelo caminho mais trafegado de todos:
- * o desconto vai para o grupo, o documento não declara nada acima de 10% no
- * cabeçalho nem nas linhas, e a autorização nunca é chamada.
+ * **A segunda dívida é do DESCONTO, é maior, e já andou METADE.** A `web#306`
+ * (main do front, 2026-08-22) publicou o TERCEIRO modo de `Ven_TipoDesc`:
+ * `group`, com `groupDiscounts[]` no documento — e é o modo mais usado da
+ * operação no legado (`VendaDesconto` tem 300.337 linhas para 37.707 vendas, ~8
+ * grupos por documento).
+ *
+ * Esta nota dizia "o contrato daqui ainda não o carrega". **Não é mais o caso:**
+ * o `sync:contract` trouxe `groupDiscounts` para `QuoteWriteRequest` e
+ * `OrderWriteRequest`. A condição que a dívida enunciou tinha duas metades, e a
+ * primeira venceu.
+ *
+ * O que segura o buraco hoje é a segunda: `conferir()`, nos dois módulos de
+ * venda, ainda lança `naoImplementado('desconto por grupo')`. Nada grava grupo,
+ * então não há furo aberto — há um furo ARMADO. No dia em que esse 501 cair,
+ * **o teto tem de ser conferido linha a linha em `groupDiscounts` também**, aqui
+ * em `overridesDaVenda`. Sem isso a exceção fica aberta pelo caminho mais
+ * trafegado de todos: o desconto vai para o grupo, o documento não declara nada
+ * acima de 10% no cabeçalho nem nas linhas, e a autorização nunca é chamada.
+ *
+ * **E isso não depende mais de alguém ler este parágrafo.**
+ * `tests/excecoes-do-legado.test.ts` amarra as duas pontas: enquanto os dois
+ * módulos recusarem com 501, ele passa; quando um deles parar de recusar, o caso
+ * seguinte se arma sozinho e exige que `overridesDaVenda` devolva override de
+ * `venda:desconto-acima-do-teto` apontando `groupDiscounts.<n>.discountPercent`.
+ * Medido por sabotagem: tirar o 501 de um módulo deixa dois casos vermelhos.
  */
 export function overridesDaVenda(
   venda: VendaParaConferir,
