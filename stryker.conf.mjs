@@ -51,7 +51,38 @@ export default {
   // A issue #84 trocou a escala de papéis por um CONJUNTO de ações, e
   // `poderPermite()` passou a ser a linha que separa 201 de 403. O piloto segue
   // essa decisão junto com a classificação das famílias de rota.
-  mutate: ['src/core/auth/permissoes.ts', 'src/core/http/classificacao.ts'],
+  //
+  // **`papeis.ts` NÃO volta à lista neste rebase, e isso é decisão herdada, não
+  // esquecimento.** A fase 2 foi escrita quando ele ainda era alvo; a `main`
+  // o tirou depois da api#84, pela razão que continua valendo — hoje ele é
+  // lista de valores, e medi-lo faria o score subir sozinho, sem que nenhuma
+  // lógica a mais estivesse sendo exercitada. O objeto desta branch é a FASE 2
+  // abaixo, não a composição do piloto.
+  mutate: [
+    'src/core/auth/permissoes.ts',
+    'src/core/http/classificacao.ts',
+    // FASE 2 — os dois alvos vieram do MESMO critério que escolheu o piloto, e
+    // não de "cobrir mais um pouco": decidem ANTES do banco, então a prova
+    // negativa não os alcança. Sabotar o RLS não muda um 400 de `pageSize`, e
+    // desligar `FORCE` não faz o `type` do problema sumir da resposta.
+    //
+    // `src/core/listagem/` — os TRÊS 400 de fronteira (campo fora da whitelist ·
+    // operador fora do vocabulário · `pageSize` acima de 100). O modo de falhar
+    // que este módulo evita é o SILÊNCIO: aparar 500 para 100 responde 200, e
+    // filtro ignorado responde 200 com a lista inteira. Asserção de status não
+    // vê nenhum dos dois — foi assim que a #62 e a web#297 acharam o mesmo
+    // defeito dos dois lados.
+    //
+    // `problema.ts` — o discriminador viaja em `type`, e o serializador do
+    // Fastify apaga em silêncio o que não está no `ProblemDetails`. Mutante que
+    // troque a URN por outra do mesmo grupo sai com o mesmo status e o mesmo
+    // corpo aos olhos de quem só confere `statusCode`.
+    'src/core/listagem/campos.ts',
+    'src/core/listagem/consulta.ts',
+    'src/core/listagem/filtro.ts',
+    'src/core/listagem/parametros.ts',
+    'src/core/http/problema.ts',
+  ],
 
   /**
    * `perTest` deixa o Stryker rodar só os casos que tocam cada mutante. Mutante
