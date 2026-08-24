@@ -136,19 +136,27 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
 /**
  * Campos que o contrato publica na whitelist e o servidor ainda NÃO serve.
  *
- * `workName` chegou com a `web#306` (a obra no documento), nas duas listagens de
- * documento — e **não existe coluna**: nenhuma migração criou `quotes.work_id`
- * nem `orders.work_id` (`grep -rn work_id migrations/` não acha nada). Ordenar
- * por um `LEFT JOIN works` inexistente não é ajuste de whitelist; é o trilho da
- * obra no documento inteiro.
+ * **VAZIA, e é assim que ela deve terminar todo dia.** Quem morava aqui era
+ * `workName`, nas duas listagens de documento: o contrato o publicava desde a
+ * `web#306` (a obra no documento) e não havia coluna para ele. A
+ * `0055_obra_no_documento.sql` criou `quotes.work_id` e `orders.work_id` com FK
+ * COMPOSTA para `works`, o `LEFT JOIN works` entrou nas duas consultas e a linha
+ * entrou nos dois `MapaDeCampos` — a promessa passou a ser cumprida, e a lista
+ * encolheu, que é o único movimento que ela deve fazer.
  *
- * **Não vira linha no `MapaDeCampos` de propósito.** A linha lá faria
- * `sortBy=workName` responder 200 ordenando por nada — pior que o 400 de hoje,
- * que ao menos diz a verdade: a promessa está publicada e não é cumprida.
+ * O critério para voltar a crescer: campo que o contrato publica e o servidor
+ * recusa. Ele fica AQUI e não vira linha no `MapaDeCampos`, porque a linha lá
+ * faria `sortBy=<campo>` responder **200 ordenando por nada** — pior que o 400
+ * honesto: o 400 diz que a promessa não é cumprida; o 200 mente.
  *
- * Sem trilho aberto. `tests/filtros-do-contrato.test.ts` carrega a mesma lista,
- * com as quatro entradas (`filters` além de `sortBy`), e um caso que reprova
- * quando o servidor passar a servir.
+ * **O texto que estava aqui afirmava a ausência** ("nenhuma migração criou
+ * `quotes.work_id`", com o `grep` junto) e sobreviveu à própria quitação: a
+ * lista já estava vazia embaixo dele. Descrição de dívida envelhece calada — quem
+ * ler o motivo sem conferir a lista conclui que há trilho a abrir, e reabre o que
+ * já entrou. Ao esvaziar esta lista, o motivo sai junto.
+ *
+ * `tests/filtros-do-contrato.test.ts` carrega a lista irmã (`filters` além de
+ * `sortBy`), com o mesmo critério.
  */
 const CAMPOS_NAO_SERVIDOS: readonly string[] = []
 

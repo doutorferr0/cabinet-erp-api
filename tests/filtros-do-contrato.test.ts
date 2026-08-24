@@ -369,8 +369,10 @@ const SEM_HANDLER_AINDA: readonly string[] = [
  *
  * **VAZIA desde 2026-08-22, e é assim que ela deve terminar todo dia.** As
  * quatro que moravam aqui eram `workId`/`workName` nos dois documentos: o
- * contrato as publicava desde a `web#306` e não havia coluna para elas. A `0038`
- * criou `quotes.work_id` e `orders.work_id`, com FK COMPOSTA para `works`, e o
+ * contrato as publicava desde a `web#306` e não havia coluna para elas. A
+ * `0055_obra_no_documento.sql` criou `quotes.work_id` e `orders.work_id`, com
+ * FK COMPOSTA para `works` — o número era `0038` quando este comentário foi
+ * escrito, e mudou no rebase, como todo `NNNN` reservado antes do merge —, e o
  * join entrou nas duas consultas — a promessa passou a ser cumprida, e a lista
  * encolheu, que é o único movimento que ela deve fazer.
  *
