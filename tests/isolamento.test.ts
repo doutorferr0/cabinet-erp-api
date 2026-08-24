@@ -2810,6 +2810,215 @@ describe('3b. o dinheiro de uma empresa não aparece nem se classifica na outra'
   })
 })
 
+// --- 3c. o trânsito entre empresas não vira porta ----------------------------
+
+describe('3c. a remessa entre empresas só existe para quem a gravou', () => {
+  /** Grava uma saída da empresa dada para a outra, e devolve o id. */
+  async function remessaDeTeste(
+    origem: string,
+    destino: string,
+    deposito: string,
+    motivo: string,
+  ): Promise<string> {
+    return await comEmpresa(banco.dono, origem, async (cliente) => {
+      const { rows } = await cliente.query<{ id: string }>(
+        `INSERT INTO intercompany_transfers
+           (tenant_id, number, direction, counterparty_tenant_id, location_id, reason)
+         VALUES ($1, nextval('intercompany_transfer_number_seq'), 'out', $2, $3, $4)
+         RETURNING id`,
+        [origem, destino, deposito, motivo],
+      )
+      const id = rows[0]?.id as string
+      await cliente.query(
+        `INSERT INTO intercompany_transfer_items
+           (tenant_id, transfer_id, line_number, variant_id, quantity)
+         VALUES ($1, $2, 1, $3, 3)`,
+        [origem, id, banco.cenario.varianteUva],
+      )
+      return id
+    })
+  }
+
+  it('a remessa da uva não aparece na abacaxi, nem o item dela', async () => {
+    // `USING` da política de SELECT, nas DUAS tabelas. **É a metade da DoD do
+    // trilho que diz "invisível numa terceira"** — aqui provada contra a
+    // vizinha, que é o pior caso: ela É do mesmo grupo.
+    const { abacaxi, uva, depositoUva } = banco.cenario
+    const daUva = await remessaDeTeste(uva, abacaxi, depositoUva, 'só da uva')
+
+    const contar = async (empresa: string) =>
+      await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ remessas: number; itens: number }>(
+          `SELECT (SELECT count(*)::int FROM intercompany_transfers      WHERE id = $1) AS remessas,
+                  (SELECT count(*)::int FROM intercompany_transfer_items WHERE transfer_id = $1) AS itens`,
+          [daUva],
+        )
+        return rows[0]
+      })
+
+    expect(await contar(uva)).toEqual({ remessas: 1, itens: 1 })
+    // **Ser a DESTINATÁRIA não dá visão da linha da outra.** O que a abacaxi
+    // enxerga é a leitura cruzada de `remessasPendentesPara`, que declara a
+    // empresa de origem em `emCadaEmpresa`. Sem aquele caminho, aqui é zero — e
+    // tem de ser.
+    expect(await contar(abacaxi)).toEqual({ remessas: 0, itens: 0 })
+  })
+
+  it('INSERT de remessa em nome da OUTRA empresa é recusado', async () => {
+    // `WITH CHECK` da política de INSERT. Sem ele a abacaxi criaria uma saída
+    // DENTRO da uva — dando baixa num galpão que não é dela.
+    const { abacaxi, uva, depositoUva } = banco.cenario
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO intercompany_transfers
+             (tenant_id, number, direction, counterparty_tenant_id, location_id, reason)
+           VALUES ($1, 9101, 'out', $2, $3, 'em nome alheio')`,
+          [uva, abacaxi, depositoUva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('INSERT de item na remessa da OUTRA empresa é recusado', async () => {
+    const { abacaxi, uva, depositoUva, varianteUva } = banco.cenario
+    const daUva = await remessaDeTeste(uva, abacaxi, depositoUva, 'itens só dela')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO intercompany_transfer_items
+             (tenant_id, transfer_id, line_number, variant_id, quantity)
+           VALUES ($1, $2, 2, $3, 1)`,
+          [uva, daUva, varianteUva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('o item NÃO pende da remessa de outra empresa — a FK composta', async () => {
+    // Sem `tenant_id` na FK, a abacaxi penduraria uma linha na remessa da uva: a
+    // uva passaria a despachar uma peça que ninguém de lá lançou. **O RLS não
+    // pega isto** — ele filtra LINHA e não valida REFERÊNCIA.
+    const { abacaxi, uva, depositoUva, varianteUva } = banco.cenario
+    const daUva = await remessaDeTeste(uva, abacaxi, depositoUva, 'alvo da FK')
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO intercompany_transfer_items
+             (tenant_id, transfer_id, line_number, variant_id, quantity)
+           VALUES ($1, $2, 1, $3, 1)`,
+          [abacaxi, daUva, varianteUva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('fk_intercompany_transfer_items_transfer')
+  })
+
+  it('a remessa é append-only: nem UPDATE nem DELETE, nem na própria empresa', async () => {
+    // **Não é o RLS que fecha esta porta — é o GRANT**, e por isso o caso mede a
+    // própria empresa. A imutabilidade é o que faz a validação lida na leitura
+    // cruzada continuar verdadeira quando a escrita acontece do outro lado: não
+    // há o que mudar entre os dois instantes.
+    const { uva, abacaxi, depositoUva } = banco.cenario
+    const daUva = await remessaDeTeste(uva, abacaxi, depositoUva, 'imutável')
+
+    const erroUpdate = await capturar(() =>
+      comEmpresa(banco.runtime, uva, (cliente) =>
+        cliente.query(`UPDATE intercompany_transfers SET reason = 'mudei' WHERE id = $1`, [daUva]),
+      ),
+    )
+    expect(erroUpdate.message.toLowerCase()).toContain('permission denied')
+
+    const erroDelete = await capturar(() =>
+      comEmpresa(banco.runtime, uva, (cliente) =>
+        cliente.query('DELETE FROM intercompany_transfers WHERE id = $1', [daUva]),
+      ),
+    )
+    expect(erroDelete.message.toLowerCase()).toContain('permission denied')
+  })
+})
+
+describe('3d. a política de giro é da empresa, e só dela', () => {
+  async function politicaDeTeste(empresa: string, cobertura: number): Promise<void> {
+    await comEmpresa(banco.dono, empresa, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO inventory_turnover_policy (tenant_id, lookback_days, coverage_days)
+         VALUES ($1, 30, $2)
+         ON CONFLICT (tenant_id) DO UPDATE SET coverage_days = EXCLUDED.coverage_days`,
+        [empresa, cobertura],
+      )
+    })
+  }
+
+  it('cada empresa lê a SUA política, e a da vizinha não existe daqui', async () => {
+    const { abacaxi, uva } = banco.cenario
+    await politicaDeTeste(abacaxi, 30)
+    await politicaDeTeste(uva, 60)
+
+    const ler = async (empresa: string) =>
+      await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ coverage_days: number }>(
+          'SELECT coverage_days FROM inventory_turnover_policy',
+        )
+        return { linhas: rows.length, cobertura: rows[0]?.coverage_days }
+      })
+
+    // Singleton por empresa: UMA linha visível de cada lado, nunca as duas.
+    expect(await ler(abacaxi)).toEqual({ linhas: 1, cobertura: 30 })
+    expect(await ler(uva)).toEqual({ linhas: 1, cobertura: 60 })
+  })
+
+  it('INSERT de política em nome da OUTRA empresa é recusado', async () => {
+    // Sem o `WITH CHECK`, a abacaxi configuraria o giro da uva — e o job da uva
+    // passaria a reescrever os mínimos dela sob uma regra que ninguém de lá
+    // escolheu.
+    const { abacaxi, uva } = banco.cenario
+    await comEmpresa(banco.dono, uva, async (cliente) => {
+      await cliente.query('DELETE FROM inventory_turnover_policy')
+    })
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO inventory_turnover_policy (tenant_id, lookback_days, coverage_days)
+           VALUES ($1, 30, 30)`,
+          [uva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('o UPDATE da política não alcança a da outra empresa', async () => {
+    // `USING` do UPDATE. Alcançar aqui deixaria a abacaxi zerar o mínimo de toda
+    // a uva na rodada seguinte do job — apagando alerta de ruptura sem que
+    // ninguém de lá tivesse mexido em nada.
+    const { abacaxi, uva } = banco.cenario
+    await politicaDeTeste(uva, 60)
+
+    const alcancados = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE inventory_turnover_policy SET coverage_days = 1 WHERE tenant_id = $1',
+        [uva],
+      )
+      return r.rowCount
+    })
+    expect(alcancados).toBe(0)
+
+    const intacta = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ coverage_days: number }>(
+        'SELECT coverage_days FROM inventory_turnover_policy',
+      )
+      return rows[0]?.coverage_days
+    })
+    expect(intacta).toBe(60)
+  })
+})
+
 // --- 4. a aplicação não desliga nem burla a política --------------------------
 
 describe('4. o papel de runtime não afrouxa a própria trava', () => {

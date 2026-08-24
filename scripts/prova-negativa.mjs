@@ -366,8 +366,44 @@ const MODOS = [
   // política — que é exatamente o que a sabotagem desliga.
   //
   // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
-  { modo: 'rls-off', piso: 62 },
-  { modo: 'sem-force', piso: 88 },
+  //
+  // Re-medido em 24/08/2026, com a `0085` (transferência entre EMPRESAS) e a
+  // `0086` (política de giro).
+  //
+  // **MEDIDO DUAS VEZES, em duas bases, com o MESMO diff — e é a demonstração de
+  // que o piso é serial.** Contra a `main` `f810a39` deu 58 → 64 e 84 → 91; a
+  // `main` andou no meio do trabalho (a #177 entrou, subindo a base para 62/88), e
+  // contra ela o par é o abaixo. **O delta próprio se manteve (+6/+7), e ainda
+  // assim o número final mudou** — transportar o primeiro par teria deixado o
+  // piso quatro abaixo da realidade, calado.
+  //
+  // **OITO casos novos, +6 e +7 — e o que NÃO sobe é o que ensina, de novo.**
+  // Os números saíram de `pnpm test:prova-negativa` e a composição de cada um
+  // foi CONFERIDA no relatório JSON do modo, caso a caso, em vez de deduzida do
+  // padrão dos blocos anteriores:
+  //
+  //   · **+6 nos DOIS modos, e são os mesmos seis:** os eixos que dependem do
+  //     RECORTE. Leitura da remessa da vizinha · INSERT de remessa em nome dela ·
+  //     INSERT de item em nome dela · leitura da política de giro dela · INSERT
+  //     de política em nome dela · UPDATE que mudaria a política dela. Política
+  //     desligada, os seis vazam.
+  //   · **+1 só em `sem-force`:** o caso append-only de `intercompany_transfers`
+  //     (UPDATE e DELETE recusados por `permission denied`). Quem fecha essa
+  //     porta é o GRANT, e a sabotagem `sem-force` faz a app conectar como DONO
+  //     do schema — que tem os dois comandos. Privilégio reprova onde a app é
+  //     dona; política reprova onde ela é desligada. Nunca no mesmo lugar.
+  //   · **ZERO nos dois:** o caso da FK composta (item pendurado na remessa da
+  //     outra empresa). Integridade referencial ignora política, então a chave
+  //     estrangeira recusa igual com o RLS desligado dos dois jeitos. É a
+  //     QUARTA vez que esta mesma leitura aparece aqui (`0044`, `0047`, `0062`),
+  //     e continua valendo: caso de FK composta protege, mas não é cobertura de
+  //     isolamento e não sobe piso.
+  //   · O caso de catálogo (`toda tabela com tenant_id tem RLS habilitado…`) NÃO
+  //     soma de novo: ele já falhava, e é UM caso só por mais tabelas que passem
+  //     a ser cobradas. Contá-lo por tabela nova seria contar o mesmo caso três
+  //     vezes.
+  { modo: 'rls-off', piso: 68 },
+  { modo: 'sem-force', piso: 95 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

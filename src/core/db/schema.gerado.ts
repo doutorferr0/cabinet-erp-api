@@ -110,6 +110,14 @@ export const financial_receivable_number_seq = pgSequence('financial_receivable_
   cache: '1',
   cycle: false,
 })
+export const intercompany_transfer_number_seq = pgSequence('intercompany_transfer_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
 
 export const schema_migrations = pgTable('schema_migrations', {
   versao: text().primaryKey().notNull(),
@@ -744,6 +752,39 @@ export const tenants = pgTable(
   ],
 )
 
+export const inventory_turnover_policy = pgTable(
+  'inventory_turnover_policy',
+  {
+    tenant_id: uuid().primaryKey().notNull(),
+    lookback_days: integer().notNull(),
+    coverage_days: integer().notNull(),
+    min_floor: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    enabled: boolean().default(true).notNull(),
+    last_run_at: timestamp({ withTimezone: true, mode: 'string' }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'inventory_turnover_policy_tenant_id_fkey',
+    }),
+    pgPolicy('inventory_turnover_policy_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('inventory_turnover_policy_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('inventory_turnover_policy_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('inventory_turnover_policy_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_inventory_turnover_policy_janela', sql`lookback_days >= 1`),
+    check('ck_inventory_turnover_policy_cobertura', sql`coverage_days >= 1`),
+    check('ck_inventory_turnover_policy_piso', sql`min_floor >= (0)::numeric`),
+  ],
+)
+
 export const cfop = pgTable(
   'cfop',
   {
@@ -1006,6 +1047,60 @@ export const stock_requisition_items = pgTable(
     pgPolicy('stock_requisition_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('stock_requisition_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_stock_requisition_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+  ],
+)
+
+export const intercompany_transfer_items = pgTable(
+  'intercompany_transfer_items',
+  {
+    tenant_id: uuid().notNull(),
+    transfer_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    variant_id: uuid().notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'intercompany_transfer_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'intercompany_transfer_items_variant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.transfer_id],
+      foreignColumns: [intercompany_transfers.id, intercompany_transfers.tenant_id],
+      name: 'fk_intercompany_transfer_items_transfer',
+    }),
+    primaryKey({
+      columns: [table.tenant_id, table.transfer_id, table.line_number],
+      name: 'pk_intercompany_transfer_items',
+    }),
+    pgPolicy('intercompany_transfer_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('intercompany_transfer_items_ins', {
+      as: 'permissive',
+      for: 'insert',
+      to: ['public'],
+    }),
+    pgPolicy('intercompany_transfer_items_upd', {
+      as: 'permissive',
+      for: 'update',
+      to: ['public'],
+    }),
+    pgPolicy('intercompany_transfer_items_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+    }),
+    check('ck_intercompany_transfer_items_quantidade', sql`quantity > (0)::numeric`),
   ],
 )
 
@@ -2997,26 +3092,33 @@ export const stock_movements = pgTable(
     source_id: uuid(),
   },
   (table) => [
+    index('ix_stock_movements_giro').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.source_type.asc().nullsLast().op('timestamptz_ops'),
+      table.occurred_at.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('text_ops'),
+    ),
     index('ix_stock_movements_local').using(
       'btree',
       table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
       table.location_id.asc().nullsLast().op('uuid_ops'),
-      table.variant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
       table.occurred_at.asc().nullsLast().op('timestamptz_ops'),
     ),
     index('ix_stock_movements_origem')
       .using(
         'btree',
-        table.tenant_id.asc().nullsLast().op('text_ops'),
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
         table.source_type.asc().nullsLast().op('uuid_ops'),
         table.source_id.asc().nullsLast().op('uuid_ops'),
       )
       .where(sql`(source_id IS NOT NULL)`),
     index('ix_stock_movements_variante').using(
       'btree',
-      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.variant_id.asc().nullsLast().op('uuid_ops'),
-      table.occurred_at.asc().nullsLast().op('uuid_ops'),
+      table.occurred_at.asc().nullsLast().op('timestamptz_ops'),
     ),
     foreignKey({
       columns: [table.tenant_id],
@@ -3054,7 +3156,7 @@ export const stock_movements = pgTable(
     ),
     check(
       'ck_stock_movements_source_type',
-      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale'::character varying, 'purchase'::character varying, 'transfer'::character varying, 'return'::character varying, 'inventory'::character varying, 'demo'::character varying, 'adjustment'::character varying, 'requisition'::character varying])::text[])`,
+      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale'::character varying, 'purchase'::character varying, 'transfer'::character varying, 'return'::character varying, 'inventory'::character varying, 'demo'::character varying, 'adjustment'::character varying, 'requisition'::character varying, 'intercompany'::character varying])::text[])`,
     ),
   ],
 )
@@ -3148,6 +3250,79 @@ export const payment_modes = pgTable(
     check(
       'ck_payment_modes_dia',
       sql`(fixed_day IS NULL) OR ((fixed_day >= 1) AND (fixed_day <= 31))`,
+    ),
+  ],
+)
+
+export const intercompany_transfers = pgTable(
+  'intercompany_transfers',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' }).notNull(),
+    direction: varchar({ length: 3 }).notNull(),
+    counterparty_tenant_id: uuid().notNull(),
+    location_id: uuid().notNull(),
+    shipment_id: uuid(),
+    reason: varchar({ length: 160 }).notNull(),
+    employee_id: uuid(),
+    occurred_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_intercompany_transfers_contraparte').using(
+      'btree',
+      table.counterparty_tenant_id.asc().nullsLast().op('text_ops'),
+      table.direction.asc().nullsLast().op('text_ops'),
+      table.occurred_at.asc().nullsLast().op('text_ops'),
+    ),
+    index('ix_intercompany_transfers_local').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.location_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    uniqueIndex('uq_intercompany_transfers_recebida')
+      .using('btree', table.shipment_id.asc().nullsLast().op('uuid_ops'))
+      .where(sql`(shipment_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'intercompany_transfers_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.counterparty_tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'intercompany_transfers_counterparty_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.employee_id],
+      foreignColumns: [employees.id],
+      name: 'intercompany_transfers_employee_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.location_id],
+      foreignColumns: [stock_locations.id, stock_locations.tenant_id],
+      name: 'fk_intercompany_transfers_local',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_intercompany_transfers' }),
+    pgPolicy('intercompany_transfers_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('intercompany_transfers_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('intercompany_transfers_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('intercompany_transfers_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_intercompany_transfers_direcao',
+      sql`(direction)::text = ANY ((ARRAY['out'::character varying, 'in'::character varying])::text[])`,
+    ),
+    check('ck_intercompany_transfers_empresas_distintas', sql`counterparty_tenant_id <> tenant_id`),
+    check(
+      'ck_intercompany_transfers_elo',
+      sql`((direction)::text = 'in'::text) = (shipment_id IS NOT NULL)`,
     ),
   ],
 )

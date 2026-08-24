@@ -14,13 +14,17 @@
  * As três se provam contra o Postgres com as políticas ligadas; nenhuma delas
  * ficaria mais provada por passar por um handler que ainda não existe.
  *
- * **O que este arquivo NÃO prova, e é o buraco declarado:** a metade da DoD que
- * diz "transferência entre EMPRESAS visível nos DOIS lados". Ela não está
- * implementada de propósito — gravar em duas empresas na mesma transação não
- * cabe no ponto único, e as formas possíveis estão na issue #115, §2, esperando
- * decisão do user ANTES da migração. O que existe aqui é a terceira parte
- * daquela frase, provada para o documento que EXISTE: invisível para quem não é
- * dono.
+ * **O buraco que este arquivo declarava está FECHADO, e mora em
+ * `tests/interempresas.test.ts`.** Era a metade da DoD que diz "transferência
+ * entre EMPRESAS visível nos DOIS lados", e ela esperava decisão do user na
+ * issue #115 §2 porque gravar em duas empresas na mesma transação não cabe no
+ * ponto único. A saída escolhida (24/08) foi o TRÂNSITO em dois tempos, o mesmo
+ * do `InventoryTransfer` do OFBiz: cada lado commita sob a própria autorização,
+ * e nenhuma escrita cruza empresa. A `0085` implementou.
+ *
+ * O que continua valendo aqui é a assimetria: **dentro da mesma empresa o par
+ * atômico é o certo**, porque não há segunda autorização a fazer e o trânsito só
+ * criaria estado para a tela cuidar. Os casos abaixo medem esse par.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'

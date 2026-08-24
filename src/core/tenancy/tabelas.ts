@@ -96,6 +96,13 @@ export const TABELAS_POR_EMPRESA = [
   // integridade referencial ignora política sempre.
   'payment_term_group_adjustments',
   'installment_policy',
+  // A SEGUNDA singleton por empresa (`0086`), e ela copia a forma da primeira de
+  // propósito — PK só `tenant_id`, mesma razão. **A assimetria é o padrão
+  // ausente:** `installment_policy` tem um de fábrica, porque quem não configurou
+  // ainda precisa parcelar; a do giro não tem, porque quem não configurou tem
+  // `min_stock` DIGITADO À MÃO, e recalcular sobre ele seria apagar trabalho de
+  // gente. Aqui, linha ausente é opção — não lacuna.
+  'inventory_turnover_policy',
   'quote_installments',
   'order_installments',
   // Participação e comissão (0044). **`commission_tiers` é o percentual da
@@ -171,17 +178,28 @@ export const TABELAS_POR_EMPRESA = [
   // E destino, e cada uma poderia cair no galpão da outra empresa), e as duas
   // linhas para o próprio documento.
   //
-  // **Transferência entre EMPRESAS não está aqui, e é o ponto todo:** ela não
-  // cabe numa tabela por empresa nenhuma — o documento teria de ser visível dos
-  // DOIS lados, e o predicado `tenant_id = GUC` só enxerga um. As formas
-  // possíveis estão na issue #115, §2, esperando decisão. Repare que a tabela
-  // proposta lá na opção (1a) NÃO teria coluna `tenant_id`: ela escaparia da
-  // varredura de catálogo que cruza esta lista, e por isso a decisão vem antes
-  // da migração, não depois.
+  // **Transferência entre EMPRESAS ESTÁ aqui agora, e a lição é a de que ela
+  // coube sem exceção nenhuma.** Quando este comentário foi escrito, o problema
+  // parecia insolúvel dentro da regra: o documento teria de ser visível dos DOIS
+  // lados, e `tenant_id = GUC` só enxerga um. A saída medida na issue #115 §2
+  // era uma tabela do grupo com predicado novo (opção 1a) — que NÃO teria coluna
+  // `tenant_id` e escaparia desta varredura em silêncio.
+  //
+  // O user decidiu pelo TRÂNSITO em dois tempos, e com ele o dilema evapora:
+  // cada tempo é a linha de QUEM AGIU, na empresa dele. São duas tabelas por
+  // empresa comuns, com o pacote completo — e o que era "visível dos dois lados"
+  // virou LEITURA cruzada sob `emCadaEmpresa` (`BEGIN READ ONLY`), que já
+  // existia e já era autorizada. Nenhuma escrita cruza empresa.
   'stock_transfers',
   'stock_transfer_items',
   'inventory_counts',
   'inventory_count_items',
+  // Os dois tempos da remessa entre empresas (`0085`). `counterparty_tenant_id`
+  // nomeia a OUTRA empresa sem ser dona da linha — a mesma forma de
+  // `purchase_orders.buying_tenant_id` (`0038`), e a razão de a varredura de
+  // catálogo (que casa o nome EXATO `tenant_id`) não a confundir com a dona.
+  'intercompany_transfers',
+  'intercompany_transfer_items',
   // LISTAS DE APOIO com estrutura própria (0058). Cinco tabelas entraram e SÓ
   // ESTA é por empresa — repare no que ficou de fora, porque é a decisão da
   // migração.
