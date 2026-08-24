@@ -123,6 +123,26 @@ import { join } from 'node:path'
  * explicam a subida; o modo `sem-force` ainda leva por cima os 9 casos do
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
+// Re-medido em 24/08/2026, com a `0082` (G9, metade VENDA): 62 → 68 e 88 → 94.
+// **Cinco casos novos, CINCO pontos em CADA modo — e a simetria é que diz o que
+// eles são.** Os cinco de `price_indexes`/`variant_table_prices` medem RECORTE,
+// não chave estrangeira: as duas tabelas apontam para `partners` e
+// `product_variants`, que são cadastro da ORGANIZAÇÃO e portanto têm FK SIMPLES
+// — não há chave composta para recusar nada com o RLS desligado. Quem tranca é
+// só a política, então os cinco caem nos dois modos.
+//
+// A `cost_profiles` entrou depois, no mesmo trilho, e acrescentou UM por modo com
+// DOIS casos novos — e a assimetria é a de sempre: o de RECORTE (o perfil da uva
+// não aparece para a abacaxi) cai nos dois modos, e o de FK COMPOSTA (o índice da
+// abacaxi apontando para o perfil da uva) não cai em nenhum, porque quem o recusa
+// é a chave estrangeira e ela não depende de RLS. Somar os dois modos e conferir
+// o total teria acertado por sorte.
+//
+// O caso do DELETE merece nota: ele é o único do repo que mede a política de
+// DELETE de uma tabela que tem `DELETE` no GRANT por necessidade (o `PUT`
+// substitui a lista inteira de tabelas de preço). Com o RLS desligado, o
+// `DELETE` da abacaxi apaga a linha da uva e o `rowCount` deixa de ser zero —
+// que é exatamente a reprovação que se quer ver.
 const MODOS = [
   // Medido em 22/08/2026, com a `0048` (pagamento) e a fundação de compras:
   // 28 → 35 e 38 → 45.
@@ -366,8 +386,8 @@ const MODOS = [
   // política — que é exatamente o que a sabotagem desliga.
   //
   // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
-  { modo: 'rls-off', piso: 62 },
-  { modo: 'sem-force', piso: 88 },
+  { modo: 'rls-off', piso: 68 },
+  { modo: 'sem-force', piso: 94 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

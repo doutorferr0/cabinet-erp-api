@@ -61,6 +61,10 @@ import {
   planoDe,
   resolverBloco,
 } from '../pagamento/documento.ts'
+// COMPÕE o módulo de preços em vez de reimplementar a busca: o repreçamento em
+// massa (P11/G10) precisa da MESMA resolução, e duas cópias divergiriam com o
+// sintoma aparecendo como preço diferente entre incluir a peça e repreçar.
+import { precificar } from '../precos/precificacao.ts'
 import {
   calcularTotais,
   DESCONTO_TOTAL,
@@ -164,7 +168,22 @@ type Documento = {
   discountPercent: number
   totalCents: bigint
   ambientes: Array<{ code: string; name: string; order: number }>
-  itens: Array<{ bruto: ItemDoCorpo; totalCents: bigint }>
+  /**
+   * `precoCents` é o preço EFETIVO da linha — o que o corpo mandou, ou o que a
+   * fórmula produziu quando ele não mandou nada. Ele existe separado de
+   * `bruto.unitPriceCents` porque o bruto é o que CHEGOU, e gravar o bruto
+   * desfaria a precificação do servidor sem que nada reclamasse.
+   *
+   * `calculadoCents` é o eco: o que a fórmula produziu, tenha ele virado preço ou
+   * não. Os dois lado a lado é o que deixa a tela mostrar que a linha saiu abaixo
+   * do calculado — sem publicar custo nem margem, que o contrato não tem.
+   */
+  itens: Array<{
+    bruto: ItemDoCorpo
+    totalCents: bigint
+    precoCents: bigint
+    calculadoCents: number | null
+  }>
   servicos: ServicoParaGravar[]
 }
 
@@ -352,16 +371,23 @@ export function rotasDeOrcamento(): Record<string, RouteHandlerMethod> {
         [id, novo],
       )
       await cliente.query(
+        // `calculated_unit_price_cents` é COPIADO, não recalculado: ele é o que a
+        // fórmula dizia na emissão do orçamento ORIGINAL, e a revisão parte dali.
+        // Recalcular faria a revisão de um orçamento antigo nascer comparando o
+        // preço congelado de ontem com o índice de hoje — e toda linha pareceria
+        // descontada no dia seguinte a um ajuste de índice.
         `INSERT INTO quote_items (tenant_id, quote_id, line_number, environment_code, variant_id,
                                   description, finish, size, quantity, unit,
                                   unit_price_cents, discount_percent,
                                   supplier_id, supplier_name, supplier_code, supplier_description,
-                                  product_group, piece_type, total_cents)
+                                  product_group, piece_type, total_cents,
+                                  calculated_unit_price_cents)
          SELECT tenant_id, $2, line_number, environment_code, variant_id,
                 description, finish, size, quantity, unit,
                 unit_price_cents, discount_percent,
                 supplier_id, supplier_name, supplier_code, supplier_description,
-                product_group, piece_type, total_cents
+                product_group, piece_type, total_cents,
+                calculated_unit_price_cents
            FROM quote_items WHERE quote_id = $1`,
         [id, novo],
       )
@@ -496,17 +522,39 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
 
   if (erros.length > 0) throw camposInvalidos(erros)
 
+  // **O ITEM NASCE PRECIFICADO** (G9, api#114).
+  //
+  // A precificação vem DEPOIS do `throw`: não há por que consultar índice e
+  // tabela de um documento que já vai ser recusado. E vem ANTES de
+  // `calcularTotais`, que é o ponto — o total tem de ser calculado sobre o preço
+  // EFETIVO. Precificar depois da soma daria uma linha com preço unitário do
+  // servidor e total do cliente, e a diferença só apareceria no PDF.
+  //
+  // **Quem mandou preço manda.** O corpo com `unitPriceCents` preenchido é o
+  // preço NEGOCIADO, e o servidor não o substitui — a fórmula continua visível
+  // ao lado, em `calculatedUnitPriceCents`. O que o servidor preenche é a
+  // ausência: `unitPriceCents` deixou de ser obrigatório no contrato justamente
+  // para "incluir a peça e ela já vem com preço" ser possível.
+  //
+  // `calculado === null` mantém o que veio (zero, para a linha livre): quando não
+  // há índice ou tabela, não existe preço a sugerir, e recusar aqui impediria de
+  // gravar o orçamento inteiro por causa de um cadastro que falta.
+  const calculados = await precificar(cliente, itens.brutos)
+  const paraCalculo = itens.paraCalculo.map((item, i) => {
+    const bruto = itens.brutos[i] as ItemDoCorpo
+    const mandouPreco = bruto.unitPriceCents !== undefined && bruto.unitPriceCents !== null
+    const calculado = calculados[i] ?? null
+    if (mandouPreco || calculado === null) return item
+    return { ...item, precoUnitarioCents: BigInt(calculado) }
+  })
+
   // **As duas coleções entram na MESMA conta**, e não em duas somadas depois: no
   // modo `general` o desconto incide UMA vez sobre a soma, e calcular produto e
   // serviço em separado arredondaria dois blocos e daria um total que não fecha
   // com o que o PDF mostra. A concatenação preserva a ordem, e é por índice que
   // as fatias voltam para cada aba.
-  const totais = calcularTotais(
-    [...itens.paraCalculo, ...servicos.paraCalculo],
-    modo,
-    descontoGeral,
-  )
-  const totaisDeServico = totais.itensCents.slice(itens.paraCalculo.length)
+  const totais = calcularTotais([...paraCalculo, ...servicos.paraCalculo], modo, descontoGeral)
+  const totaisDeServico = totais.itensCents.slice(paraCalculo.length)
   return {
     series: corpo.series ?? null,
     issuedAt: emissao,
@@ -526,6 +574,8 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
     itens: itens.brutos.map((bruto, i) => ({
       bruto,
       totalCents: totais.itensCents[i] as bigint,
+      precoCents: (paraCalculo[i] as ItemParaCalculo).precoUnitarioCents,
+      calculadoCents: calculados[i] ?? null,
     })),
     servicos: resolverServicos(servicos.brutos, totaisDeServico, doCadastro),
   }
@@ -761,14 +811,15 @@ async function gravarCorpo(
       [empresa, quoteId, ambiente.code, ambiente.name, ambiente.order],
     )
   }
-  for (const { bruto, totalCents } of doc.itens) {
+  for (const { bruto, totalCents, precoCents, calculadoCents } of doc.itens) {
     await cliente.query(
       `INSERT INTO quote_items (tenant_id, quote_id, line_number, environment_code, variant_id,
                                 description, finish, size, quantity, unit,
                                 unit_price_cents, discount_percent,
                                 supplier_id, supplier_name, supplier_code, supplier_description,
-                                product_group, piece_type, total_cents)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+                                product_group, piece_type, total_cents,
+                                calculated_unit_price_cents)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
       [
         empresa,
         quoteId,
@@ -780,7 +831,10 @@ async function gravarCorpo(
         bruto.size ?? null,
         bruto.quantity,
         bruto.unit ?? null,
-        bruto.unitPriceCents ?? 0,
+        // O preço EFETIVO, e não `bruto.unitPriceCents`: quando o corpo veio sem
+        // preço, quem o produziu foi a fórmula, e gravar o bruto desfaria a
+        // precificação em silêncio.
+        precoCents.toString(),
         bruto.discountPercent ?? 0,
         bruto.supplierId ?? null,
         bruto.supplierName ?? null,
@@ -789,6 +843,7 @@ async function gravarCorpo(
         bruto.productGroup ?? null,
         bruto.pieceType ?? null,
         totalCents.toString(),
+        calculadoCents,
       ],
     )
   }
@@ -877,6 +932,12 @@ function paraDtoDoDocumento(
       productGroup: item.product_group,
       pieceType: item.piece_type,
       totalCents: Number(item.total_cents),
+      // O ECO da fórmula, ao lado do preço praticado. Nulo continua nulo — é o
+      // que o contrato declara para linha livre, variante sem tabela,
+      // fornecedor sem índice e índice inativo. `Number(null)` seria zero, e
+      // zero aqui faria a tela desenhar "sugerido R$ 0,00".
+      calculatedUnitPriceCents:
+        item.calculated_unit_price_cents === null ? null : Number(item.calculated_unit_price_cents),
     })),
   }
 }

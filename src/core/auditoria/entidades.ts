@@ -132,6 +132,35 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/orders', 'orders'],
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],
+  ['/api/price-indexes', 'price_indexes'],
+  // A tabela de preco por variante (`0082`). A linha e PROPRIA e nao herda de
+  // `/api/variants` — e aqui isso e forcado pelo CAMINHO, nao por atencao: o
+  // recurso e `/api/table-prices/{variantId}` porque a matriz casa por prefixo
+  // (ver `classificacao.ts`), e o efeito colateral bom e que o rastro tambem nao
+  // tem como cair na familia errada.
+  //
+  // O `PUT` deriva `update`, que e o verbo certo: substituir a lista inteira de
+  // tabelas de uma variante e uma alteracao, nao N criacoes. O `row_id` sai do
+  // `variantId` do caminho — a linha desta tabela nao tem `id` proprio (a PK e o
+  // par variante x fornecedor), e o que identifica a mutacao e a variante cuja
+  // lista mudou.
+  ['/api/table-prices', 'variant_table_prices'],
+  // **A linha do `simulate` vem ANTES da familia**, senao ela e inalcancavel.
+  //
+  // `POST /api/cost-profiles/{id}/simulate` e o caso em que o padrao MENTE, e o
+  // aviso fica aqui porque o handler ainda nao existe: ele **nao grava nada** —
+  // roda a cascata e devolve custo e lucro decompostos (`CostSimulationDto`). O
+  // verbo derivado do metodo seria `create`, e o rastro diria que alguem criou um
+  // perfil de custo toda vez que a tela recalculasse uma margem. `audit_log` e
+  // append-only por `GRANT`: o que entra ali nao sai.
+  //
+  // Quem implementar o handler (trilho de CUSTO, web#335) decide entre as duas
+  // saidas que o repo ja tem: chamar `auditar(req, ...)` com o verbo certo, ou nao
+  // deixar a mutacao commitar rastro nenhum por nao ser mutacao. A tabela aponta
+  // para `cost_profiles` porque e sobre ela que a simulacao fala — apontar para
+  // lugar nenhum reprovaria a guarda de tabela fantasma.
+  ['/api/cost-profiles/:id/simulate', 'cost_profiles'],
+  ['/api/cost-profiles', 'cost_profiles'],
   ['/api/products', 'products'],
   ['/api/purchase-orders', 'purchase_orders'],
   ['/api/purchase-requests', 'purchase_requests'],
