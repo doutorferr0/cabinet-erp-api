@@ -379,7 +379,9 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
   // tabela no api, e todas respondem 501.
   'ListGoodsReceipts',
-  'ListPriceIndexes',
+  // `ListPriceIndexes` SAIU desta lista neste PR: o modulo `precos` chegou, e a
+  // dividade dela foi paga. A guarda logo abaixo cobra que a allowlist encolha —
+  // nome ja servido que fica aqui e cobertura de mentira.
 ]
 
 /**

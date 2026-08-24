@@ -123,6 +123,26 @@ import { join } from 'node:path'
  * explicam a subida; o modo `sem-force` ainda leva por cima os 9 casos do
  * bloco 4, que só caem quando a app conecta como dono do schema.
  */
+// Re-medido em 24/08/2026, com a `0082` (G9, metade VENDA): 62 → 68 e 88 → 94.
+// **Cinco casos novos, CINCO pontos em CADA modo — e a simetria é que diz o que
+// eles são.** Os cinco de `price_indexes`/`variant_table_prices` medem RECORTE,
+// não chave estrangeira: as duas tabelas apontam para `partners` e
+// `product_variants`, que são cadastro da ORGANIZAÇÃO e portanto têm FK SIMPLES
+// — não há chave composta para recusar nada com o RLS desligado. Quem tranca é
+// só a política, então os cinco caem nos dois modos.
+//
+// A `cost_profiles` entrou depois, no mesmo trilho, e acrescentou UM por modo com
+// DOIS casos novos — e a assimetria é a de sempre: o de RECORTE (o perfil da uva
+// não aparece para a abacaxi) cai nos dois modos, e o de FK COMPOSTA (o índice da
+// abacaxi apontando para o perfil da uva) não cai em nenhum, porque quem o recusa
+// é a chave estrangeira e ela não depende de RLS. Somar os dois modos e conferir
+// o total teria acertado por sorte.
+//
+// O caso do DELETE merece nota: ele é o único do repo que mede a política de
+// DELETE de uma tabela que tem `DELETE` no GRANT por necessidade (o `PUT`
+// substitui a lista inteira de tabelas de preço). Com o RLS desligado, o
+// `DELETE` da abacaxi apaga a linha da uva e o `rowCount` deixa de ser zero —
+// que é exatamente a reprovação que se quer ver.
 const MODOS = [
   // Medido em 22/08/2026, com a `0048` (pagamento) e a fundação de compras:
   // 28 → 35 e 38 → 45.
@@ -366,31 +386,30 @@ const MODOS = [
   // política — que é exatamente o que a sabotagem desliga.
   //
   // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
-  // Re-medido em 24/08/2026, com a `0090` (perfil de custo, trilho G9): 62 → 65 e
-  // 88 → 92. **Quatro casos novos, +3 num modo e +4 no outro — e a ASSIMETRIA é
-  // a parte que ensina.**
+  // Re-medido em 24/08/2026, com os quatro casos de `cost_profiles` da api#187
+  // (perfil de custo, metade CUSTO do G9): 68 → 71 e 94 → 98.
   //
-  // Três dos quatro são eixos de POLÍTICA e sobem nos dois modos: leitura
-  // (`USING` do SELECT) · gravar em nome da outra (`WITH CHECK` do INSERT) ·
-  // editar o desconto alheio (`USING` do UPDATE).
+  // **A TABELA é da `0082` (api#189, metade VENDA) — os CASOS são daqui.** Foi a
+  // outra metade do mesmo trilho que criou `cost_profiles`, porque o índice
+  // precisava da FK composta para ela, e declarou por escrito que a tabela
+  // entrava "sem as ROTAS dela". Este PR traz as rotas e, com elas, os quatro
+  // eixos que faltavam medir.
   //
-  // O quarto mede `GRANT`, não política: `cost_profiles` não concede `DELETE` a
-  // `cabinet_app` — perfil se DESATIVA, e o contrato não publica `DELETE` em
-  // caminho nenhum (§9, padrão 8). Sob `rls-off` ele continua VERDE, porque
-  // desligar política não devolve privilégio que nunca foi concedido; sob
-  // `sem-force` ele cai, porque ali a aplicação conecta como dono do schema e o
-  // dono apaga. É a mesma assimetria dos casos de FK composta, com outra causa —
-  // e ler +3/+4 como perda de cobertura seria o erro que o piso existe para
-  // impedir.
+  // **+3 num modo e +4 no outro, e a assimetria tem causa nomeada.** Três são
+  // eixos de POLÍTICA e sobem nos dois: leitura (`USING` do SELECT) · gravar em
+  // nome da outra (`WITH CHECK` do INSERT) · editar o desconto alheio (`USING` do
+  // UPDATE). O quarto mede `GRANT`: `cost_profiles` não concede `DELETE` — perfil
+  // se DESATIVA, e o contrato não publica `DELETE` em caminho nenhum (§9, padrão
+  // 8). Sob `rls-off` ele fica VERDE, porque desligar política não devolve
+  // privilégio que nunca foi concedido; sob `sem-force` ele cai, porque ali a
+  // aplicação conecta como dono do schema e o dono apaga.
   //
-  // **Medido DUAS vezes, e o segundo número é o que vale.** Antes do rebase, com
-  // a `main` na `0080`, dava 58 → 61 e 84 → 88; depois do rebase (a `#177`
-  // trouxe `payment_term_group_adjustments`), a base subiu para 62/88 e o total
-  // foi para 65/92. O DELTA se manteve, a soma não: quem tivesse somado +3/+4 ao
-  // número velho teria escrito 61/88 e o CI ficaria vermelho sem ninguém
-  // entender por quê. O piso é serial — quem rebaseia, re-mede.
-  { modo: 'rls-off', piso: 65 },
-  { modo: 'sem-force', piso: 92 },
+  // O delta +3/+4 se manteve em TRÊS bases diferentes desta mesma PR (58/84,
+  // 62/88 e agora 68/94) enquanto a `main` andava por baixo. O delta é estável; a
+  // soma, não — quem tivesse somado ao número velho escreveria 65/92 e deixaria o
+  // CI vermelho sem explicação. O piso é serial: quem rebaseia, re-mede.
+  { modo: 'rls-off', piso: 71 },
+  { modo: 'sem-force', piso: 98 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

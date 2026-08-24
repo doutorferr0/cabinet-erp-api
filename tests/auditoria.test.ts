@@ -572,9 +572,7 @@ describe('o mapa de entidades cobre o contrato', () => {
     // `AINDA_SEM_HANDLER` com dono. Declarar a linha no mapa agora exigiria
     // escolher o nome da tabela de um trilho alheio, e a guarda de baixo
     // reprovaria — com razão — nome que aponta para lugar nenhum.
-    '/api/cost-profiles',
-    '/api/cost-profiles/:id',
-    '/api/cost-profiles/:id/simulate',
+
     '/api/technical-reserves',
     '/api/technical-reserves/:id/cancel',
     '/api/commissions/closings',
@@ -590,9 +588,6 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/goods-receipts/:id/post',
     '/api/orders/:id/participants',
     '/api/partners/:id/commission-tiers',
-    '/api/price-indexes',
-    '/api/price-indexes/:id',
-    '/api/table-prices/:variantId',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {

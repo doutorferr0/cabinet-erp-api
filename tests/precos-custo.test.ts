@@ -27,6 +27,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { liquidoDeCompraCents } from '../src/modules/precos/calculo.ts'
 import { calcularCusto, type PerfilDeCusto } from '../src/modules/precos/custo.ts'
 
 /** Perfil zerado. Cada caso liga só o que o perfil real dele tem ligado. */
@@ -216,6 +217,107 @@ describe('2. caso de ouro: `ITESTE`, o único índice real COM comissão', () =>
     // existe: sem ele a tela mostraria 40% de margem para uma venda que dá 34%.
     expect(r.profitPercent).toBe(400_595)
     expect(r.profitPercent as number).toBeGreaterThan(346_429)
+  })
+})
+
+describe('2b. as duas metades do G9 concordam no número que compartilham', () => {
+  /**
+   * A metade VENDA (`calculo.ts`, api#189) e a metade CUSTO (este módulo) fazem a
+   * MESMA cascata, cada uma pelo seu lado — e o commit da api#189 diz por escrito
+   * que "o `liquido` é o `netPurchaseCents` que `CostSimulationDto` publica: as
+   * duas metades falam do mesmo número".
+   *
+   * **Isto aqui é essa frase virando asserção.** Duas implementações da mesma
+   * conta não são um problema enquanto alguém compara as duas; viram um no dia em
+   * que uma é corrigida e a outra não. Este caso é quem descobre esse dia.
+   *
+   * As implementações são deliberadamente DIFERENTES: a de lá usa fração exata
+   * (`num/den` em `bigint`, sem arredondar no meio), a daqui usa micro-centavos.
+   * Concordarem apesar disso é o que dá valor à comparação — se fossem a mesma
+   * linha de código, o caso não mediria nada.
+   */
+  const CASOS: Array<{ nome: string; perfil: PerfilDeCusto; tabela: number }> = [
+    { nome: 'NEW LINE2 (real, só IPI)', perfil: { ...VAZIO, ipiPercent: 97_500 }, tabela: 14_044 },
+    {
+      nome: 'ITESTE (real, desconto de 65,51%)',
+      perfil: { ...VAZIO, discount1Percent: 655_100, ipiPercent: 100_000 },
+      tabela: 25_200,
+    },
+    {
+      nome: 'cascata dos quatro degraus',
+      perfil: {
+        ...VAZIO,
+        discount1Percent: 100_000,
+        discount2Percent: 100_000,
+        discount3Percent: 100_000,
+        discount4Percent: 100_000,
+      },
+      tabela: 100_000,
+    },
+    {
+      nome: 'com os três créditos',
+      perfil: {
+        ...VAZIO,
+        discount1Percent: 200_000,
+        icmsCreditPercent: 120_000,
+        pisCreditPercent: 16_500,
+        cofinsCreditPercent: 76_000,
+      },
+      tabela: 33_333,
+    },
+  ]
+
+  it.each(CASOS)('$nome', ({ perfil, tabela }) => {
+    const daquiCents = calcularCusto(perfil, {
+      tablePriceCents: tabela,
+      netSaleCents: null,
+      internalCommissionPercent: 0,
+      externalCommissionPercent: 0,
+    }).netPurchaseCents
+
+    const deLaCents = liquidoDeCompraCents({
+      tablePriceCents: tabela,
+      // O índice não entra no líquido; `INDICE_NEUTRO` seria 1,0 e aqui é
+      // irrelevante — a função só o usa em `precoDeVenda`.
+      indexValue: 10_000,
+      discount1Percent: perfil.discount1Percent,
+      discount2Percent: perfil.discount2Percent,
+      discount3Percent: perfil.discount3Percent,
+      discount4Percent: perfil.discount4Percent,
+      icmsCreditPercent: perfil.icmsCreditPercent,
+      pisCreditPercent: perfil.pisCreditPercent,
+      cofinsCreditPercent: perfil.cofinsCreditPercent,
+    })
+
+    expect(daquiCents).toBe(deLaCents)
+  })
+
+  it('e o CRÉDITO é somado, não cascateado — a linha que o dado real NÃO decide', () => {
+    // `calculo.ts` registra "confiança MÉDIA na soma dos créditos" e diz que "é
+    // exatamente esta a linha que o teste de ouro decide". **O teste de ouro NÃO
+    // a decide**, e isso precisa ficar escrito: os três créditos têm ZERO linhas
+    // preenchidas nos 385 perfis reais, então nenhum dos 41 casos de ouro os
+    // exercita.
+    //
+    // Quem decide é a PROC, e ela é explícita: cada crédito é
+    // `(@vl_com_desc * @Cus_CreditoX) / 100` — os três sobre a MESMA base — e a
+    // subtração é `@vl_com_desc - (@vlCredIcms + @vlCredPIS + @vlCredCOFINS)`.
+    // Somados, não cascateados. Confiança ALTA pela fonte; nenhuma pelo dado.
+    const perfil: PerfilDeCusto = {
+      ...VAZIO,
+      icmsCreditPercent: 100_000,
+      pisCreditPercent: 100_000,
+      cofinsCreditPercent: 100_000,
+    }
+    const r = calcularCusto(perfil, {
+      tablePriceCents: 10_000,
+      netSaleCents: null,
+      ...SEM_COMISSAO,
+    })
+
+    // Somados: 30% de 100,00 = 30,00, sobrando 70,00.
+    // Cascateados dariam 0,9³ = 72,90 — dois reais e noventa de diferença.
+    expect(r.netPurchaseCents).toBe(7_000)
   })
 })
 

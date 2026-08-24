@@ -49,8 +49,16 @@
  * função com a venda que calculou — nada aqui muda.
  */
 
-/** 100% na escala do contrato: inteiro com 4 casas implícitas, `10000` = 1%. */
-export const PERCENTUAL_TOTAL = 1_000_000
+/**
+ * 100% na escala do contrato — **importado, não redeclarado**.
+ *
+ * A metade VENDA (`calculo.ts`, api#189) é a dona da constante: as duas metades
+ * multiplicam os MESMOS percentuais do mesmo perfil, e duas cópias do número que
+ * define a escala é a forma mais silenciosa de as duas discordarem.
+ */
+export { PERCENTUAL_TOTAL } from './calculo.ts'
+
+import { PERCENTUAL_TOTAL } from './calculo.ts'
 
 /** Um centavo, em micro-centavos. A escala interna da conta. */
 const MICRO = 1_000_000n

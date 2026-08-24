@@ -187,19 +187,29 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // esta linha é uma linha.
   ['/api/commissions', 'sistema:administrar'],
   ['/api/technical-reserves', 'sistema:administrar'],
-  // O perfil de CUSTO do fornecedor (G9, api#184) — a linha SAIU de
-  // `sistema:administrar` porque o módulo existe: `src/modules/precos/` serve as
-  // cinco operações, e a permissão é própria.
-  //
-  // A LEITURA (listar, detalhar e SIMULAR) não passa por esta coluna: quem tem
-  // vínculo lê tudo da empresa, e é para isso que `Visualizador` existe.
-  // `SimulateCostProfile` é `POST` e não escreve nada, então escondê-la atrás da
-  // permissão de escrita negaria a conta a quem pode ver o preço — sem esconder
-  // o preço.
-  ['/api/cost-profiles', 'custo:gerenciar'],
   ['/api/goods-receipts', 'sistema:administrar'],
-  ['/api/price-indexes', 'sistema:administrar'],
-  ['/api/table-prices', 'sistema:administrar'],
+  // **AS TRES DE PRECO SAEM DE `sistema:administrar` NESTE PR**, e e o ciclo que
+  // o comentario acima descreve funcionando: elas nasceram fechadas porque
+  // ninguem tinha o modulo, e agora tem. Trocar a linha era uma linha.
+  //
+  // As TRES com a MESMA exigencia, e nao uma para cada: tabela, indice e deducoes
+  // sao os tres fatores do mesmo numero — quem edita a cascata move o preco final
+  // exatamente como quem edita o indice. Seriam tres checkboxes que so funcionam
+  // marcados juntos.
+  //
+  // `/api/cost-profiles` entra junto mesmo com os handlers dela ainda em 501: a
+  // TABELA existe desde a `0082` (o indice aponta para ela), e a exigencia de
+  // escrita e a mesma no dia em que o trilho de CUSTO servir as rotas.
+  //
+  // **A tabela de preco e `/api/table-prices/{variantId}` e NAO
+  // `/api/variants/{variantId}/table-prices`, e esta matriz e a razao.** Ela casa
+  // por PREFIXO (primeiro que casa ganha), e o trecho que distinguiria a tabela de
+  // `stock-movements`/`stock-balances` vem DEPOIS do parametro — prefixo nenhum
+  // alcanca la. Aninhada, ela herdaria `estoque:movimentar`: quem movimenta
+  // estoque passaria a editar PRECO, em silencio.
+  ['/api/cost-profiles', 'precos:gerenciar'],
+  ['/api/price-indexes', 'precos:gerenciar'],
+  ['/api/table-prices', 'precos:gerenciar'],
   ['/api/crm', 'crm:editar'],
   ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela

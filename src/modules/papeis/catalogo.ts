@@ -67,10 +67,6 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Gerenciar depósitos',
     descricao: 'Criar, renomear e desativar os locais de estoque da empresa.',
   },
-  'custo:gerenciar': {
-    label: 'Gerenciar custo do fornecedor',
-    descricao: 'A cascata de descontos, IPI e encargos que decide de onde sai a margem.',
-  },
   'pagamento:gerenciar': {
     label: 'Gerenciar pagamento',
     descricao: 'Condições de pagamento e os limites de parcelamento da empresa.',
@@ -79,6 +75,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Liberar separação e entrega',
     descricao:
       'Autorizar a peça vendida a sair para o galpão. Separar e entregar não dependem desta ação — quem a tem decide o que pode sair.',
+  },
+  'precos:gerenciar': {
+    label: 'Gerenciar preços',
+    descricao: 'Índice do fornecedor e tabela por variante — os dois fatores do preço de venda.',
   },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
