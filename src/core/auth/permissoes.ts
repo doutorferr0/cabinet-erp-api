@@ -66,6 +66,17 @@
  * contrato passa a publicá-los e o front vira o dono do vocabulário, como é de
  * regra neste repo. Divergência ali se conserta com migração de renomeação, não
  * editando esta lista sozinha.
+ *
+ * ## O NOME da ação nova não se inventa aqui
+ *
+ * `docs/catalogo-de-permissoes.md` mede as 170 opções de acesso do legado contra
+ * este catálogo e diz, por bloco, qual ação cada issue de módulo vai trazer —
+ * `compras:editar` na #162, `financeiro:lancar` na #110, e assim por diante.
+ * Quem acrescenta permissão junto do caminho que a exige toma o nome de lá.
+ *
+ * Não é fonte deste arquivo, e não pode ser: a regra continua sendo que a ação
+ * entra com o caminho, nunca antes. O documento lista o que AINDA não existe
+ * exatamente para que duas issues não batizem a mesma ação de dois jeitos.
  */
 
 /**
