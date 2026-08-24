@@ -101,51 +101,63 @@ nada dela encosta no cadastro real:
 | `partners.document` | prefixo `DEMO` (as 14 posições seguem válidas) |
 | `partners.legal_name` | prefixo `[DEMO] ` |
 
-Remover, quando o dado real chegar. **Não é `DELETE FROM tenants` e pronto:**
-nenhuma FK para `tenants` é `ON DELETE CASCADE` (medido — todas são `NO ACTION`),
-então apagar a empresa antes dos filhos responde `violates foreign key constraint
-"employee_company_tenant_id_fkey"`. E as tabelas por empresa recortam **o próprio
-dono** por `FORCE ROW LEVEL SECURITY`: sem declarar a empresa, os `DELETE` apagam
-zero linha e o `COMMIT` passa como se tivesse funcionado.
+### Remover a amostra, quando o dado real chegar
 
-O bloco abaixo foi rodado de ponta a ponta contra um banco com a amostra E com
-cadastro real ao lado (produto, parceiro e lookup do cliente): a amostra saiu
-inteira, o real ficou intocado. A ordem espelha `src/core/tenancy/tabelas.ts`, de
-folha para raiz.
+**Não é `DELETE FROM tenants` e pronto**, e também não é um bloco de SQL colado
+aqui. Este parágrafo já carregou esse bloco, e ele apodreceu calado: escrito
+quando havia 24 tabelas por empresa, sobreviveu até haver **72** — as 48 novas
+sem uma linha de `DELETE`, e nenhuma guarda para dizer isso. Elas ainda não
+tinham dado fake só porque o gerador não as semeava; o primeiro `INSERT` novo em
+`semear-dev-empresa.ts` teria quebrado a remoção, e o sintoma apareceria na hora
+de limpar o banco do cliente.
+
+Quem faz isso agora é `src/core/db/limpar-fake.ts`, e ele **não tem lista de
+tabelas**: descobre quem tem `tenant_id` no catálogo do Postgres e ordena pelo
+grafo de chaves estrangeiras, filho antes de pai. Tabela por empresa que nasça
+amanhã entra sozinha, no lugar certo.
 
 ```sh
-docker compose -f docker-compose.prod.yml exec \
-  -e PGPASSWORD="$CABINET_OWNER_PASSWORD" postgres \
-  psql -U cabinet_owner -d cabinet -v ON_ERROR_STOP=1
+cd /opt/cabinet/deploy
+
+# 1. INVENTÁRIO — não escreve nada. É o padrão de propósito.
+docker compose -f docker-compose.prod.yml run --rm \
+  migrate node src/core/db/limpar-fake.ts
+
+# 2. Só depois de conferir o que ele listou:
+docker compose -f docker-compose.prod.yml run --rm \
+  migrate node src/core/db/limpar-fake.ts --confirmar
 ```
 
-```sql
-BEGIN;
--- Declara a empresa da amostra. Sem isto, o RLS filtra tudo e nada é apagado.
-SELECT set_config('app.current_tenant', (SELECT id::text FROM tenants WHERE code = 'ZZ-DEMO'), true);
+Sem `--confirmar` ele conta e sai. Não existe variável de ambiente apontando para
+"qual empresa limpar": o alvo é o `code` `ZZ-DEMO`, constante no código. Essa
+variável seria, no dia errado, o caminho de uma linha para apagar a empresa real.
 
-DELETE FROM audit_log;      DELETE FROM activities;
-DELETE FROM plan_items;     DELETE FROM plan_phases;      DELETE FROM projects;
-DELETE FROM todos;          DELETE FROM tasks;
-DELETE FROM crm_opportunities; DELETE FROM crm_stages;
-DELETE FROM crm_pipelines;  DELETE FROM crm_lost_reasons;
-DELETE FROM order_items;    DELETE FROM order_environments; DELETE FROM orders;
-DELETE FROM quote_items;    DELETE FROM quote_environments; DELETE FROM quotes;
-DELETE FROM stock_movements; DELETE FROM stock_balances;  DELETE FROM stock_locations;
-DELETE FROM works;
-DELETE FROM partner_tenant; DELETE FROM product_tenant;   DELETE FROM employee_company;
+Tudo numa transação só — erro no meio desfaz tudo, não existe meia amostra
+apagada. Rodar de novo depois de limpo é no-op, não erro.
 
-DELETE FROM tenants WHERE code = 'ZZ-DEMO';
-DELETE FROM product_variants WHERE product_id IN (SELECT id FROM products WHERE code LIKE 'DEMO-%');
-DELETE FROM products WHERE code LIKE 'DEMO-%';
-DELETE FROM partners  WHERE document LIKE 'DEMO%';
-COMMIT;
-```
+**O que a remoção tem de vigiar, e o Postgres não vigia.** As tabelas por empresa
+recortam o próprio dono por `FORCE ROW LEVEL SECURITY`, então um `DELETE` sem a
+empresa declarada apaga zero linha e o `COMMIT` passa como se tivesse funcionado
+— por isso o script declara a empresa pelo ponto único
+(`src/core/tenancy/contexto.ts`). Nenhuma FK para `tenants` cascateia (todas são
+`NO ACTION`), o que faz a empresa só cair depois dos filhos.
 
-O `BEGIN`/`COMMIT` é o que garante tudo-ou-nada: erro no meio aborta a
-transação e o `COMMIT` vira `ROLLBACK`, então não existe meia amostra apagada.
-`ON_ERROR_STOP=1` faz o psql parar no primeiro erro em vez de despejar vinte
-linhas de `current transaction is aborted` por cima da mensagem que interessa.
+Mas **os mestres do grupo são outra história**: `partners` e `products` não têm
+`tenant_id`, e das 28 chaves estrangeiras que apontam para `partners`, **cinco
+são `ON DELETE CASCADE`** — entre elas `partner_tenant`, o vínculo do parceiro
+com a empresa. Ação referencial **não passa pelo RLS**. Se alguém tiver adotado
+um parceiro `DEMO*` numa empresa de verdade, apagá-lo levaria o vínculo dela
+junto, sem erro e sem log. O script tem duas guardas para isso, e as duas
+desfazem a transação inteira:
+
+1. antes de apagar cada mestre marcado, pergunta quem ainda o referencia — se
+   sobrou referência depois de a amostra sair, aquela linha deixou de ser
+   amostra, e ele para dizendo o nome de quem a segura;
+2. tira um censo das empresas reais no começo e confere no fim: empresa real que
+   perca uma linha sequer desfaz tudo. É o que pega a cascata que ninguém previu.
+
+`tests/limpeza-fake.test.ts` exercita as duas contra um banco com a amostra E
+cadastro real ao lado, inclusive o caso do parceiro adotado.
 
 `catalog_lookups` fica de fora **de propósito**: marca, fábrica, setor e cargo
 são cadastro-mestre real da organização, e semear item de mentira ali sujaria a

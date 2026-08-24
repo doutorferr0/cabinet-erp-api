@@ -395,8 +395,12 @@ export const MARCA_FAKE = 'DEMO'
  * admin, a empresa ativa era a de demonstração, e a primeira tela que o dono veria
  * na instalação nova seria dado de mentira. `ZZ-` a manda para o fim da fila sem
  * tirar a marca do code.
+ *
+ * Exportada porque `limpar-fake.ts` procura o alvo por este `code` e por mais nada.
+ * Repetir o literal lá seria duas verdades sobre qual empresa é a de mentira — e a
+ * segunda delas só apareceria errada na hora de apagar o banco do cliente.
  */
-const EMPRESA_FAKE = {
+export const EMPRESA_FAKE = {
   code: `ZZ-${MARCA_FAKE}`,
   name: `[${MARCA_FAKE}] Empresa de demonstração`,
 } as const
