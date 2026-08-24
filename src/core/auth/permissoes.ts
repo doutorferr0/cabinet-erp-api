@@ -39,20 +39,36 @@
  * exija é fantasia de catálogo, e `tests/permissoes.test.ts` reprova quem
  * acrescentar uma.
  *
- * ## `venda:ver-margem` também não está, e foi MEDIDO
+ * ## `venda:ver-margem` também não está, e a medição agora é uma GUARDA
  *
  * Ela é a primeira linha de `SisPermissaoEspecial` no legado ("mostrar margem de
- * lucro por venda") e não entra porque não há o que esconder: o
- * `contracts/openapi-v1.json` de hoje não declara margem NEM custo em schema
- * nenhum — a única ocorrência de `cost` no arquivo inteiro está numa frase de
- * descrição da obra. Um checkbox "ver margem" que não apaga campo nenhum da
- * resposta é pior que a ausência dele: quem o desmarcasse ficaria achando que
- * fechou alguma coisa. Ela nasce junto do campo, como toda permissão daqui.
+ * lucro por venda") e não entra porque não há o que esconder: o contrato não
+ * declara margem nem custo em resposta de VENDA. Um checkbox "ver margem" que
+ * não apaga campo nenhum da resposta é pior que a ausência dele — quem o
+ * desmarcasse ficaria achando que fechou alguma coisa. Ela nasce junto do campo,
+ * como toda permissão daqui.
  *
- * O mesmo vale para as outras quatro exceções do legado (limites de compra do
- * cliente, repreçamento do orçamento, quantidade sugerida de compra, quitar
- * conta pelo módulo de venda) — sem coluna e sem rota. O inventário com o motivo
- * de cada uma está em `src/modules/orcamento/especiais.ts`.
+ * **Este parágrafo já mentiu uma vez, e é por isso que ele encolheu.** Ele
+ * afirmava "a única ocorrência de `cost` no arquivo inteiro está numa frase de
+ * descrição da obra". Era verdade quando foi escrito e deixou de ser sem uma
+ * linha daqui mudar: o contrato passou a publicar `unitCostCents` em
+ * `PurchaseOrderItemDto` e `PurchaseOrderItemWriteRequest`. A conclusão continua
+ * certa (custo de COMPRA não é margem de VENDA), mas a medição que a sustentava
+ * virou falsa e nada ficou vermelho — que é como uma afirmação de ausência
+ * morre: em silêncio.
+ *
+ * A contagem saiu daqui e virou sonda escopada em
+ * `tests/excecoes-do-legado.test.ts`, que varre o `openapi-v1.json` procurando
+ * margem/custo em schema cujo nome começa com `Quote` ou `Order`. Enquanto não
+ * achar, este "ainda não" continua verdadeiro; no dia em que o front publicar o
+ * campo, o teste fica vermelho pedindo a decisão em vez de deixá-la envelhecer
+ * num comentário.
+ *
+ * O mesmo vale, com sonda própria e pelo mesmo motivo, para as outras quatro
+ * exceções do legado (limites de compra do cliente, repreçamento do orçamento,
+ * quantidade sugerida de compra, quitar conta pelo módulo de venda) — sem coluna
+ * e sem rota. O inventário com o motivo de cada uma está em
+ * `src/modules/orcamento/especiais.ts`; o que DATA cada motivo é a guarda.
  *
  * **`depositos:gerenciar` estava nesta lista e saiu dela**: a api#79 fase 2
  * trouxe `/api/stock-locations`, e com o caminho a permissão deixou de ser
