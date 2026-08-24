@@ -742,6 +742,102 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.origens).not.toContain(daAbacaxi.pedido)
   })
 
+  it('o CRÉDITO do cliente não atravessa — o MESMO CNPJ tem duas contas', async () => {
+    // A `0077`, e este é o caso mais grave da bateria inteira porque o que vaza
+    // é DINHEIRO com dono.
+    //
+    // O cadastro de parceiro é da ORGANIZAÇÃO desde a `0005`: o mesmo CNPJ é
+    // cliente das duas empresas do grupo. É de propósito que as duas linhas
+    // abaixo usem o MESMO `customer_id` — é assim na vida real, e é a única
+    // forma de provar que o recorte é por EMPRESA e não por cliente.
+    //
+    // Se ele falhar, o saldo não fica "visível a mais": ele fica SOMADO. A
+    // devolução feita na Abacaxi passaria a poder pagar a venda da Uva, e o dono
+    // da Uva estaria pagando a peça que a Abacaxi recebeu de volta — com o razão
+    // registrando tudo direitinho, porque nenhuma das duas linhas está errada
+    // sozinha.
+    const { abacaxi, uva, parceiroAbacaxi } = banco.cenario
+    const naAbacaxiId = await creditoDeTeste(abacaxi, parceiroAbacaxi, 10_000)
+    const naUvaId = await creditoDeTeste(uva, parceiroAbacaxi, 70_000)
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const lancamentos = await cliente.query<{ id: string }>('SELECT id FROM customer_credits')
+        const somado = await cliente.query<{ saldo: string }>(
+          `SELECT COALESCE(SUM(amount_cents), 0) AS saldo FROM customer_credits
+            WHERE customer_id = $1`,
+          [parceiroAbacaxi],
+        )
+        return {
+          ids: lancamentos.rows.map((r) => r.id),
+          saldo: Number(somado.rows[0]?.saldo ?? 0),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo: cada uma vê o lançamento dela.
+    expect(naAbacaxi.ids).toContain(naAbacaxiId)
+    expect(naUva.ids).toContain(naUvaId)
+
+    // Negativo: e só isso.
+    expect(naAbacaxi.ids).not.toContain(naUvaId)
+    expect(naUva.ids).not.toContain(naAbacaxiId)
+
+    // **E a SOMA é o que importa**, porque é ela que a aplicação usa para
+    // decidir o abate. Conferir só a lista de ids deixaria passar um recorte que
+    // vaza no agregado — e é o agregado que vira "pode gastar".
+    expect(naAbacaxi.saldo).toBe(10_000)
+    expect(naUva.saldo).toBe(70_000)
+  })
+
+  it('a COMPLEMENTAÇÃO não atravessa — cabeçalho e grade', async () => {
+    // A `0077`. Como a devolução, ela aponta para uma VENDA — então a lista de
+    // `order_id` dela é a lista de entregas que deram errado na empresa ao lado,
+    // e o `unit_cost_cents` da grade é o CUSTO da peça da vizinha, que é o
+    // número que ela mais esconde.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await complementacaoDeTeste(abacaxi, 'Complementação da Abacaxi')
+    const daUva = await complementacaoDeTeste(uva, 'Complementação da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const documentos = await cliente.query<{ id: string; order_id: string }>(
+          'SELECT id, order_id FROM sales_complements',
+        )
+        const itens = await cliente.query<{ complement_id: string; unit_cost_cents: string }>(
+          'SELECT complement_id, unit_cost_cents FROM sales_complement_items',
+        )
+        return {
+          documentos: documentos.rows.map((r) => r.id),
+          origens: documentos.rows.map((r) => r.order_id),
+          itens: itens.rows.map((r) => r.complement_id),
+          custos: itens.rows.map((r) => Number(r.unit_cost_cents)),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro.
+    expect(naAbacaxi.documentos).toContain(daAbacaxi.complementacao)
+    expect(naAbacaxi.itens).toContain(daAbacaxi.complementacao)
+    expect(naAbacaxi.origens).toContain(daAbacaxi.pedido)
+    expect(naAbacaxi.custos).toContain(1_111)
+    expect(naUva.documentos).toContain(daUva.complementacao)
+    expect(naUva.custos).toContain(2_222)
+
+    // Negativo: e só isso — inclusive a venda de origem e o custo.
+    expect(naAbacaxi.documentos).not.toContain(daUva.complementacao)
+    expect(naAbacaxi.itens).not.toContain(daUva.complementacao)
+    expect(naAbacaxi.origens).not.toContain(daUva.pedido)
+    expect(naAbacaxi.custos).not.toContain(2_222)
+    expect(naUva.documentos).not.toContain(daAbacaxi.complementacao)
+    expect(naUva.origens).not.toContain(daAbacaxi.pedido)
+    expect(naUva.custos).not.toContain(1_111)
+  })
+
   it('a REGRA FISCAL não atravessa, e o CFOP é compartilhado de propósito', async () => {
     // O par da `0073`, e ele mede duas coisas opostas de uma vez.
     //
@@ -1952,6 +2048,43 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(noItem.code).toBe('23503')
     expect(noItem.message).toContain('fk_sales_return_items_return')
+  })
+
+  it('complementação não nasce sobre a VENDA da vizinha, e item não pende do documento dela', async () => {
+    // Os dois degraus da `0077`, pelo mesmo motivo dos da `0063`: o erro que
+    // passa em revisão é UMA das duas chaves ter esquecido o `tenant_id`.
+    //
+    // Aqui o primeiro degrau é pior que o da devolução. A complementação SAI
+    // estoque: a uva registrando complementação sobre a venda da abacaxi
+    // mandaria peça de graça por causa de uma entrega que não é dela, e o
+    // prejuízo apareceria no custo da uva sem nenhum documento dela explicando.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await complementacaoDeTeste(abacaxi, 'Alvo da vizinha')
+
+    const noCabecalho = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO sales_complements (tenant_id, order_id, customer_id, customer_name)
+           VALUES ($1, $2, $3, 'Cliente intruso')`,
+          [uva, daAbacaxi.pedido, banco.cenario.parceiroUva],
+        )
+      }),
+    )
+    expect(noCabecalho.code).toBe('23503')
+    expect(noCabecalho.message).toContain('fk_sales_complements_order')
+
+    const noItem = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO sales_complement_items (tenant_id, complement_id, line_number,
+                                               description, quantity)
+           VALUES ($1, $2, 9, 'Peça intrusa', 1)`,
+          [uva, daAbacaxi.complementacao],
+        )
+      }),
+    )
+    expect(noItem.code).toBe('23503')
+    expect(noItem.message).toContain('fk_sales_complement_items_complement')
   })
 
   it('linha de serviço NÃO pende do CADASTRO de outra empresa — a FK composta', async () => {
@@ -3438,6 +3571,62 @@ async function devolucaoDeTeste(
       [empresa, devolucao],
     )
     return { devolucao, pedido }
+  })
+}
+
+/**
+ * Um lançamento no razão de crédito (`0077`), semeado pelo DONO.
+ *
+ * Só o CRÉDITO, e nunca um débito: o caso confere a SOMA, e semear os dois
+ * lados faria a soma esperada depender da ordem em que os `INSERT` rodaram.
+ */
+async function creditoDeTeste(
+  empresa: string,
+  cliente: string,
+  valorCents: number,
+): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (conexao) => {
+    const { rows } = await conexao.query<{ id: string }>(
+      `INSERT INTO customer_credits (tenant_id, customer_id, entry_type, amount_cents,
+                                     source_type, created_by)
+       VALUES ($1, $2, 'credit', $3, 'manual', $4) RETURNING id`,
+      [empresa, cliente, valorCents, banco.cenario.funcionario],
+    )
+    return rows[0]?.id as string
+  })
+}
+
+/**
+ * Uma complementação completa (`0077`): cabeçalho apontando para a venda e uma
+ * linha com CUSTO. As duas tabelas de uma vez, porque o caso mede o recorte das
+ * duas — semear só o cabeçalho deixaria a grade na lista da prova negativa sem
+ * nunca ter ficado vermelha por si.
+ *
+ * O custo é distinto por empresa (1.111 × 2.222) de propósito: é o número que a
+ * empresa mais esconde, e um valor igual nos dois lados faria o `not.toContain`
+ * passar por coincidência.
+ */
+async function complementacaoDeTeste(
+  empresa: string,
+  obra: string,
+): Promise<{ complementacao: string; pedido: string }> {
+  const { pedido } = await pedidoDeTeste(empresa, obra)
+  const custo = empresa === banco.cenario.abacaxi ? 1_111 : 2_222
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO sales_complements (tenant_id, order_id, customer_id, customer_name)
+       VALUES ($1, $2, $3, 'Cliente de Teste') RETURNING id`,
+      [empresa, pedido, banco.cenario.parceiroAbacaxi],
+    )
+    const complementacao = rows[0]?.id as string
+    await cliente.query(
+      `INSERT INTO sales_complement_items (tenant_id, complement_id, line_number,
+                                           order_line_number, description, quantity,
+                                           unit_cost_cents)
+       VALUES ($1, $2, 1, 1, 'Peça complementada', 1, $3)`,
+      [empresa, complementacao, custo],
+    )
+    return { complementacao, pedido }
   })
 }
 

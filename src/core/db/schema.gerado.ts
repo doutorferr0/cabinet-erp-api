@@ -110,6 +110,14 @@ export const financial_receivable_number_seq = pgSequence('financial_receivable_
   cache: '1',
   cycle: false,
 })
+export const sales_complement_number_seq = pgSequence('sales_complement_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
 
 export const schema_migrations = pgTable('schema_migrations', {
   versao: text().primaryKey().notNull(),
@@ -1753,11 +1761,6 @@ export const payment_term_group_adjustments = pgTable(
   },
   (table) => [
     foreignKey({
-      columns: [table.tenant_id, table.payment_term_id],
-      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
-      name: 'fk_payment_term_group_adjustments_term',
-    }).onDelete('cascade'),
-    foreignKey({
       columns: [table.tenant_id],
       foreignColumns: [tenants.id],
       name: 'payment_term_group_adjustments_tenant_id_fkey',
@@ -1767,6 +1770,11 @@ export const payment_term_group_adjustments = pgTable(
       foreignColumns: [catalog_lookups.id],
       name: 'payment_term_group_adjustments_product_group_id_fkey',
     }),
+    foreignKey({
+      columns: [table.tenant_id, table.payment_term_id],
+      foreignColumns: [payment_terms.id, payment_terms.tenant_id],
+      name: 'fk_payment_term_group_adjustments_term',
+    }).onDelete('cascade'),
     primaryKey({
       columns: [table.tenant_id, table.payment_term_id, table.product_group_id],
       name: 'pk_payment_term_group_adjustments',
@@ -3054,7 +3062,7 @@ export const stock_movements = pgTable(
     ),
     check(
       'ck_stock_movements_source_type',
-      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale'::character varying, 'purchase'::character varying, 'transfer'::character varying, 'return'::character varying, 'inventory'::character varying, 'demo'::character varying, 'adjustment'::character varying, 'requisition'::character varying])::text[])`,
+      sql`(source_type)::text = ANY ((ARRAY['manual'::character varying, 'sale'::character varying, 'purchase'::character varying, 'transfer'::character varying, 'return'::character varying, 'inventory'::character varying, 'demo'::character varying, 'adjustment'::character varying, 'requisition'::character varying, 'complement'::character varying])::text[])`,
     ),
   ],
 )
@@ -3148,6 +3156,78 @@ export const payment_modes = pgTable(
     check(
       'ck_payment_modes_dia',
       sql`(fixed_day IS NULL) OR ((fixed_day >= 1) AND (fixed_day <= 31))`,
+    ),
+  ],
+)
+
+export const customer_credits = pgTable(
+  'customer_credits',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    customer_id: uuid().notNull(),
+    entry_type: varchar({ length: 10 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    amount_cents: bigint({ mode: 'number' }).notNull(),
+    source_type: varchar({ length: 20 }).notNull(),
+    source_id: uuid(),
+    issued_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    notes: text(),
+    created_by: uuid().notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_customer_credits_tenant_customer').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.customer_id.asc().nullsLast().op('timestamptz_ops'),
+      table.issued_at.desc().nullsFirst().op('timestamptz_ops'),
+    ),
+    index('ix_customer_credits_tenant_origem')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.source_type.asc().nullsLast().op('text_ops'),
+        table.source_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(source_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'customer_credits_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.customer_id],
+      foreignColumns: [partners.id],
+      name: 'customer_credits_customer_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.created_by],
+      foreignColumns: [employees.id],
+      name: 'customer_credits_created_by_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_customer_credits' }),
+    pgPolicy('customer_credits_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('customer_credits_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('customer_credits_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('customer_credits_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_customer_credits_entry_type',
+      sql`(entry_type)::text = ANY ((ARRAY['credit'::character varying, 'debit'::character varying])::text[])`,
+    ),
+    check('ck_customer_credits_valor_positivo', sql`amount_cents > 0`),
+    check(
+      'ck_customer_credits_source_type',
+      sql`(source_type)::text = ANY ((ARRAY['sales_return'::character varying, 'sales_order'::character varying, 'manual'::character varying])::text[])`,
+    ),
+    check(
+      'ck_customer_credits_vinculo_completo',
+      sql`((source_type)::text = 'manual'::text) = (source_id IS NULL)`,
     ),
   ],
 )
@@ -3735,6 +3815,80 @@ export const financial_settlements = pgTable(
   ],
 )
 
+export const sales_complements = pgTable(
+  'sales_complements',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    number: bigint({ mode: 'number' })
+      .default(sql`nextval('sales_complement_number_seq'::regclass)`)
+      .notNull(),
+    order_id: uuid().notNull(),
+    customer_id: uuid().notNull(),
+    customer_name: varchar({ length: 160 }).notNull(),
+    issued_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    description: varchar({ length: 100 }),
+    notes: text(),
+    status: varchar({ length: 10 }).default('active').notNull(),
+    reason_id: uuid(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_sales_complements_tenant_customer').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.customer_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_sales_complements_tenant_number').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.number.desc().nullsFirst().op('int8_ops'),
+    ),
+    index('ix_sales_complements_tenant_order').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.order_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'sales_complements_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.customer_id],
+      foreignColumns: [partners.id],
+      name: 'sales_complements_customer_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.reason_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'sales_complements_reason_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_sales_complements_order',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_sales_complements' }),
+    unique('uq_sales_complements_number').on(table.number),
+    pgPolicy('sales_complements_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('sales_complements_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('sales_complements_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('sales_complements_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_sales_complements_status',
+      sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
+    ),
+  ],
+)
+
 export const quote_service_items = pgTable(
   'quote_service_items',
   {
@@ -3966,6 +4120,82 @@ export const goods_receipts = pgTable(
     check(
       'ck_goods_receipts_lancado',
       sql`((status)::text = 'posted'::text) = (posted_at IS NOT NULL)`,
+    ),
+  ],
+)
+
+export const sales_complement_items = pgTable(
+  'sales_complement_items',
+  {
+    tenant_id: uuid().notNull(),
+    complement_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    order_line_number: integer(),
+    variant_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    finish: varchar({ length: 60 }),
+    size: varchar({ length: 60 }),
+    unit: varchar({ length: 20 }),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_cost_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    stock_exit_by: uuid(),
+    stock_exit_at: timestamp({ withTimezone: true, mode: 'string' }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_sales_complement_items_sem_saida')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.complement_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(stock_exit_at IS NULL)`),
+    index('ix_sales_complement_items_tenant_variant')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.variant_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(variant_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'sales_complement_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'sales_complement_items_variant_id_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.stock_exit_by],
+      foreignColumns: [employees.id],
+      name: 'sales_complement_items_stock_exit_by_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.complement_id],
+      foreignColumns: [sales_complements.id, sales_complements.tenant_id],
+      name: 'fk_sales_complement_items_complement',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.complement_id, table.line_number],
+      name: 'pk_sales_complement_items',
+    }),
+    pgPolicy('sales_complement_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('sales_complement_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('sales_complement_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('sales_complement_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_sales_complement_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check('ck_sales_complement_items_custo_nao_negativo', sql`unit_cost_cents >= 0`),
+    check(
+      'ck_sales_complement_items_carimbo_completo',
+      sql`(stock_exit_by IS NULL) = (stock_exit_at IS NULL)`,
     ),
   ],
 )

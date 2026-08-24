@@ -285,6 +285,21 @@ export const TABELAS_POR_EMPRESA = [
   'cash_transfers',
   'treasury_closings',
   'cash_movements',
+  // O ciclo pós-entrega se fecha (`0077`). As três levam `tenant_id` na PK, e
+  // `customer_credits` é a que mais precisa dela: crédito é DINHEIRO do cliente
+  // numa empresa, e o mesmo CNPJ é cliente de duas. Saldo que atravessasse a
+  // fronteira deixaria a devolução feita na Vertz abater venda da Via HF — e o
+  // dono da Via HF pagaria a peça que a Vertz recebeu de volta.
+  //
+  // `sales_complements` leva FK COMPOSTA para `orders`; `sales_complement_items`
+  // leva para `sales_complements`. `customer_credits` não leva nenhuma composta,
+  // e é medição e não esquecimento: o vínculo dela é POLIMÓRFICO
+  // (`source_type`/`source_id`), aponta para tabelas diferentes conforme o tipo,
+  // e não há chave estrangeira que faça isso — mesma forma de `stock_movements`
+  // desde a `0035`.
+  'customer_credits',
+  'sales_complements',
+  'sales_complement_items',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
