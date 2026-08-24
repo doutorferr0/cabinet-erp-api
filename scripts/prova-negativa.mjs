@@ -366,6 +366,21 @@ const MODOS = [
   // política — que é exatamente o que a sabotagem desliga.
   //
   // O par saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma.
+  // **Re-medido em 24/08/2026 com a `0077`** (crédito do cliente e
+  // complementação), no rebase sobre a `main` que já tem a `0080`: PISO_A_MEDIR.
+  //
+  // Três casos novos e a assimetria de sempre — sobe o piso só o que depende do
+  // RECORTE:
+  //
+  //   - o crédito que não atravessa e a complementação que não atravessa caem
+  //     sob sabotagem: quem os recusa é a política;
+  //   - a complementação que não nasce sobre a venda da vizinha NÃO cai, porque
+  //     quem a recusa é a chave composta, e integridade referencial ignora
+  //     política.
+  //
+  // O caso do crédito é o que mais custaria perder: o que ele mede não é linha
+  // visível a mais, é saldo SOMADO — a devolução de uma empresa passando a poder
+  // pagar a venda da outra, com o razão registrando tudo direitinho.
   { modo: 'rls-off', piso: 62 },
   { modo: 'sem-force', piso: 88 },
 ]

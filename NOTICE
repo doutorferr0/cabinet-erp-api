@@ -58,6 +58,17 @@ Usado em: `partners`, `partner_tenant` (padrão Party/Role — um cadastro, N pa
           devolução é DOCUMENTO próprio, e o motivo mora no ITEM; aqui SEM a
           máquina de estados `statusId` e SEM `ReturnItemResponse`, porque quem
           diz que a peça voltou de fato é o carimbo de entrada no estoque)
+          `customer_credits` (FinAccount/FinAccountTrans — o crédito do cliente é
+          um RAZÃO de lançamentos datados e tipados, cada um apontando o
+          documento que o causou, e estorno é lançamento contrário e não correção
+          da linha; aqui SEM a `FinAccount` como conta própria carregando
+          `actualBalance`/`availableBalance` ARMAZENADOS — saldo é sempre `SUM`,
+          e conta do cliente não é entidade, é o `customer_id` na linha)
+          `sales_complements`, `sales_complement_items` (ItemIssuance — a saída
+          de estoque referencia a LINHA do pedido que a motivou, e não só o
+          pedido; aqui é DOCUMENTO próprio com cabeçalho, motivo e cancelamento,
+          porque a complementação é excepcional, e SEM `inventoryItemId`, já que
+          o Cabinet não individualiza a peça em estoque)
           `document_types` (InvoiceType — a espécie do documento é linha de
           cadastro, não enum no título; aqui SEM a auto-hierarquia de
           `parentTypeId`)

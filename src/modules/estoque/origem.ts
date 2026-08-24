@@ -51,6 +51,16 @@ export const ORIGENS_COM_DOCUMENTO = [
   // Consumo INTERNO — a peça que a empresa gasta em vez de vender. Separada de
   // `sale` de propósito: junta, ela entraria em todo relatório de faturamento.
   'requisition',
+  // A COMPLEMENTAÇÃO (`0076`) — a peça mandada de graça para consertar uma
+  // entrega, sem venda nova. Separada de `sale` porque nada é cobrado: junta,
+  // ela entraria em todo relatório de faturamento como receita que ninguém
+  // recebeu, e a margem apareceria boa demais.
+  //
+  // E separada de `requisition` porque consumo interno é peça que a empresa
+  // GASTA, e esta a empresa ENTREGA — o cliente fica com ela. Estornar uma
+  // complementação procurando por `requisition` acharia também a amostra e o
+  // material de obra própria.
+  'complement',
 ] as const
 
 export type OrigemComDocumento = (typeof ORIGENS_COM_DOCUMENTO)[number]
