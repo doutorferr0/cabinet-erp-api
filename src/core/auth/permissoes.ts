@@ -145,10 +145,27 @@ export const PERMISSOES = [
   //
   // Nenhum template de fábrica a concede. `Proprietário` e `Administrador`
   // alcançam por `grants_all`, e `Operação completa` vende sem renegociar com o
-  // fornecedor. Conceder a um template exigiria migração dando poder novo a todo
-  // `operator-full` de produção — e isso não é efeito colateral de implementar
-  // handler.
+  // fornecedor.
   'custo:gerenciar',
+  // A LIBERAÇÃO do pedido para o galpão (`/api/orders/{id}/items/{n}/release`).
+  // Nasce com o caminho que a exige, como `depositos:gerenciar` nasceu com
+  // `/api/stock-locations` — até a FASE A do contrato ela teria sido fantasia de
+  // catálogo, e este arquivo fecha por escrito que isso não entra.
+  //
+  // **É a ÚNICA da escada, e a assimetria é a decisão.** Separar e entregar não
+  // pedem permissão nenhuma: são execução do que já foi autorizado, e o gate
+  // delas é o CHECK monótono da `0062`, que não depende de papel — quem pula a
+  // liberação não separa, nem sendo dono. Pedir permissão para separar poria o
+  // conferente do galpão dependendo de um `admin` para fazer o trabalho dele,
+  // enquanto o ato que COMPROMETE a peça (reservar saldo, prometer ao cliente)
+  // seguia aberto. No legado é o mesmo desenho: `FrmLiberarProdutos` é a tela
+  // com permissão, e a separação acontece na conferência.
+  //
+  // Nenhum template de fábrica a concede, pelo critério de `depositos:gerenciar`
+  // e `pagamento:gerenciar`: `Proprietário` e `Administrador` alcançam por
+  // `grants_all`, e conceder a `Operação completa` seria dar poder novo a todo
+  // operador já existente — efeito que implementar handler não pode ter.
+  'venda:liberar-entrega',
   // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
   // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
   // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.

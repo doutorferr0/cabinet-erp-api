@@ -43,6 +43,28 @@ const SENHA = 'senha-de-teste-123'
 type Papel = (typeof TEMPLATES)[number]['slug']
 const PAPEIS = TEMPLATES.map((template) => template.slug)
 
+/**
+ * O caminho do CONTRATO na forma que o Fastify usa — e a conversão não é
+ * cosmética.
+ *
+ * `classificar` é chamada pela borda com `req.routeOptions.url`, que é
+ * `/api/orders/:id/...`. A matriz, portanto, está nessa forma. Esta guarda varre
+ * o contrato, que escreve `/api/orders/{id}/...`.
+ *
+ * Enquanto nenhuma linha da matriz teve parâmetro, as duas formas coincidiram e a
+ * diferença não tinha como aparecer. A primeira que teve foi a liberação de
+ * entrega (G4), e sem esta conversão a guarda ficaria VERDE sobre uma linha que
+ * nunca casa em produção: o caminho cairia no prefixo `/api/orders` e a
+ * permissão `venda:liberar-entrega` viraria gate decorativo, exigida por uma
+ * linha que o `find` nunca alcança.
+ *
+ * `tests/auditoria.test.ts` já convertia, pelo mesmo motivo e há mais tempo —
+ * `ENTIDADES` sempre teve caminho com parâmetro.
+ */
+function comoFastify(caminho: string): string {
+  return caminho.replace(/\{(\w+)\}/g, ':$1')
+}
+
 // --- 0. a matriz cobre o contrato (sem banco) ----------------------------------
 
 describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', () => {
@@ -55,6 +77,7 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
 
     const semLinha = Object.keys(contrato.paths)
       .filter((caminho) => caminho.startsWith('/api'))
+      .map(comoFastify)
       .filter((caminho) => !temLinhaNaMatriz(caminho))
 
     expect(semLinha).toEqual([])
@@ -65,7 +88,8 @@ describe('0. a matriz de papéis cobre todo caminho de domínio do contrato', ()
       await readFile(path.resolve(import.meta.dirname, '../contracts/openapi-v1.json'), 'utf8'),
     ) as { paths: Record<string, unknown> }
 
-    for (const caminho of Object.keys(contrato.paths)) {
+    for (const bruto of Object.keys(contrato.paths)) {
+      const caminho = comoFastify(bruto)
       const exigencia = classificar(caminho)
       if (caminho.startsWith('/api')) {
         expect(exigencia.dominio, caminho).toBe(true)
@@ -398,6 +422,9 @@ function escrever(cookie: string, url: string, payload: unknown) {
   return app.inject({ method: 'POST', url, headers: { cookie }, payload: payload as never })
 }
 
+/** Um id bem formado que não existe — para medir POLÍTICA sem semear documento. */
+const ID_INEXISTENTE = '00000000-0000-0000-0000-000000000000'
+
 /** O 403 de papel, distinguível por código e não por texto. */
 function esperarRecusaPorPapel(resposta: { statusCode: number; json: () => never; body: string }) {
   expect(resposta.statusCode, resposta.body).toBe(403)
@@ -477,6 +504,40 @@ describe('3. `operator-full` alcança o catálogo e para no colaborador', () => 
     esperarRecusaPorPapel(
       await escrever(cookieDoPapel('operator-full'), '/api/employees', colaborador()),
     )
+  })
+
+  /**
+   * A ASSIMETRIA DA ESCADA FÍSICA (G4), medida nos dois lados.
+   *
+   * Liberar exige `venda:liberar-entrega`, que nenhum template de fábrica
+   * concede; separar não exige nada além de `pedidos:editar`. Um caso só não
+   * prova isso: recusar a liberação é compatível com "recusa as duas", que seria
+   * a expedição inteira parada esperando um `admin`. É o par que fixa a decisão.
+   *
+   * **Os dois usam id inexistente de propósito.** A borda decide o acesso no
+   * `preHandler`, antes do handler tocar o banco, então o 403 por papel sai sem
+   * pedido nenhum. O lado positivo se afirma pela NEGATIVA — "não é 403 por
+   * papel" —, e não por um status fixo: o que vem depois (404 do pedido que não
+   * existe) é assunto do handler, e prendê-lo aqui faria este caso reprovar no
+   * dia em que aquela recusa mudasse de código sem a política ter mudado.
+   */
+  it('NÃO libera peça para o galpão — `venda:liberar-entrega` não é de fábrica', async () => {
+    esperarRecusaPorPapel(
+      await escrever(
+        cookieDoPapel('operator-full'),
+        `/api/orders/${ID_INEXISTENTE}/items/1/release`,
+        { quantity: 1 },
+      ),
+    )
+  })
+
+  it('SEPARA — o gate da separação é o CHECK monótono, não o papel', async () => {
+    const r = await escrever(
+      cookieDoPapel('operator-full'),
+      `/api/orders/${ID_INEXISTENTE}/items/1/pick`,
+      { quantity: 1 },
+    )
+    expect(r.statusCode, r.body).not.toBe(403)
   })
 })
 

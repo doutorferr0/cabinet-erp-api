@@ -103,74 +103,61 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
-  ListGoodsReceipts:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  CreateGoodsReceipt:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  GetGoodsReceipt:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  UpdateGoodsReceipt:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
   CheckGoodsReceipt:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  PostGoodsReceipt:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  GetOrderFulfillment:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  ReleaseOrderItem:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  PickOrderItem:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  ListPickingQueue:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  ListDeliveries:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  CreateDelivery:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  GetDelivery:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  AddDeliveryItem:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  CloseDelivery:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  CancelDelivery:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  ListPriceIndexes:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  CreateGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   CreatePriceIndex:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
-  UpdatePriceIndex:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  GetGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListGoodsReceipts:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListPriceIndexes:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   ListVariantTablePrices:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  PostGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   ReplaceVariantTablePrices:
-    'o contrato do front publicou recebimento (G3), separacao/entrega (G4) e o INDICE de preco (a metade VENDA do G9) enquanto esta PR estava aberta; quem sincroniza paga a declaracao. Donos: api#122 (G3), api#120 (G4) e a metade VENDA da api#114.',
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  UpdateGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  UpdatePriceIndex:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+
   ListOrderParticipants:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ReplaceOrderParticipants:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListEmployeeCommissionTiers:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ReplaceEmployeeCommissionTiers:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListPartnerCommissionTiers:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ReplacePartnerCommissionTiers:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListTechnicalReserves:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   CreateTechnicalReserve:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   CancelTechnicalReserve:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   GetCommissionEarnings:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListCommissionClosings:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   CreateCommissionClosing:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListCommissionClosingEntries:
-    'o contrato do front publicou comissoes e reserva tecnica depois da web#335; as tabelas existem desde a 0044 e os handlers sao do trilho G8. Dono: api#118.',
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   CreatePurchaseRequest:
@@ -414,6 +401,31 @@ function exemploDe(
   }
 }
 
+/**
+ * O caminho com cada `{param}` trocado por um valor DO TIPO que ele declara.
+ *
+ * Trocar tudo por uuid funcionou enquanto todo parâmetro de caminho era um id.
+ * A Fase A do G4 publicou o primeiro que não é — `{lineNumber}`, `integer` — e a
+ * sonda passou a receber **400 na validação de schema, antes do handler**. O
+ * efeito é o que este arquivo inteiro existe para impedir: um 400 na frente
+ * esconde o 501 atrás, e a operação parece alcançada quando não é.
+ *
+ * Reusa `exemploDe`, que já sabe ler `type`/`format`/`enum` — o mesmo gerador do
+ * corpo e da query. Parâmetro sem schema declarado continua caindo no uuid, que
+ * é o caso da esmagadora maioria.
+ */
+function caminhoPreenchido(
+  contrato: Contrato,
+  caminho: string,
+  parametros: readonly Parametro[],
+): string {
+  return caminho.replace(/\{([^}]+)\}/g, (_inteiro, nome: string) => {
+    const declarado = parametros.find((p) => p.in === 'path' && p.name === nome)
+    if (declarado?.schema === undefined) return ID_INEXISTENTE
+    return encodeURIComponent(String(exemploDe(contrato, declarado.schema)))
+  })
+}
+
 /** Toda operação declarada, já com URL e corpo prontos para a sonda. */
 function operacoesDoContrato(contrato: Contrato): Operacao[] {
   return Object.entries(contrato.paths).flatMap(([caminho, item]) =>
@@ -434,18 +446,8 @@ function operacoesDoContrato(contrato: Contrato): Operacao[] {
         metodo,
         operationId: op.operationId ?? `${metodo.toUpperCase()} ${caminho}`,
         url:
-          // **Cada `{param}` sai do SCHEMA dele, não de um uuid para todos.**
-          // Trocar tudo por uuid funcionou enquanto todo parâmetro de caminho era
-          // uuid; a `web#338` publicou `/api/orders/{id}/items/{lineNumber}/pick`,
-          // onde `lineNumber` é `integer`, e o uuid passou a morrer com 400 na
-          // validação de schema — ANTES do handler. A sonda ficava cega
-          // exatamente como o cabeçalho deste arquivo avisa: 400 esconde 501.
-          caminho.replace(/\{([^}]+)\}/g, (_, nome: string) => {
-            const p = parametros.find((x) => x.in === 'path' && x.name === nome)
-            return encodeURIComponent(
-              String(p === undefined ? ID_INEXISTENTE : exemploDe(contrato, p.schema)),
-            )
-          }) + (busca.length ? `?${busca.join('&')}` : ''),
+          caminhoPreenchido(contrato, caminho, parametros) +
+          (busca.length ? `?${busca.join('&')}` : ''),
         payload: esquemaDoCorpo
           ? (exemploDe(contrato, esquemaDoCorpo) as Record<string, unknown>)
           : undefined,

@@ -49,6 +49,10 @@ import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
 import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
 import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
 import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
+import {
+  CAMPOS_DA_ENTREGA as ENTREGAS,
+  CAMPOS_DA_FILA as FILA_DE_SEPARACAO,
+} from '../src/modules/entrega/consulta.ts'
 import { CAMPOS_DO_DEPOSITO as DEPOSITOS } from '../src/modules/estoque/depositos.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
 import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
@@ -79,12 +83,14 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
   ListCostProfiles: CAMPOS_DO_PERFIL,
+  ListDeliveries: ENTREGAS,
   ListCrmLostReasons: PERDAS,
   ListCrmOpportunities: OPORTUNIDADES,
   ListCrmPipelines: PIPELINES,
   ListEmployees: PESSOAS,
   ListOrders: PEDIDOS,
   ListPartnerContacts: CONTATOS,
+  ListPickingQueue: FILA_DE_SEPARACAO,
   ListPaymentTerms: CONDICOES_DE_PAGAMENTO,
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
@@ -128,28 +134,27 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
  * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
  */
 const AINDA_SEM_WHITELIST: readonly string[] = [
-  // SEGUNDA rodada de divida herdada nesta PR: o front mergeou tres PRs
-  // enquanto o CI rodava — recebimento (G3, api#122), separacao/entrega (G4,
-  // api#120) e o INDICE de preco, que e a metade VENDA do proprio G9 e saiu
-  // por outro assento. Nenhuma tem modulo aqui. Ver a PR para a medicao.
-  'ListGoodsReceipts',
-  'ListPickingQueue',
-  'ListDeliveries',
-  'ListPriceIndexes',
-  // COMISSOES (G8) e RESERVA TECNICA — herdadas do `sync:contract` desta PR,
-  // respondem 501 e nao tem `MapaDeCampos` porque nao ha modulo. Dono: api#118.
-  'ListOrderParticipants',
-  'ListEmployeeCommissionTiers',
-  'ListPartnerCommissionTiers',
-  'ListTechnicalReserves',
-  'GetCommissionEarnings',
-  'ListCommissionClosings',
-  'ListCommissionClosingEntries',
   // Compras (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501.
+  'GetCommissionEarnings',
+  'ListCommissionClosingEntries',
+  'ListCommissionClosings',
+  'ListEmployeeCommissionTiers',
+  'ListOrderParticipants',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
 ]
 
 /**

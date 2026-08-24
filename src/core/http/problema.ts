@@ -107,6 +107,48 @@ export const TIPO = {
    * aquela condição não serve PARA ESTE documento.
    */
   parcelaAbaixoDoMinimo: 'urn:cabinet:erro:parcela-abaixo-do-minimo',
+  /**
+   * As TRÊS recusas da escada física, e são três porque são três ações
+   * diferentes na tela.
+   *
+   * `liberacao-acima-do-vendido` não tem ação — o operador digitou o número
+   * errado, e a tela corrige o campo. `separacao-sem-liberacao` tem `liberar`.
+   * `entrega-sem-separacao` tem `separar`. Um 409 genérico em cima das três
+   * mandaria o operador descobrir qual degrau travou lendo a frase, que é
+   * exatamente o que este vocabulário existe para impedir — e a frase muda na
+   * primeira revisão de redação.
+   *
+   * O TETO das três é o mesmo CHECK (`ck_order_items_fisico_monotono`), e é ele
+   * quem manda: estas URNs dizem qual dos quatro degraus a conta bateu, não
+   * substituem a garantia.
+   */
+  liberacaoAcimaDoVendido: 'urn:cabinet:erro:liberacao-acima-do-vendido',
+  separacaoSemLiberacao: 'urn:cabinet:erro:separacao-sem-liberacao',
+  entregaSemSeparacao: 'urn:cabinet:erro:entrega-sem-separacao',
+  /**
+   * Romaneio que não está `open` — fechado ou cancelado, e nos dois casos a
+   * porta está trancada pelo mesmo motivo formal: o documento saiu do estado em
+   * que recebe item.
+   *
+   * **Uma URN para os dois estados, e não duas**, porque a tela faz a MESMA
+   * coisa: abrir outro romaneio. Distinguir "fechado" de "cancelado" é
+   * informação de leitura, e ela viaja em `status` do próprio recurso — que a
+   * tela já tem na mão quando mostra o erro.
+   */
+  entregaFechada: 'urn:cabinet:erro:entrega-fechada',
+  /**
+   * Fechar romaneio sem um item lançado. URN própria porque a saída é a oposta
+   * da que o operador tentou: quem não saiu se CANCELA, não se fecha. Sem o
+   * discriminador, "conflito" no botão Fechar sugere tentar de novo.
+   */
+  entregaVazia: 'urn:cabinet:erro:entrega-vazia',
+  /**
+   * Lançar item de um pedido no romaneio de outro. Acontece de verdade: a
+   * expedição tem vários romaneios abertos ao mesmo tempo, e o id certo é o do
+   * pedido que está na tela. A tela troca o romaneio; um 409 sem nome a faria
+   * duvidar da quantidade.
+   */
+  entregaDeOutroPedido: 'urn:cabinet:erro:entrega-de-outro-pedido',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
   senhaFraca: 'urn:cabinet:erro:senha-fraca',
@@ -155,6 +197,12 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.valorNaoParcelavel]: 'Valor não parcelável',
   [TIPO.parcelasAcimaDoTeto]: 'Parcelas acima do teto',
   [TIPO.parcelaAbaixoDoMinimo]: 'Parcela abaixo do mínimo',
+  [TIPO.liberacaoAcimaDoVendido]: 'Liberação acima do vendido',
+  [TIPO.separacaoSemLiberacao]: 'Separação sem liberação',
+  [TIPO.entregaSemSeparacao]: 'Entrega sem separação',
+  [TIPO.entregaFechada]: 'Entrega fechada',
+  [TIPO.entregaVazia]: 'Entrega vazia',
+  [TIPO.entregaDeOutroPedido]: 'Entrega de outro pedido',
   [TIPO.naoEncontrado]: 'Não encontrado',
   [TIPO.senhaAtualInvalida]: 'Senha atual não confere',
   [TIPO.senhaFraca]: 'Senha fraca',

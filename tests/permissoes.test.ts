@@ -220,26 +220,32 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/purchase-orders',
   '/api/purchase-requests',
   '/api/purchases',
-  // PERFIL DE CUSTO (G9, api#114). Nasce FECHADA e **fica**, e aqui isso é
-  // decisão e não inércia: a cascata de descontos do fornecedor é o que decide a
-  // margem de toda venda dele, e errar um dígito não aparece em tela nenhuma —
-  // aparece no fim do mês. `custo:gerenciar` não entra em template de fábrica
-  // pelo mesmo critério de `pagamento:gerenciar`; `Proprietário` e
-  // `Administrador` alcançam por `grants_all`.
+  // O BLOCO FÍSICO da venda (G4). Três linhas novas, e as três decidem coisas
+  // diferentes — é o motivo de não serem uma só:
   //
-  // A LEITURA (listar, detalhar e SIMULAR) não passa por esta coluna: quem tem
-  // vínculo lê tudo da empresa, e é para isso que `Visualizador` existe.
-  '/api/cost-profiles',
-  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR.
-  // Nascem com a permissao RESERVADA — ver o comentario em `classificacao.ts`:
-  // decidir quem mexe no rateio de comissao alheia nao e escolha de um trilho de
-  // preco. Dono: api#118.
-  '/api/commissions',
-  '/api/technical-reserves',
-  // Segunda rodada de divida herdada nesta PR — ver `classificacao.ts`.
-  '/api/goods-receipts',
-  '/api/picking-queue',
+  // `/api/orders/:id/items/:lineNumber/release` exige `venda:liberar-entrega`,
+  // que nenhum template de fábrica concede. Nasce fechada e é DECISÃO: liberar
+  // reserva saldo e promete a peça ao cliente, e conceder a todo `Operação
+  // completa` existente seria dar poder novo a quem já está em produção — efeito
+  // que implementar handler não pode ter.
+  //
+  // `/api/deliveries` e `/api/picking-queue` pedem `pedidos:editar`, a mesma do
+  // documento de que derivam. Não nascem fechadas de propósito: carregar o
+  // caminhão é execução do que já foi autorizado, e exigir papel próprio poria a
+  // expedição parada esperando um `admin`. Quem NÃO pode é quem também não pode
+  // mexer no pedido.
   '/api/deliveries',
+  '/api/orders/:id/items/:lineNumber/release',
+  '/api/picking-queue',
+  // HERDADAS do `sync:contract` desta PR, de dois trilhos alheios: perfil de
+  // custo (`web#335`) e comissões (`web#337`). Nascem FECHADAS em
+  // `sistema:administrar` — sem módulo, sem tabela, sem handler no api —, e a
+  // linha existe para dar DONO à dívida, não para decidir política que não é
+  // deste trilho.
+  '/api/commissions',
+  '/api/cost-profiles',
+  '/api/technical-reserves',
+  '/api/goods-receipts',
   '/api/price-indexes',
   '/api/table-prices',
 ]
@@ -265,6 +271,17 @@ const NASCIDAS_DEPOIS: readonly string[] = [
  */
 const ABERTAS_A_TEMPLATE: Readonly<Record<string, readonly string[]>> = {
   '/api/services': ['operator-full'],
+  // O ROMANEIO e a FILA (G4) nascem abertas aos dois templates de venda, e a
+  // declaração é o que separa isso de inércia: as duas pedem `pedidos:editar`,
+  // que `Vendedor` e `Operação completa` já têm, então elas abrem porque a linha
+  // da matriz aponta para a permissão do DOCUMENTO — não porque ninguém pensou.
+  //
+  // A decisão é a assimetria da escada: liberar (o ato que compromete a peça)
+  // fica fechado em `venda:liberar-entrega`; separar, carregar e fechar o
+  // romaneio são execução do que já foi autorizado. Fechar estas duas poria a
+  // expedição esperando um `admin` para dar baixa no que já está no caminhão.
+  '/api/deliveries': ['operator-sales', 'operator-full'],
+  '/api/picking-queue': ['operator-sales', 'operator-full'],
 }
 
 const DIFERENCA_DECLARADA: ReadonlySet<string> = new Set([

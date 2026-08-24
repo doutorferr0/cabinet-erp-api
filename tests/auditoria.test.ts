@@ -562,13 +562,34 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/purchase-orders/:id/cancel',
     '/api/purchase-orders/:id/send',
     '/api/purchase-orders/:id/reschedule',
-    // Segunda rodada de divida herdada da api#184 (trilho G9). As tres gravam em
-    // tabela que NAO existe em `migrations/`: o INDICE de preco e o preco de
-    // TABELA por variante (`web#338`) sao a metade VENDA do G9 e sairam por
-    // outro assento — `git grep price_index` em `migrations/` devolve zero.
+    // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
+    // `sync:contract` da FASE A do G4 — pela terceira vez a mesma história:
+    // quem sincroniza herda tudo o que o front publicou desde a última cópia.
     //
-    // As tres respondem 501, entao nao ha rastro a mentir. Saem daqui junto com
-    // a migracao do trilho.
+    // **Medição (2026-08-24):** `git grep -E "commission|cost_profile|
+    // technical_reserve"` em `src/` e `migrations/` devolve ZERO — não há
+    // módulo, não há tabela, e as 18 operações respondem 501, nomeadas em
+    // `AINDA_SEM_HANDLER` com dono. Declarar a linha no mapa agora exigiria
+    // escolher o nome da tabela de um trilho alheio, e a guarda de baixo
+    // reprovaria — com razão — nome que aponta para lugar nenhum.
+    '/api/cost-profiles',
+    '/api/cost-profiles/:id',
+    '/api/cost-profiles/:id/simulate',
+    '/api/technical-reserves',
+    '/api/technical-reserves/:id/cancel',
+    '/api/commissions/closings',
+    // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+    // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+    // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+    // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+    // tabela no api, e todas respondem 501.
+    '/api/employees/:id/commission-tiers',
+    '/api/goods-receipts',
+    '/api/goods-receipts/:id',
+    '/api/goods-receipts/:id/check',
+    '/api/goods-receipts/:id/post',
+    '/api/orders/:id/participants',
+    '/api/partners/:id/commission-tiers',
     '/api/price-indexes',
     '/api/price-indexes/:id',
     '/api/table-prices/:variantId',

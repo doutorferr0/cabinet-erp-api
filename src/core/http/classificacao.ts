@@ -134,49 +134,72 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // vende, e separá-las daria a impressão de que uma é mais barata que a outra.
   ['/api/payment-terms', 'pagamento:gerenciar'],
   ['/api/installment-policy', 'pagamento:gerenciar'],
-  // O perfil de CUSTO do fornecedor. Mesma família de "quem decide o que a casa
-  // pode oferecer" das duas de cima, com permissão própria — ver
-  // `permissoes.ts`. A LEITURA (listar, detalhar e SIMULAR) não passa por aqui:
-  // quem tem vínculo lê tudo da empresa, e é para isso que `Visualizador`
-  // existe. `SimulateCostProfile` é `POST` e não escreve nada, então esconder a
-  // simulação atrás da permissão de escrita negaria a conta a quem pode ver o
-  // preço — sem esconder o preço.
-  ['/api/cost-profiles', 'custo:gerenciar'],
-
-  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR — o
-  // front publicou as seis familias depois da web#335, e caminho de dominio sem
-  // linha aqui e o que esta guarda reprova.
-  //
-  // Nascem com a permissao RESERVADA, e isso NAO e palpite: e a regra escrita do
-  // repo — familia nova fecha, para que caminho esquecido pare de funcionar em
-  // vez de funcionar calado. Escolher `pedidos:editar` ou `colaboradores:
-  // gerenciar` aqui seria decidir, por um trilho de PRECO, quem pode mexer no
-  // rateio de comissao dos outros — e foi assim que `compras:editar` quase
-  // entrou num template de fabrica por palpite.
-  //
-  // Consequencia declarada: hoje so `owner` e `admin` (papel de sistema,
-  // `grants_all`) escreveriam nelas — e as seis respondem 501 de qualquer forma.
-  // Quem implementar o modulo troca estas seis linhas de proposito. Dono: api#118.
-  ['/api/technical-reserves', PERMISSAO_RESERVADA],
-  ['/api/commissions', PERMISSAO_RESERVADA],
-  // Segunda rodada de divida herdada: recebimento (G3), separacao/entrega (G4)
-  // e o INDICE de preco (metade VENDA do G9, saida por outro assento). Mesmo
-  // criterio das duas de cima — nascem FECHADAS, e quem implementar o modulo
-  // troca a linha de proposito.
-  //
-  // `/api/price-indexes` e `/api/table-prices` sao as que mais pedem cuidado:
-  // elas decidem o PRECO DE VENDA, e a permissao delas conversa com
-  // `custo:gerenciar` deste trilho — mas quem decide isso e quem entrega a
-  // metade VENDA, com a tela na frente.
-  ['/api/goods-receipts', PERMISSAO_RESERVADA],
-  ['/api/picking-queue', PERMISSAO_RESERVADA],
-  ['/api/deliveries', PERMISSAO_RESERVADA],
-  ['/api/price-indexes', PERMISSAO_RESERVADA],
-  ['/api/table-prices', PERMISSAO_RESERVADA],
 
   // Operacional de venda.
   ['/api/quotes', 'orcamento:editar'],
+  // A LIBERAÇÃO vem ANTES de `/api/orders`, e a ordem é a regra inteira: a
+  // primeira entrada que casa o prefixo vence, então esta linha específica tem de
+  // preceder a da família, senão liberar herdaria `pedidos:editar` e todo
+  // vendedor liberaria peça para o galpão.
+  //
+  // **O prefixo está na forma do FASTIFY (`:id`), e não na do contrato (`{id}`),
+  // porque é a do Fastify que roda:** `classificar` recebe `req.routeOptions.url`.
+  // Esta é a PRIMEIRA linha da matriz com parâmetro, então até aqui as duas formas
+  // coincidiam e a diferença não tinha como aparecer — escrita como `{id}`, ela
+  // passaria na guarda (que varre o contrato) e nunca casaria em produção, e a
+  // liberação herdaria `pedidos:editar` em silêncio. `tests/papeis.test.ts`
+  // converte uma na outra ao varrer, como `tests/auditoria.test.ts` já fazia.
+  //
+  // **Só ela.** Separar (`/pick`) e entregar (`/api/deliveries/...`) caem em
+  // `pedidos:editar` de propósito — são execução do que já foi autorizado, e o
+  // gate delas é o CHECK monótono da `0062`, que não olha papel nenhum.
+  ['/api/orders/:id/items/:lineNumber/release', 'venda:liberar-entrega'],
   ['/api/orders', 'pedidos:editar'],
+  // O ROMANEIO é da família do pedido, e não uma sua: quem carrega o caminhão é
+  // quem atende, e exigir permissão própria para fechar entrega poria a expedição
+  // parada esperando quem tem o papel. A `0062` já impede o que importa — fechar
+  // sem dizer quando e para quem, e lançar item que ninguém separou.
+  ['/api/deliveries', 'pedidos:editar'],
+  // A FILA DE SEPARAÇÃO é família própria porque o CAMINHO é próprio
+  // (`/api/picking-queue`, e não um sub-recurso do pedido) — e caminho de domínio
+  // sem linha cai em `sistema:administrar`, que fecharia a fila para o galpão
+  // inteiro.
+  //
+  // Declara `pedidos:editar` mesmo NÃO tendo escrita nenhuma: a coluna da direita
+  // é a exigência para ESCREVER, e leitura nunca passa por permissão — o
+  // `Visualizador` lê a fila como lê o resto da empresa em que tem vínculo. A
+  // ação existe aqui para o dia em que a fila ganhar uma escrita (marcar
+  // separado em lote é o candidato óbvio), e é a mesma do documento de que ela é
+  // derivada.
+  ['/api/picking-queue', 'pedidos:editar'],
+
+  // --- HERDADAS do `sync:contract`, e de trilhos que não são este ------------
+  //
+  // O contrato é cópia e não se escolhe aos pedaços: trazer a entrega trouxe
+  // PERFIL DE CUSTO (`web#335`) e COMISSÕES (`web#337`) junto. Nenhuma delas tem
+  // módulo, tabela ou handler no api — as 18 operações respondem 501, nomeadas
+  // em `AINDA_SEM_HANDLER` e em `PENDENTES`.
+  //
+  // **Nascem em `sistema:administrar`, que é o mesmo efeito de não ter linha —**
+  // caminho de domínio sem entrada já cai ali. O que a linha acrescenta não é
+  // política, é DONO: escolher a permissão de um módulo alheio seria palpite, e
+  // a `api#176` já pagou esse palpite uma vez. Quem implementar decide, e trocar
+  // esta linha é uma linha.
+  ['/api/commissions', 'sistema:administrar'],
+  ['/api/technical-reserves', 'sistema:administrar'],
+  // O perfil de CUSTO do fornecedor (G9, api#184) — a linha SAIU de
+  // `sistema:administrar` porque o módulo existe: `src/modules/precos/` serve as
+  // cinco operações, e a permissão é própria.
+  //
+  // A LEITURA (listar, detalhar e SIMULAR) não passa por esta coluna: quem tem
+  // vínculo lê tudo da empresa, e é para isso que `Visualizador` existe.
+  // `SimulateCostProfile` é `POST` e não escreve nada, então escondê-la atrás da
+  // permissão de escrita negaria a conta a quem pode ver o preço — sem esconder
+  // o preço.
+  ['/api/cost-profiles', 'custo:gerenciar'],
+  ['/api/goods-receipts', 'sistema:administrar'],
+  ['/api/price-indexes', 'sistema:administrar'],
+  ['/api/table-prices', 'sistema:administrar'],
   ['/api/crm', 'crm:editar'],
   ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela

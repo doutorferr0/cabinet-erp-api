@@ -77,50 +77,6 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/purchase-orders/:id/reschedule', 'purchase_orders'],
   ['/api/purchase-orders/:id/send', 'purchase_orders'],
   ['/api/purchase-requests/:id/cancel', 'purchase_requests'],
-  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR. As
-  // tabelas ja existem (`0044`) e os handlers nao — mas a guarda varre o
-  // CONTRATO, nao o mapa de rotas: caminho de mutacao publicado sem entidade
-  // reprova aqui, tenha handler ou nao. Declarar cedo e barato; o que custa e
-  // rastro anonimo em tabela append-only. Dono: api#118.
-  //
-  // As tres de sub-recurso apontam para a tabela FILHA e nao para o pai: um
-  // `PUT` em `/api/orders/{id}/participants` reescreve `order_participants`, e
-  // dizer `orders` faria "quem mexeu no rateio" nao ter resposta no log.
-  ['/api/orders/:id/participants', 'order_participants'],
-  ['/api/employees/:id/commission-tiers', 'commission_tiers'],
-  ['/api/partners/:id/commission-tiers', 'commission_tiers'],
-  ['/api/technical-reserves/:id/cancel', 'technical_reserves'],
-  ['/api/technical-reserves', 'technical_reserves'],
-  ['/api/commissions/closings', 'commission_closings'],
-  // RECEBIMENTO (G3, api#122) e ENTREGA (G4, api#120), segunda rodada de
-  // divida herdada nesta PR. As tabelas existem (`0047` e `0062`) e o modulo
-  // nao — as operacoes respondem 501, mas a guarda varre o CONTRATO.
-  //
-  // So entram aqui os caminhos cuja tabela e INEQUIVOCA. O que grava em tabela
-  // de ITEM que ainda nao existe (`/api/deliveries/:id/items`, e o release e o
-  // pick da linha do pedido) fica em `SEM_HANDLER_E_SEM_TABELA`, em
-  // `tests/auditoria.test.ts`: escolher agora o nome da tabela do trilho alheio
-  // e o que aquela lista existe para evitar.
-  ['/api/goods-receipts/:id/check', 'goods_receipts'],
-  ['/api/goods-receipts/:id/post', 'goods_receipts'],
-  ['/api/goods-receipts', 'goods_receipts'],
-  ['/api/deliveries/:id/close', 'deliveries'],
-  ['/api/deliveries/:id/cancel', 'deliveries'],
-  // As TRES de acao com trecho fixo depois do parametro. Elas precisam de linha
-  // propria — herdar do pai e o silencio que a guarda nao distingue de esquecer
-  // — e a tabela e a que EXISTE hoje, nao a que o trilho alheio vai criar:
-  //
-  //   * o item do romaneio pousa em `deliveries` porque nao ha tabela de item da
-  //     entrega na `0062`; se o G4 criar uma, esta linha muda junto com ela;
-  //   * liberar e separar a linha do pedido gravam o FATO fisico, que e o que
-  //     `order_fulfillments` (`0062`) guarda.
-  //
-  // As tres respondem 501, entao nada e gravado ainda — mas a guarda varre o
-  // CONTRATO, e caminho de acao sem linha propria e defeito por construcao.
-  ['/api/deliveries/:id/items', 'deliveries'],
-  ['/api/orders/:id/items/:lineNumber/release', 'order_fulfillments'],
-  ['/api/orders/:id/items/:lineNumber/pick', 'order_fulfillments'],
-  ['/api/deliveries', 'deliveries'],
   // A SIMULAÇÃO, e ela é o caso mais forte desta lista: `POST
   // /api/cost-profiles/:id/simulate` não escreve linha nenhuma. Sem a linha
   // própria, a guarda a veria herdar `cost_profiles` do prefixo do pai — o
@@ -128,6 +84,42 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // 'simulate'})` do handler, o verbo derivado do método seria `create`, e o log
   // append-only diria que alguém CRIOU um perfil ao consultar a margem.
   ['/api/cost-profiles/:id/simulate', 'cost_profiles'],
+  // O bloco FÍSICO da venda (G4). As três primeiras são atos sobre a LINHA do
+  // pedido, e a tabela do rastro é `order_fulfillments` e não `orders`: é lá que
+  // o fato entra, e é por ela que alguém procura "quem liberou esta peça". O
+  // cache em `order_items.quantity_*` é efeito, como a trilha de indicação é
+  // efeito da transferência de profissional.
+  //
+  // Caminho com trecho FIXO depois do parâmetro declara a sua tabela mesmo
+  // quando a resposta é óbvia — herdar do pai em silêncio é o que a guarda não
+  // distingue de esquecer, e aqui herdar daria `orders` nas três.
+  ['/api/orders/:id/items/:lineNumber/release', 'order_fulfillments'],
+  ['/api/orders/:id/items/:lineNumber/pick', 'order_fulfillments'],
+  ['/api/deliveries/:id/items', 'order_fulfillments'],
+  // Estas duas mexem no ROMANEIO, não no log: fechar e cancelar escrevem em
+  // `deliveries`. O `cancel` ainda chama `auditar` no handler para corrigir o
+  // VERBO — o padrão derivaria `create` de um POST —, e o `close` não precisa:
+  // o verbo derivado já é o certo pelo mesmo motivo errado, então a linha aqui é
+  // o que garante a TABELA.
+  ['/api/deliveries/:id/close', 'deliveries'],
+  // COMISSÕES (web#337), herdadas pelo `sync:contract`. As três são caminho de
+  // AÇÃO — trecho fixo depois do parâmetro —, então precisam de linha própria:
+  // herdar do pai em silêncio é o que a guarda não distingue de esquecer.
+  //
+  // Apontam para a tabela do PAI, e não para a que a escrita vai tocar, pelo
+  // mesmo argumento de `TransferOrderProfessional` logo acima: o rastro nomeia o
+  // DOCUMENTO que o operador acha que mudou. `order_participants` e
+  // `commission_tiers` não existem em `migrations/` — declarar nome que aponta
+  // para lugar nenhum é o que a guarda `toda tabela do mapa existe no banco`
+  // reprova, com razão.
+  //
+  // As três respondem **501** hoje, então nada é gravado e não há o que mentir.
+  // Quem implementar comissões decide se o rastro passa a nomear a tabela do
+  // vínculo — e troca a linha.
+  ['/api/orders/:id/participants', 'orders'],
+  ['/api/employees/:id/commission-tiers', 'employees'],
+  ['/api/partners/:id/commission-tiers', 'partners'],
+  ['/api/deliveries/:id/cancel', 'deliveries'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],
@@ -144,6 +136,7 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/crm/pipelines', 'crm_pipelines'],
   ['/api/employees', 'employees'],
   ['/api/installment-policy', 'installment_policy'],
+  ['/api/deliveries', 'deliveries'],
   ['/api/orders', 'orders'],
   ['/api/payment-terms', 'payment_terms'],
   ['/api/partners', 'partners'],

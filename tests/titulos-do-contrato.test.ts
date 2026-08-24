@@ -77,25 +77,16 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:item-ja-em-ordem',
   'urn:cabinet:erro:ordem-ja-enviada',
   'urn:cabinet:erro:faturamento-minimo-nao-atingido',
-  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR pelo
-  // mesmo caminho das quatro de cima: o front publicou as seis familias depois
-  // da web#335. As cinco recusam operacoes que ainda nao existem aqui — o
-  // profissional que exige transferencia, o participante ja apurado, a reserva
-  // ja lancada, o periodo ja fechado e a origem ja paga. Dono: api#118.
-  'urn:cabinet:erro:profissional-exige-transferencia',
-  'urn:cabinet:erro:participante-ja-apurado',
-  'urn:cabinet:erro:reserva-ja-lancada',
+  // COMISSÕES (web#337), herdadas pelo `sync:contract` da FASE A do G4. As
+  // cinco recusam atos de apuração — período fechado, origem já paga,
+  // participante já apurado, profissional que exige transferência, reserva
+  // já lançada — e não há o que recusar enquanto não há apuração: as treze
+  // operações respondem 501.
   'urn:cabinet:erro:periodo-ja-fechado',
   'urn:cabinet:erro:origem-ja-paga',
-  // SEPARACAO E ENTREGA (G4, api#120), segunda rodada de divida herdada nesta
-  // PR. As seis recusam gestos que ainda nao existem aqui: liberar mais que o
-  // vendido, separar sem liberacao, e as quatro da entrega.
-  'urn:cabinet:erro:liberacao-acima-do-vendido',
-  'urn:cabinet:erro:separacao-sem-liberacao',
-  'urn:cabinet:erro:entrega-fechada',
-  'urn:cabinet:erro:entrega-de-outro-pedido',
-  'urn:cabinet:erro:entrega-sem-separacao',
-  'urn:cabinet:erro:entrega-vazia',
+  'urn:cabinet:erro:participante-ja-apurado',
+  'urn:cabinet:erro:profissional-exige-transferencia',
+  'urn:cabinet:erro:reserva-ja-lancada',
 ]
 
 type Tabela = {

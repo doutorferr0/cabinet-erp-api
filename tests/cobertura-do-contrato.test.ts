@@ -63,6 +63,7 @@ import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
 import { rotasDeDashboard } from '../src/modules/dashboard/rotas.ts'
+import { rotasDeEntrega } from '../src/modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../src/modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
@@ -99,48 +100,6 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
-  // SEGUNDA rodada de divida herdada nesta PR: o front mergeou tres PRs
-  // enquanto o CI rodava — recebimento (G3, api#122), separacao/entrega (G4,
-  // api#120) e o INDICE de preco, que e a metade VENDA do proprio G9 e saiu
-  // por outro assento. Nenhuma tem modulo aqui. Ver a PR para a medicao.
-  'ListGoodsReceipts',
-  'CreateGoodsReceipt',
-  'GetGoodsReceipt',
-  'UpdateGoodsReceipt',
-  'CheckGoodsReceipt',
-  'PostGoodsReceipt',
-  'GetOrderFulfillment',
-  'ReleaseOrderItem',
-  'PickOrderItem',
-  'ListPickingQueue',
-  'ListDeliveries',
-  'CreateDelivery',
-  'GetDelivery',
-  'AddDeliveryItem',
-  'CloseDelivery',
-  'CancelDelivery',
-  'ListPriceIndexes',
-  'CreatePriceIndex',
-  'UpdatePriceIndex',
-  'ListVariantTablePrices',
-  'ReplaceVariantTablePrices',
-  // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR e
-  // NAO deste trilho: o front publicou as seis familias depois da web#335, e
-  // quem sincroniza paga a declaracao. As tabelas ja existem (`0044`) — o que
-  // falta e o modulo, que e o trilho G8. Dono: api#118.
-  'ListOrderParticipants',
-  'ReplaceOrderParticipants',
-  'ListEmployeeCommissionTiers',
-  'ReplaceEmployeeCommissionTiers',
-  'ListPartnerCommissionTiers',
-  'ReplacePartnerCommissionTiers',
-  'ListTechnicalReserves',
-  'CreateTechnicalReserve',
-  'CancelTechnicalReserve',
-  'GetCommissionEarnings',
-  'ListCommissionClosings',
-  'CreateCommissionClosing',
-  'ListCommissionClosingEntries',
   // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
   // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
   'ListPurchaseRequests',
@@ -157,6 +116,39 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'CancelPurchaseOrder',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4. O contrato é cópia e não se escolhe aos
+  // pedaços: trazer a entrega trouxe as duas famílias junto. Nenhuma tem
+  // módulo ou tabela no api.
+  'ListOrderParticipants',
+  'ReplaceOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ReplaceEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ReplacePartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'CreateTechnicalReserve',
+  'CancelTechnicalReserve',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'CreateCommissionClosing',
+  'ListCommissionClosingEntries',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'CheckGoodsReceipt',
+  'CreateGoodsReceipt',
+  'CreatePriceIndex',
+  'GetGoodsReceipt',
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
+  'ListVariantTablePrices',
+  'PostGoodsReceipt',
+  'ReplaceVariantTablePrices',
+  'UpdateGoodsReceipt',
+  'UpdatePriceIndex',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -283,6 +275,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePessoas(),
       ...rotasDePlanner(),
       ...rotasDeVendas(),
+      ...rotasDeEntrega(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
     }),

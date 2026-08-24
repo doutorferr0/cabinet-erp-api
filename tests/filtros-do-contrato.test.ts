@@ -357,52 +357,29 @@ async function sondar(listagem: Listagem, consulta: string) {
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
-  // SEGUNDA rodada de divida herdada nesta PR: o front mergeou tres PRs
-  // enquanto o CI rodava — recebimento (G3, api#122), separacao/entrega (G4,
-  // api#120) e o INDICE de preco, que e a metade VENDA do proprio G9 e saiu
-  // por outro assento. Nenhuma tem modulo aqui. Ver a PR para a medicao.
-  'ListGoodsReceipts',
-  'CreateGoodsReceipt',
-  'GetGoodsReceipt',
-  'UpdateGoodsReceipt',
-  'CheckGoodsReceipt',
-  'PostGoodsReceipt',
-  'GetOrderFulfillment',
-  'ReleaseOrderItem',
-  'PickOrderItem',
-  'ListPickingQueue',
-  'ListDeliveries',
-  'CreateDelivery',
-  'GetDelivery',
-  'AddDeliveryItem',
-  'CloseDelivery',
-  'CancelDelivery',
-  'ListPriceIndexes',
-  'CreatePriceIndex',
-  'UpdatePriceIndex',
-  'ListVariantTablePrices',
-  'ReplaceVariantTablePrices',
-  // COMISSOES (G8) e RESERVA TECNICA — ver `cobertura-do-contrato.test.ts`.
-  // Herdadas do `sync:contract`, respondem 501, e por isso nao servem
-  // whitelist nenhuma. Dono: api#118.
-  'ListOrderParticipants',
-  'ReplaceOrderParticipants',
-  'ListEmployeeCommissionTiers',
-  'ReplaceEmployeeCommissionTiers',
-  'ListPartnerCommissionTiers',
-  'ReplacePartnerCommissionTiers',
-  'ListTechnicalReserves',
-  'CreateTechnicalReserve',
-  'CancelTechnicalReserve',
-  'GetCommissionEarnings',
-  'ListCommissionClosings',
-  'CreateCommissionClosing',
-  'ListCommissionClosingEntries',
   // COMPRAS (web#316/api#129): fundação presente, handlers ainda em 501.
   'ListPurchaseRequests',
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501. A
+  // sonda não distingue "recusou certo" de "não existe" num 501, e é por
+  // isso que a lista existe em vez de o caso as ignorar por status.
+  'GetCommissionEarnings',
+  'ListCommissionClosingEntries',
+  'ListCommissionClosings',
+  'ListEmployeeCommissionTiers',
+  'ListOrderParticipants',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
 ]
 
 /**
@@ -644,28 +621,20 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-      // 29 -> 33 no `sync:contract` da PR de COMPRAS: quatro listagens (`web#316`
-      // — pedido de compra, ordem de compra, previsão de chegada e reposição).
+      // 29 -> 33 no `sync:contract` da api#176: quatro listagens de COMPRAS
+      // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
+      // reposição). O número é cobrado por IGUALDADE de propósito: cobertura que
+      // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
+      // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
+      // contrato antes daquela PR e o que mudou lá é que passaram a ter handler.
       //
-      // **33 -> 41 no trilho G9 (api#184), e a trava fez exatamente o que existe
-      // para fazer: obrigou a conferir as OITO, uma a uma, em vez de deixá-las
-      // entrar caladas.** UMA é deste trilho — `ListCostProfiles`, servida por
-      // `CAMPOS_DO_PERFIL` — e SETE são herdadas do `sync:contract`, do trilho G8
-      // (comissões e reserva técnica, dono api#118): `ListOrderParticipants`,
-      // `ListEmployeeCommissionTiers`, `ListPartnerCommissionTiers`,
-      // `ListTechnicalReserves`, `GetCommissionEarnings`,
-      // `ListCommissionClosings` e `ListCommissionClosingEntries`. As sete
-      // respondem 501 e estão em `SEM_HANDLER_AINDA`.
-      //
-      // O número é cobrado por IGUALDADE de propósito: cobertura que sobe reprova
-      // pedindo o número novo no MESMO commit, como o piso da prova negativa.
-      //
-      // **41 -> 45 na SEGUNDA rodada de dívida herdada da mesma PR**, e as quatro
-      // são de outros trilhos: `ListGoodsReceipts` (G3, api#122),
-      // `ListPickingQueue` e `ListDeliveries` (G4, api#120) e `ListPriceIndexes`
-      // — este último é a metade VENDA do próprio G9, publicada pela `web#338`
-      // por outro assento enquanto esta PR estava aberta. As quatro respondem 501
-      // e estão em `SEM_HANDLER_AINDA`.
+      // 33 -> 43 com a FASE A do G4, e só DUAS são deste trilho:
+      // `ListPickingQueue` (a fila do galpão) e
+      // `ListDeliveries` (os romaneios). As duas foram conferidas campo a campo
+      // contra `CAMPOS_DA_FILA` e `CAMPOS_DA_ENTREGA` de
+      // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
+      // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
+      // igualdade das duas whitelists contra o contrato, por operação.
     ).toBe(45)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
@@ -691,21 +660,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
-      // OS DEZ RELATÓRIOS (`web#314`), que ganharam handler nesta PR. Eles caem
-      // nesta guarda por publicarem `pageSize`, e isso é correto: relatório
-      // PAGINA, e por paginar precisa dizer por onde ordena — sem `sortBy`
-      // declarado, a coluna que a tela desenhar clicável vira 400 no clique. A
-      // whitelist de cada um é conferida por IGUALDADE contra o `MapaDeCampos` do
-      // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
-      // COMISSOES (G8), herdada do `sync:contract` desta PR. 501, e por isso
-      // nomeada tambem em `SEM_HANDLER_AINDA`. Dono: api#118.
       'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
-      // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
-      // handlers no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
@@ -716,13 +675,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetSupplierMovementReport',
       'ListActivities',
       'ListCatalogLookups',
-      // COMISSOES (G8) e RESERVA TECNICA, herdadas do `sync:contract` desta PR —
-      // as cinco respondem 501 e estao em `SEM_HANDLER_AINDA`. Dono: api#118.
       'ListCommissionClosingEntries',
       'ListCommissionClosings',
-      // A do trilho G9 (api#184), servida por `CAMPOS_DO_PERFIL` — `name`,
-      // `supplierName`, `active`, `createdAt`, conferida campo a campo em
-      // `tests/ordenaveis-do-contrato.test.ts`.
       'ListCostProfiles',
       'ListCrmLostReasons',
       'ListCrmOpportunities',
@@ -730,9 +684,6 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListDeliveries',
       'ListEmployeeCommissionTiers',
       'ListEmployees',
-      // SEGUNDA rodada de dívida herdada: recebimento (G3, api#122), separação e
-      // entrega (G4, api#120) e o ÍNDICE de preço — a metade VENDA do próprio G9,
-      // publicada pela `web#338` por outro assento. As quatro respondem 501.
       'ListGoodsReceipts',
       'ListOrderParticipants',
       'ListOrderProfessionalHistory',
