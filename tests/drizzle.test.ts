@@ -46,8 +46,19 @@ const METADE_PROIBIDA = /drizzle-kit\s+(generate|migrate|push)\b/
 /** Diretórios varridos. `tests/` fica fora — ver o cabeçalho. */
 const VARRIDOS = ['src', 'scripts', '.github']
 
-/** Único `.sql` que legitimamente não é migração: o passo de superusuário. */
-const SQL_PERMITIDO = new Set([path.join('scripts', 'preparar-banco.sql')])
+/**
+ * Os `.sql` que legitimamente não são migração.
+ *
+ * `preparar-banco.sql` é o passo de superusuário. `consulta-clientes.sql` não roda
+ * neste banco nenhuma vez: é a consulta que a pessoa abre no SQL Server Management
+ * Studio para EXPORTAR o dump de clientes do Softlux, e ela é a definição do
+ * formato de entrada do ETL da fase 2 (ver `scripts/etl/LEIA-ME.md`). É T-SQL
+ * contra outro servidor, não DDL daqui.
+ */
+const SQL_PERMITIDO = new Set([
+  path.join('scripts', 'preparar-banco.sql'),
+  path.join('scripts', 'etl', 'amostra', 'consulta-clientes.sql'),
+])
 
 async function arquivosDe(diretorio: string): Promise<string[]> {
   const entradas = await readdir(diretorio, { withFileTypes: true }).catch(() => [])

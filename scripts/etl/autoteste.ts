@@ -238,10 +238,18 @@ test('leitura do legado não vira permissão', () => {
 test('as permissões sem fonte no legado são as esperadas', () => {
   // Tarefas e atividades são do Cabinet, não do Softlux; a reservada não é de
   // ninguém por desenho. Se esta lista CRESCER, uma tela deixou de ser mapeada.
+  //
+  // As duas de `venda:` entraram pela #108 e o teste as pegou — que é o serviço
+  // que ele presta. Elas não têm fonte de verdade: o legado concede por TELA de
+  // menu, e furar o teto de desconto não é uma tela, é uma autorização no meio do
+  // lançamento. Não há `sisopcoes` para mapear, então elas ficam aqui, declaradas,
+  // em vez de o mapa fingir uma origem.
   assert.deepEqual(permissoesSemFonte().sort(), [
     'atividades:editar',
     'sistema:administrar',
     'tarefas:editar',
+    'venda:alterar-valor',
+    'venda:desconto-acima-do-teto',
   ])
 })
 
