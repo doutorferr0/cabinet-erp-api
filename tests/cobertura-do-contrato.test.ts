@@ -63,6 +63,7 @@ import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
 import { rotasDeDashboard } from '../src/modules/dashboard/rotas.ts'
+import { rotasDeEntrega } from '../src/modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../src/modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
@@ -114,6 +115,44 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'CancelPurchaseOrder',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4. O contrato é cópia e não se escolhe aos
+  // pedaços: trazer a entrega trouxe as duas famílias junto. Nenhuma tem
+  // módulo ou tabela no api.
+  'ListOrderParticipants',
+  'ReplaceOrderParticipants',
+  'ListEmployeeCommissionTiers',
+  'ReplaceEmployeeCommissionTiers',
+  'ListPartnerCommissionTiers',
+  'ReplacePartnerCommissionTiers',
+  'ListTechnicalReserves',
+  'CreateTechnicalReserve',
+  'CancelTechnicalReserve',
+  'GetCommissionEarnings',
+  'ListCommissionClosings',
+  'CreateCommissionClosing',
+  'ListCommissionClosingEntries',
+  'ListCostProfiles',
+  'CreateCostProfile',
+  'GetCostProfile',
+  'UpdateCostProfile',
+  'SimulateCostProfile',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'CheckGoodsReceipt',
+  'CreateGoodsReceipt',
+  'CreatePriceIndex',
+  'GetGoodsReceipt',
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
+  'ListVariantTablePrices',
+  'PostGoodsReceipt',
+  'ReplaceVariantTablePrices',
+  'UpdateGoodsReceipt',
+  'UpdatePriceIndex',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')
@@ -239,6 +278,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePessoas(),
       ...rotasDePlanner(),
       ...rotasDeVendas(),
+      ...rotasDeEntrega(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
     }),

@@ -103,6 +103,71 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * dono da dívida no motivo.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  CheckGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  CreateGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  CreatePriceIndex:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  GetGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListGoodsReceipts:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListPriceIndexes:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ListVariantTablePrices:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  PostGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  ReplaceVariantTablePrices:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  UpdateGoodsReceipt:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  UpdatePriceIndex:
+    'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+
+  ListOrderParticipants:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ReplaceOrderParticipants:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListEmployeeCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ReplaceEmployeeCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListPartnerCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ReplacePartnerCommissionTiers:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListTechnicalReserves:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  CreateTechnicalReserve:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  CancelTechnicalReserve:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  GetCommissionEarnings:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListCommissionClosings:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  CreateCommissionClosing:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListCommissionClosingEntries:
+    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
+  ListCostProfiles:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  CreateCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  GetCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  UpdateCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+  SimulateCostProfile:
+    'web#335 publicou perfil de custo; nao ha modulo nem tabela no api. Dono: o trilho de preco.',
+
   ListPurchaseRequests:
     'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
   CreatePurchaseRequest:
@@ -346,6 +411,31 @@ function exemploDe(
   }
 }
 
+/**
+ * O caminho com cada `{param}` trocado por um valor DO TIPO que ele declara.
+ *
+ * Trocar tudo por uuid funcionou enquanto todo parâmetro de caminho era um id.
+ * A Fase A do G4 publicou o primeiro que não é — `{lineNumber}`, `integer` — e a
+ * sonda passou a receber **400 na validação de schema, antes do handler**. O
+ * efeito é o que este arquivo inteiro existe para impedir: um 400 na frente
+ * esconde o 501 atrás, e a operação parece alcançada quando não é.
+ *
+ * Reusa `exemploDe`, que já sabe ler `type`/`format`/`enum` — o mesmo gerador do
+ * corpo e da query. Parâmetro sem schema declarado continua caindo no uuid, que
+ * é o caso da esmagadora maioria.
+ */
+function caminhoPreenchido(
+  contrato: Contrato,
+  caminho: string,
+  parametros: readonly Parametro[],
+): string {
+  return caminho.replace(/\{([^}]+)\}/g, (_inteiro, nome: string) => {
+    const declarado = parametros.find((p) => p.in === 'path' && p.name === nome)
+    if (declarado?.schema === undefined) return ID_INEXISTENTE
+    return encodeURIComponent(String(exemploDe(contrato, declarado.schema)))
+  })
+}
+
 /** Toda operação declarada, já com URL e corpo prontos para a sonda. */
 function operacoesDoContrato(contrato: Contrato): Operacao[] {
   return Object.entries(contrato.paths).flatMap(([caminho, item]) =>
@@ -366,7 +456,7 @@ function operacoesDoContrato(contrato: Contrato): Operacao[] {
         metodo,
         operationId: op.operationId ?? `${metodo.toUpperCase()} ${caminho}`,
         url:
-          caminho.replace(/\{[^}]+\}/g, ID_INEXISTENTE) +
+          caminhoPreenchido(contrato, caminho, parametros) +
           (busca.length ? `?${busca.join('&')}` : ''),
         payload: esquemaDoCorpo
           ? (exemploDe(contrato, esquemaDoCorpo) as Record<string, unknown>)

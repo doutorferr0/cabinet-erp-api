@@ -362,6 +362,25 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501. A
+  // sonda não distingue "recusou certo" de "não existe" num 501, e é por
+  // isso que a lista existe em vez de o caso as ignorar por status.
+  'GetCommissionEarnings',
+  'ListCommissionClosingEntries',
+  'ListCommissionClosings',
+  'ListCostProfiles',
+  'ListEmployeeCommissionTiers',
+  'ListOrderParticipants',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
 ]
 
 /**
@@ -603,13 +622,21 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
     expect(
       listagens.filter((l) => l.ordenaveis !== undefined).length,
       'listagem sem o parâmetro `sortBy` — o contrato mudou de forma',
-      // 29 -> 33 no `sync:contract` desta PR: quatro listagens de COMPRAS
+      // 29 -> 33 no `sync:contract` da api#176: quatro listagens de COMPRAS
       // (`web#316` — pedido de compra, ordem de compra, previsão de chegada e
       // reposição). O número é cobrado por IGUALDADE de propósito: cobertura que
       // sobe reprova pedindo o número novo no MESMO commit, como o piso da prova
       // negativa. Os dez relatórios já estavam contados aqui — eles entraram no
-      // contrato antes desta PR e o que mudou agora é que passaram a ter handler.
-    ).toBe(33)
+      // contrato antes daquela PR e o que mudou lá é que passaram a ter handler.
+      //
+      // 33 -> 43 com a FASE A do G4, e só DUAS são deste trilho:
+      // `ListPickingQueue` (a fila do galpão) e
+      // `ListDeliveries` (os romaneios). As duas foram conferidas campo a campo
+      // contra `CAMPOS_DA_FILA` e `CAMPOS_DA_ENTREGA` de
+      // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
+      // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
+      // igualdade das duas whitelists contra o contrato, por operação.
+    ).toBe(45)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -634,18 +661,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'mudou quem declara a whitelist de `sortBy` — confira campo a campo contra ' +
         'o `MapaDeCampos` de cada módulo e atualize esta lista no mesmo commit',
     ).toEqual([
-      // OS DEZ RELATÓRIOS (`web#314`), que ganharam handler nesta PR. Eles caem
-      // nesta guarda por publicarem `pageSize`, e isso é correto: relatório
-      // PAGINA, e por paginar precisa dizer por onde ordena — sem `sortBy`
-      // declarado, a coluna que a tela desenhar clicável vira 400 no clique. A
-      // whitelist de cada um é conferida por IGUALDADE contra o `MapaDeCampos` do
-      // módulo, em `tests/ordenaveis-do-contrato.test.ts`.
       'GetAbcCurveReport',
       'GetBirthdaysReport',
+      'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
-      // COMPRAS (G2), herdadas do `sync:contract` desta PR (`web#316`). Sem
-      // handlers no api, e por isso nomeadas também em `SEM_HANDLER_AINDA`.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
@@ -656,15 +676,25 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetSupplierMovementReport',
       'ListActivities',
       'ListCatalogLookups',
+      'ListCommissionClosingEntries',
+      'ListCommissionClosings',
+      'ListCostProfiles',
       'ListCrmLostReasons',
       'ListCrmOpportunities',
       'ListCrmPipelines',
+      'ListDeliveries',
+      'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListGoodsReceipts',
+      'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',
+      'ListPartnerCommissionTiers',
       'ListPartnerContacts',
       'ListPartners',
       'ListPaymentTerms',
+      'ListPickingQueue',
+      'ListPriceIndexes',
       'ListProducts',
       'ListPurchaseOrders',
       'ListPurchaseRequests',
@@ -674,6 +704,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
+      'ListTechnicalReserves',
       'ListWorks',
     ])
   })

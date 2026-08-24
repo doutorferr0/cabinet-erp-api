@@ -137,7 +137,60 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
 
   // Operacional de venda.
   ['/api/quotes', 'orcamento:editar'],
+  // A LIBERAÇÃO vem ANTES de `/api/orders`, e a ordem é a regra inteira: a
+  // primeira entrada que casa o prefixo vence, então esta linha específica tem de
+  // preceder a da família, senão liberar herdaria `pedidos:editar` e todo
+  // vendedor liberaria peça para o galpão.
+  //
+  // **O prefixo está na forma do FASTIFY (`:id`), e não na do contrato (`{id}`),
+  // porque é a do Fastify que roda:** `classificar` recebe `req.routeOptions.url`.
+  // Esta é a PRIMEIRA linha da matriz com parâmetro, então até aqui as duas formas
+  // coincidiam e a diferença não tinha como aparecer — escrita como `{id}`, ela
+  // passaria na guarda (que varre o contrato) e nunca casaria em produção, e a
+  // liberação herdaria `pedidos:editar` em silêncio. `tests/papeis.test.ts`
+  // converte uma na outra ao varrer, como `tests/auditoria.test.ts` já fazia.
+  //
+  // **Só ela.** Separar (`/pick`) e entregar (`/api/deliveries/...`) caem em
+  // `pedidos:editar` de propósito — são execução do que já foi autorizado, e o
+  // gate delas é o CHECK monótono da `0062`, que não olha papel nenhum.
+  ['/api/orders/:id/items/:lineNumber/release', 'venda:liberar-entrega'],
   ['/api/orders', 'pedidos:editar'],
+  // O ROMANEIO é da família do pedido, e não uma sua: quem carrega o caminhão é
+  // quem atende, e exigir permissão própria para fechar entrega poria a expedição
+  // parada esperando quem tem o papel. A `0062` já impede o que importa — fechar
+  // sem dizer quando e para quem, e lançar item que ninguém separou.
+  ['/api/deliveries', 'pedidos:editar'],
+  // A FILA DE SEPARAÇÃO é família própria porque o CAMINHO é próprio
+  // (`/api/picking-queue`, e não um sub-recurso do pedido) — e caminho de domínio
+  // sem linha cai em `sistema:administrar`, que fecharia a fila para o galpão
+  // inteiro.
+  //
+  // Declara `pedidos:editar` mesmo NÃO tendo escrita nenhuma: a coluna da direita
+  // é a exigência para ESCREVER, e leitura nunca passa por permissão — o
+  // `Visualizador` lê a fila como lê o resto da empresa em que tem vínculo. A
+  // ação existe aqui para o dia em que a fila ganhar uma escrita (marcar
+  // separado em lote é o candidato óbvio), e é a mesma do documento de que ela é
+  // derivada.
+  ['/api/picking-queue', 'pedidos:editar'],
+
+  // --- HERDADAS do `sync:contract`, e de trilhos que não são este ------------
+  //
+  // O contrato é cópia e não se escolhe aos pedaços: trazer a entrega trouxe
+  // PERFIL DE CUSTO (`web#335`) e COMISSÕES (`web#337`) junto. Nenhuma delas tem
+  // módulo, tabela ou handler no api — as 18 operações respondem 501, nomeadas
+  // em `AINDA_SEM_HANDLER` e em `PENDENTES`.
+  //
+  // **Nascem em `sistema:administrar`, que é o mesmo efeito de não ter linha —**
+  // caminho de domínio sem entrada já cai ali. O que a linha acrescenta não é
+  // política, é DONO: escolher a permissão de um módulo alheio seria palpite, e
+  // a `api#176` já pagou esse palpite uma vez. Quem implementar decide, e trocar
+  // esta linha é uma linha.
+  ['/api/commissions', 'sistema:administrar'],
+  ['/api/technical-reserves', 'sistema:administrar'],
+  ['/api/cost-profiles', 'sistema:administrar'],
+  ['/api/goods-receipts', 'sistema:administrar'],
+  ['/api/price-indexes', 'sistema:administrar'],
+  ['/api/table-prices', 'sistema:administrar'],
   ['/api/crm', 'crm:editar'],
   ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela

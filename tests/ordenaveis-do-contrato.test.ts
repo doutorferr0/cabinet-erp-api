@@ -49,6 +49,10 @@ import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
 import { CAMPOS as OPORTUNIDADES } from '../src/modules/crm/oportunidades.ts'
 import { CAMPOS as PERDAS } from '../src/modules/crm/perdas.ts'
 import { CAMPOS as PIPELINES } from '../src/modules/crm/rotas.ts'
+import {
+  CAMPOS_DA_ENTREGA as ENTREGAS,
+  CAMPOS_DA_FILA as FILA_DE_SEPARACAO,
+} from '../src/modules/entrega/consulta.ts'
 import { CAMPOS_DO_DEPOSITO as DEPOSITOS } from '../src/modules/estoque/depositos.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
 import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
@@ -77,12 +81,14 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
+  ListDeliveries: ENTREGAS,
   ListCrmLostReasons: PERDAS,
   ListCrmOpportunities: OPORTUNIDADES,
   ListCrmPipelines: PIPELINES,
   ListEmployees: PESSOAS,
   ListOrders: PEDIDOS,
   ListPartnerContacts: CONTATOS,
+  ListPickingQueue: FILA_DE_SEPARACAO,
   ListPaymentTerms: CONDICOES_DE_PAGAMENTO,
   ListPartners: PARCEIROS,
   ListProducts: PRODUTOS,
@@ -131,6 +137,23 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListPurchaseOrders',
   'GetPurchaseArrivalForecast',
   'GetPurchaseStockReplenishment',
+  // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
+  // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501.
+  'GetCommissionEarnings',
+  'ListCommissionClosingEntries',
+  'ListCommissionClosings',
+  'ListCostProfiles',
+  'ListEmployeeCommissionTiers',
+  'ListOrderParticipants',
+  'ListPartnerCommissionTiers',
+  'ListTechnicalReserves',
+  // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
+  // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
+  // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
+  // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
+  // tabela no api, e todas respondem 501.
+  'ListGoodsReceipts',
+  'ListPriceIndexes',
 ]
 
 /**

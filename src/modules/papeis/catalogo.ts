@@ -71,6 +71,11 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Gerenciar pagamento',
     descricao: 'Condições de pagamento e os limites de parcelamento da empresa.',
   },
+  'venda:liberar-entrega': {
+    label: 'Liberar separação e entrega',
+    descricao:
+      'Autorizar a peça vendida a sair para o galpão. Separar e entregar não dependem desta ação — quem a tem decide o que pode sair.',
+  },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',

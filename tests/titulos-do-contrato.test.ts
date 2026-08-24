@@ -77,6 +77,16 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   'urn:cabinet:erro:item-ja-em-ordem',
   'urn:cabinet:erro:ordem-ja-enviada',
   'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  // COMISSÕES (web#337), herdadas pelo `sync:contract` da FASE A do G4. As
+  // cinco recusam atos de apuração — período fechado, origem já paga,
+  // participante já apurado, profissional que exige transferência, reserva
+  // já lançada — e não há o que recusar enquanto não há apuração: as treze
+  // operações respondem 501.
+  'urn:cabinet:erro:periodo-ja-fechado',
+  'urn:cabinet:erro:origem-ja-paga',
+  'urn:cabinet:erro:participante-ja-apurado',
+  'urn:cabinet:erro:profissional-exige-transferencia',
+  'urn:cabinet:erro:reserva-ja-lancada',
 ]
 
 type Tabela = {

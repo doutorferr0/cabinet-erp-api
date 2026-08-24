@@ -41,6 +41,7 @@ import {
   liberarItem,
   separarItem,
 } from '../src/modules/entrega/fluxo.ts'
+import { rotasDeEntrega } from '../src/modules/entrega/rotas.ts'
 import {
   contadoresFisicos,
   filaDeSeparacao,
@@ -578,51 +579,55 @@ describe('7. a derivação do estado (sem banco)', () => {
 
 // --- 8. o blocker de contrato, escrito como asserção ---------------------------
 
-describe('8. nada disso sai pela API — e é o efeito desejado', () => {
-  it('o contrato NÃO tem caminho de separação ou entrega', async () => {
-    // Tripwire que DESCOBRE em vez de afirmar a ausência de um nome específico —
-    // é a lição medida da `api#45`, cujo tripwire afirmava que nenhum schema
-    // `Partner*` tinha `contacts`, o contrato publicou SUB-RECURSO, a afirmação
-    // seguiu verdadeira e três rotas ficaram em 501 sem ninguém notar.
-    //
-    // Aqui a varredura é por PADRÃO sobre o contrato inteiro. No dia em que a
-    // FASE A entrar, este caso fica VERMELHO nomeando as operações novas — e a
-    // mensagem diz o que escrever.
+describe('8. a FASE A chegou — e agora a régua é a inversa', () => {
+  /**
+   * Este caso já foi o TRIPWIRE que afirmava a ausência das rotas, e ele
+   * disparou: a Fase A publicou as dez operações. O que ele mede agora é o outro
+   * lado da mesma pergunta — **operação publicada tem de ter handler.**
+   *
+   * A régua não foi apagada junto com a dívida, e é de propósito: apagá-la
+   * deixaria o repo sem nada medindo o par contrato × servidor para ESTA família,
+   * e a próxima operação de entrega que o front publicasse responderia 501 em
+   * silêncio. Continua DESCOBRINDO por padrão em vez de afirmar uma lista — é a
+   * lição da `api#45`, e ela vale nas duas direções.
+   */
+  it('toda operação de separação/entrega do contrato tem handler — nenhuma responde 501', async () => {
     const contrato = (await import('../contracts/openapi-v1.json', { with: { type: 'json' } }))
       .default as { paths: Record<string, Record<string, { operationId?: string }>> }
 
     const PADRAO = /pick|separ|deliver|entreg|ship|fulfil|dispatch|release|liber|romaneio/i
-    const achadas: string[] = []
+    const doContrato: string[] = []
     for (const [caminho, metodos] of Object.entries(contrato.paths)) {
-      for (const [metodo, operacao] of Object.entries(metodos)) {
+      for (const [, operacao] of Object.entries(metodos)) {
         const id = operacao?.operationId
         if (id === undefined) continue
-        if (PADRAO.test(caminho) || PADRAO.test(id)) {
-          achadas.push(`${metodo.toUpperCase()} ${caminho} (${id})`)
-        }
+        if (PADRAO.test(caminho) || PADRAO.test(id)) doContrato.push(id)
       }
     }
 
+    // A Fase A publicou dez. Um número exato aqui envelheceria calado, então o
+    // que se afirma é o mínimo: a família existe. Zero significaria que o
+    // `sync:contract` andou para trás e as rotas sumiram sem ninguém notar.
+    expect(doContrato.length).toBeGreaterThan(0)
+
+    const servidas = new Set(Object.keys(rotasDeEntrega()))
+    const semHandler = doContrato.filter((id) => !servidas.has(id)).sort()
+
     expect(
-      achadas,
+      semHandler,
       [
-        'A FASE A chegou. Falta ligar o módulo `src/modules/entrega/` às rotas:',
-        '  1. handler no mapa de `src/core/http/servidor.ts` (sem ele: 501 em silêncio)',
-        '  2. linha na matriz de `src/core/http/classificacao.ts`',
-        '  3. a permissão `venda:liberar-entrega` em `src/core/auth/permissoes.ts`,',
-        '     que até agora era fantasia de catálogo por não ter caminho que a exigisse',
-        '  4. os campos `quantityReleased/Picked/Delivered` no DTO, e este arquivo',
-        '     deixa de cobrar que eles NÃO saem',
-        `Achadas: ${achadas.join(', ')}`,
+        'Operação de entrega publicada no contrato e SEM handler em `rotasDeEntrega`.',
+        'Ela responde 501 em silêncio — o glue registra tudo que o contrato declara.',
+        'Falta: handler no mapa, linha na matriz de `classificacao.ts` e linha em `ENTIDADES`.',
       ].join('\n'),
     ).toEqual([])
   })
 
-  it('`GET /api/orders/{id}` NÃO devolve o progresso físico', async () => {
-    // Enquanto `OrderItemDto` não declarar os campos, o serializador do Fastify
-    // os apagaria em silêncio mesmo que o handler os devolvesse. O caso existe
-    // ao contrário: prova que o 200 continua com a forma de hoje, e fica vermelho
-    // no dia em que a PR do web entrar.
+  it('`GET /api/orders/{id}` AGORA devolve o progresso físico', async () => {
+    // Este caso era o oposto: cobrava que os campos NÃO saíssem, porque
+    // `OrderItemDto` não os declarava e o serializador do Fastify apaga em
+    // silêncio o que não está no schema — devolvê-los teria sido trabalho
+    // invisível. A Fase A os declarou, e a inversão é o efeito desejado.
     const pedido = await criarPedido({ quantidade: 3 })
     await naTransacao((b) => liberarItem(b, ator, { orderId: pedido.id, lineNumber: 1 }, 3))
 
@@ -634,9 +639,11 @@ describe('8. nada disso sai pela API — e é o efeito desejado', () => {
     expect(r.statusCode, r.body).toBe(200)
     const item = (r.json() as { items: Record<string, unknown>[] }).items[0]
     expect(item).toBeDefined()
-    expect(item).not.toHaveProperty('quantityReleased')
-    expect(item).not.toHaveProperty('quantityPicked')
-    expect(item).not.toHaveProperty('quantityDelivered')
+    // 3 liberadas, nada separado, nada entregue — e os três campos SAEM, com o
+    // número que o log gravou.
+    expect(item?.quantityReleased).toBe(3)
+    expect(item?.quantityPicked).toBe(0)
+    expect(item?.quantityDelivered).toBe(0)
   })
 })
 
