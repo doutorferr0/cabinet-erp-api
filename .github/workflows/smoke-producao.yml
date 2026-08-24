@@ -64,6 +64,13 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
+          # E sem o cache do gerenciador, que o `setup-node` liga sozinho quando
+          # o `package.json` declara `packageManager`. Ligado, ele procura o
+          # `pnpm` no PATH — que não está aqui, justamente porque este job não
+          # instala nada — e morre ANTES do smoke, com "Unable to locate
+          # executable file: pnpm". Medido: o primeiro agendamento deste alarme
+          # ficou vermelho por isto, sem nunca ter falado com a produção.
+          package-manager-cache: false
 
       # A senha ausente tem de dizer o próprio nome. Sem este passo, o sintoma
       # seria "login falhou: 401" — que aponta para a produção quando o problema
