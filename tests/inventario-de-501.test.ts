@@ -57,8 +57,8 @@
  * viva, espera de decisão do front, ou sobra de renomeação. O motivo é cobrado
  * por um caso próprio — texto vazio ou de enfeite (`todo`, `wip`, `-`) reprova.
  *
- * O inventário atual nomeia as pendências de serviço, ciclo do documento e
- * compras. A sonda bate todas as operações com corpo e query gerados e exige
+ * O inventário atual nomeia as pendências de recebimento e comissões, herdadas
+ * do `sync:contract`. A sonda bate todas as operações com corpo e query e exige
  * que cada 501 esteja aqui com motivo — e que cada item deixe a lista assim que
  * ganhar handler.
  *
@@ -98,9 +98,12 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  *   ListStockTransfers: 'contrato publicou em web#301; a regra de transferência
  *                        entre depósitos depende da migração 0031 — api#95',
  *
- * As pendências atuais são as famílias de serviço, ciclo do documento e
- * compras; cada uma permanece aqui somente enquanto responde 501 e carrega o
- * dono da dívida no motivo.
+ * **As 14 de `compras` saíram daqui na api#162** — contrato publicado em web#316,
+ * fundação de dados na `main` e, desde esta entrega, handler. Elas chegaram a ser
+ * a última dívida deste tipo; o `sync:contract` da FASE A do G4 (api#186) repôs a
+ * lista com recebimento e comissões, de outros trilhos. Cada nome aqui é dívida
+ * DECLARADA, com dono: enquanto existir, a operação responde 501 em voz alta em
+ * vez de fingir que funciona.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
@@ -147,35 +150,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
   ListCommissionClosingEntries:
     'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-
-  ListPurchaseRequests:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CreatePurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  UpdatePurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CancelPurchaseRequest:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  ListPurchaseOrders:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CreatePurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  UpdatePurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  SendPurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  ReschedulePurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  CancelPurchaseOrder:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseArrivalForecast:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
-  GetPurchaseStockReplenishment:
-    'web#316 publicou compras; a fundacao de dados da api#129 esta integrada, mas os handlers ainda nao existem. Dono: api#129.',
 }
 
 /**

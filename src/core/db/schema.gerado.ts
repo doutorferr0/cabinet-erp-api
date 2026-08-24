@@ -110,6 +110,22 @@ export const financial_receivable_number_seq = pgSequence('financial_receivable_
   cache: '1',
   cycle: false,
 })
+export const purchase_request_number_seq = pgSequence('purchase_request_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
+export const purchase_order_number_seq = pgSequence('purchase_order_number_seq', {
+  startWith: '1',
+  increment: '1',
+  minValue: '1',
+  maxValue: '9223372036854775807',
+  cache: '1',
+  cycle: false,
+})
 
 export const schema_migrations = pgTable('schema_migrations', {
   versao: text().primaryKey().notNull(),

@@ -70,6 +70,25 @@ export const TIPO = {
   orcamentoJaRevisado: 'urn:cabinet:erro:orcamento-ja-revisado',
   codigoJaCadastrado: 'urn:cabinet:erro:codigo-ja-cadastrado',
   /**
+   * As quatro da família COMPRAS, todas declaradas no contrato pela web#316.
+   *
+   * As três primeiras são as recusas da ordem de compra, e o contrato explica por
+   * que nenhuma delas é 400: **o corpo pode estar perfeitamente bem formado nas
+   * três**, e o que está errado é o estado do mundo — o fornecedor da linha de
+   * origem, a ordem que outro comprador montou primeiro, o mínimo que o
+   * fornecedor cadastrou. Nada disso o cliente tinha como validar sozinho.
+   *
+   * `itemJaEmOrdem` faz dobradinha: além da corrida entre dois compradores, é o
+   * discriminador dos dois 409 do PEDIDO (reescrever ou cancelar um pedido cuja
+   * linha já foi comprada). É a mesma afirmação — "esta linha está presa a uma
+   * ordem" — vista dos dois documentos, e uma URN própria para cada lado faria a
+   * tela tratar como coisas diferentes o que tem a mesma saída: cancelar a ORDEM.
+   */
+  fornecedorDivergente: 'urn:cabinet:erro:fornecedor-divergente',
+  itemJaEmOrdem: 'urn:cabinet:erro:item-ja-em-ordem',
+  faturamentoMinimoNaoAtingido: 'urn:cabinet:erro:faturamento-minimo-nao-atingido',
+  ordemJaEnviada: 'urn:cabinet:erro:ordem-ja-enviada',
+  /**
    * `PUT`/desativação sobre `owner` ou `admin`, os papéis que toda organização
    * tem e ninguém edita.
    *
@@ -192,6 +211,10 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.demonstracaoEmAberto]: 'Demonstração em aberto',
   [TIPO.orcamentoJaRevisado]: 'Orçamento já revisado',
   [TIPO.codigoJaCadastrado]: 'Código já cadastrado',
+  [TIPO.fornecedorDivergente]: 'Fornecedor divergente',
+  [TIPO.itemJaEmOrdem]: 'Item já está em uma ordem',
+  [TIPO.faturamentoMinimoNaoAtingido]: 'Faturamento mínimo não atingido',
+  [TIPO.ordemJaEnviada]: 'Ordem já enviada',
   [TIPO.papelDeSistema]: 'Papel de sistema',
   [TIPO.hierarquiaEmLaco]: 'Hierarquia em laço',
   [TIPO.valorNaoParcelavel]: 'Valor não parcelável',
