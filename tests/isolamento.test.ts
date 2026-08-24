@@ -743,7 +743,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('o CRÉDITO do cliente não atravessa — o MESMO CNPJ tem duas contas', async () => {
-    // A `0076`, e este é o caso mais grave da bateria inteira porque o que vaza
+    // A `0077`, e este é o caso mais grave da bateria inteira porque o que vaza
     // é DINHEIRO com dono.
     //
     // O cadastro de parceiro é da ORGANIZAÇÃO desde a `0005`: o mesmo CNPJ é
@@ -793,7 +793,7 @@ describe('1. recorte entre empresas', () => {
   })
 
   it('a COMPLEMENTAÇÃO não atravessa — cabeçalho e grade', async () => {
-    // A `0076`. Como a devolução, ela aponta para uma VENDA — então a lista de
+    // A `0077`. Como a devolução, ela aponta para uma VENDA — então a lista de
     // `order_id` dela é a lista de entregas que deram errado na empresa ao lado,
     // e o `unit_cost_cents` da grade é o CUSTO da peça da vizinha, que é o
     // número que ela mais esconde.
@@ -2051,7 +2051,7 @@ describe('3. escrita não atravessa a fronteira', () => {
   })
 
   it('complementação não nasce sobre a VENDA da vizinha, e item não pende do documento dela', async () => {
-    // Os dois degraus da `0076`, pelo mesmo motivo dos da `0063`: o erro que
+    // Os dois degraus da `0077`, pelo mesmo motivo dos da `0063`: o erro que
     // passa em revisão é UMA das duas chaves ter esquecido o `tenant_id`.
     //
     // Aqui o primeiro degrau é pior que o da devolução. A complementação SAI
@@ -3575,7 +3575,7 @@ async function devolucaoDeTeste(
 }
 
 /**
- * Um lançamento no razão de crédito (`0076`), semeado pelo DONO.
+ * Um lançamento no razão de crédito (`0077`), semeado pelo DONO.
  *
  * Só o CRÉDITO, e nunca um débito: o caso confere a SOMA, e semear os dois
  * lados faria a soma esperada depender da ordem em que os `INSERT` rodaram.
@@ -3597,7 +3597,7 @@ async function creditoDeTeste(
 }
 
 /**
- * Uma complementação completa (`0076`): cabeçalho apontando para a venda e uma
+ * Uma complementação completa (`0077`): cabeçalho apontando para a venda e uma
  * linha com CUSTO. As duas tabelas de uma vez, porque o caso mede o recorte das
  * duas — semear só o cabeçalho deixaria a grade na lista da prova negativa sem
  * nunca ter ficado vermelha por si.

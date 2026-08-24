@@ -9,7 +9,7 @@
  *
  * ## Não existe coluna de saldo, e é de propósito
  *
- * `customer_credits` (`0076`) guarda LANÇAMENTOS. Saldo é `SUM`, sempre, a cada
+ * `customer_credits` (`0077`) guarda LANÇAMENTOS. Saldo é `SUM`, sempre, a cada
  * leitura. Materializar o número seria mais rápido e criaria a única coluna do
  * sistema capaz de ficar errada sem que nada a contradiga — não há de onde
  * recalculá-la. Somando, um lançamento perdido some da soma E do extrato, e o
@@ -47,7 +47,7 @@ import type { Rastro } from '../../core/auditoria/registro.ts'
 import type { BancoTipado } from '../../core/db/tipado.ts'
 import { conflito, naoEncontrado } from '../../core/http/problema.ts'
 
-/** As três origens do vínculo polimórfico, espelhando o CHECK da `0076`. */
+/** As três origens do vínculo polimórfico, espelhando o CHECK da `0077`. */
 export type OrigemDoCredito =
   | { readonly tipo: 'sales_return' | 'sales_order'; readonly documento: string }
   | { readonly tipo: 'manual' }
@@ -339,7 +339,7 @@ export async function clienteDaDevolucao(
  * descreve UMA escrita, e a da venda passaria a não ter quem a declarasse.
  *
  * **Enquanto não há rota, a trilha efetiva é o próprio razão**, e ela é forte:
- * `customer_credits` tem `GRANT SELECT, INSERT` e mais nada (`0076`), carrega
+ * `customer_credits` tem `GRANT SELECT, INSERT` e mais nada (`0077`), carrega
  * `created_by NOT NULL` e o documento de origem. Quem, quanto, quando e por
  * causa de quê — append-only por privilégio, exatamente como `audit_log`. O
  * contrato não declara crédito (ZERO caminhos casando `credit`), e rota que não

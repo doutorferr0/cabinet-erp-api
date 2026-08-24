@@ -29,7 +29,7 @@
  *
  * Aqui a pergunta é feita ao PRÓPRIO razão: "já existe lançamento com origem
  * nesta devolução?". O índice parcial `ix_customer_credits_tenant_origem`
- * (`0076`) existe para ela. A resposta não pode ficar dessincronizada do fato
+ * (`0077`) existe para ela. A resposta não pode ficar dessincronizada do fato
  * porque ela É o fato.
  *
  * Duas chamadas SIMULTÂNEAS ainda passariam pelas duas consultas antes de

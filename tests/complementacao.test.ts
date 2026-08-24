@@ -1,5 +1,5 @@
 /**
- * A COMPLEMENTAÇÃO (`0076`) — a peça mandada de graça para consertar a entrega.
+ * A COMPLEMENTAÇÃO (`0077`) — a peça mandada de graça para consertar a entrega.
  *
  * **Nenhum caso aqui passa por rota**, pelo mesmo motivo da devolução e do
  * crédito: o contrato não declara complementação (ZERO caminhos casando
@@ -229,7 +229,7 @@ describe('2. a peça sai da prateleira', () => {
       )
       return rows[0]
     })
-    // A palavra nova da `0076`. Não é `sale` (nada foi cobrado) nem
+    // A palavra nova da `0077`. Não é `sale` (nada foi cobrado) nem
     // `requisition` (o cliente ficou com a peça).
     expect(origem?.source_type).toBe('complement')
     expect(origem?.source_id).toBe(gravada.id)

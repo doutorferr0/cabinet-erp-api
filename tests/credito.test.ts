@@ -1,5 +1,5 @@
 /**
- * O CRÉDITO DO CLIENTE (`0076`) — razão, geração e consumo.
+ * O CRÉDITO DO CLIENTE (`0077`) — razão, geração e consumo.
  *
  * **Nenhum caso aqui passa por rota, e isso não é atalho.** O contrato não
  * declara crédito (ZERO caminhos casando `credit`, medido na api#116 e

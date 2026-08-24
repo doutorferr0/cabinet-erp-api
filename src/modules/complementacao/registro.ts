@@ -11,7 +11,7 @@
  *
  * Complementar é mandar peça a mais para um pedido já entregue, sem cobrar. Não
  * é venda (nada é faturado), não é requisição (o cliente fica com a peça) e não
- * é troca (nada volta). É o outro lado da devolução, e a `0076` a modelou assim.
+ * é troca (nada volta). É o outro lado da devolução, e a `0077` a modelou assim.
  *
  * ## O pedido de origem é OBRIGATÓRIO, e é aqui que ela difere da devolução
  *

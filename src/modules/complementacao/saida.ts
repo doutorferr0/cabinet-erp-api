@@ -22,12 +22,12 @@
  * volta não é "nada a fazer": é a pergunta de por quê, e a resposta sai de uma
  * segunda consulta, já sem corrida possível.
  *
- * ## O movimento é `complement`, palavra nova da `0076`
+ * ## O movimento é `complement`, palavra nova da `0077`
  *
  * Não é `sale`: nada é cobrado, e junta ela entraria em todo relatório de
  * faturamento como receita que ninguém recebeu. Não é `requisition`: consumo
  * interno é peça que a empresa GASTA, e esta a empresa ENTREGA. O argumento
- * inteiro está na `0076` e em `estoque/origem.ts`.
+ * inteiro está na `0077` e em `estoque/origem.ts`.
  *
  * ## O saldo negativo NÃO é permitido aqui
  *

@@ -51,7 +51,7 @@ export const ORIGENS_COM_DOCUMENTO = [
   // Consumo INTERNO — a peça que a empresa gasta em vez de vender. Separada de
   // `sale` de propósito: junta, ela entraria em todo relatório de faturamento.
   'requisition',
-  // A COMPLEMENTAÇÃO (`0076`) — a peça mandada de graça para consertar uma
+  // A COMPLEMENTAÇÃO (`0077`) — a peça mandada de graça para consertar uma
   // entrega, sem venda nova. Separada de `sale` porque nada é cobrado: junta,
   // ela entraria em todo relatório de faturamento como receita que ninguém
   // recebeu, e a margem apareceria boa demais.
