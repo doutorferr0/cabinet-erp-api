@@ -105,12 +105,12 @@ diferentes**:
 |---|---|---|---|---|---|---|
 | **carimbo vivo** | `Par_impostofixoRT` (Venda 77) | col. 210 | `sql-do-codigo.sql:490` + `:491` | **sim** — `:2722` e `:2726`, na query do lançamento de RT | `FrmParamentro.txt:3371` (`DisplayFormat #,##0.00`) | **0** (`config/paramentros.csv:208`) |
 | **carimbo mudo** | `Par_impostofixoComissao` (Venda 78) | col. 211 | `:492` + `:493` | **não** — 2 ocorrências no exe, as duas são o backfill | `FrmParamentro.txt:4050` | **0** (`:209`) |
-| **carimbo vivo** | `Par_ComissaoVincParc` (Venda 58) | col. 52 | 22 ocorrências no exe | sim | sim | **`N`** (`:50`) |
+| **carimbo vivo** | `Par_ComissaoVincParc` (Venda 58) | col. 52 | **23** no SQL do exe (22 + 1) | sim | sim | **`N`** (`:50`) |
 | órfã | `Ven_RtAutomatico` (Venda 40) | **nenhum** (o parâmetro se chama `Par_RTautomatico`, nome diferente) | **não** | **não** | **não** | vazia em 34.136 linhas |
 | órfã | `Ven_RtCalcular` (Venda 41) | nenhum | não | não | não | não medida (§2.2) |
 
 As outras três colunas `Par_` da `Venda` são `par_ParcelarVlAcima` (45), `par_VlMinParcela` (46)
-e `par_QuantMaxParcela` (47) — 12 ocorrências cada.
+e `par_QuantMaxParcela` (47) — **10** ocorrências cada (9 em `sql-do-codigo.sql` + 1 em `sql-por-tela.sql`), e não 12 como a auditoria contou.
 
 ### 3.1 A correção que isto impõe à auditoria e ao `web#328`
 
