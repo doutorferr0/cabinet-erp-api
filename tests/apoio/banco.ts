@@ -611,6 +611,13 @@ async function semearFinanceiro(
  * `tenant_id`: dois cenários no mesmo container disputariam a mesma chave, e
  * "5102" já existir não é erro — é o ponto da tabela.
  *
+ * Desde a `0076` ele SEMPRE já existe: a migração semeia o Anexo II inteiro, e
+ * este INSERT não grava mais nada. Fica por ser a declaração do que o cenário
+ * precisa — um teste que o lesse saberia de onde vem o `5102` do `semear`
+ * abaixo sem ter de descobrir que uma migração o pôs lá. A descrição daqui é
+ * curta e não é a oficial de propósito: quem manda é a da migração, e o
+ * `DO NOTHING` garante que é ela que fica.
+ *
  * **As alíquotas são de MENTIRA e é importante que sejam.** Nenhuma regra fiscal
  * validada entra em lugar nenhum deste repositório enquanto não houver contador
  * (pergunta #5 do hub). Aqui os números existem para o recorte ter o que
