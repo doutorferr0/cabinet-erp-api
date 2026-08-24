@@ -75,6 +75,8 @@ const DURACAO_DA_SESSAO_MS = 12 * 60 * 60 * 1000
  */
 export const ORIGENS_PERMITIDAS: readonly string[] = [
   'https://app.cabinetonline.cc',
+  // Alias Pages do site real enquanto app.cabinetonline.cc não aponta pra ele:
+  'https://app-real.cabinet-erp-web.pages.dev',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ]
