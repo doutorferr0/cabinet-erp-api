@@ -323,8 +323,31 @@ const MODOS = [
   // que confere hoje vira piso errado no dia em que a base trouxer tabela que
   // interaja com estas cinco — e o erro entra como piso, que é o lugar onde
   // ninguém mais olha. O piso é serial: quem rebaseia, re-mede.
-  { modo: 'rls-off', piso: 57 },
-  { modo: 'sem-force', piso: 83 },
+  // Re-medido em 23/08/2026, contra a `main` na `0057` (cc7ccd0): 37 → 38 e
+  // 47 → 48, de 70 casos. O gatilho NÃO foi migração nova — foi a auditoria das
+  // 42 tabelas de `src/core/tenancy/tabelas.ts` contra os nomes citados em
+  // `tests/isolamento.test.ts`, que achou `order_installments` como a ÚNICA sem
+  // caso próprio. Ela nasceu na `0048` junto com `quote_installments`, mas só o
+  // orçamento teve o plano semeado no helper; o pedido, não. A varredura de
+  // catálogo cobria a tabela — RLS, FORCE, 4 políticas — e por isso a lacuna
+  // atravessou nove migrações verde: **varredura confere POLÍTICA, não confere
+  // RECORTE.** O piso por igualdade também não a via, porque piso mede o que a
+  // bateria tem, não o que ela deveria ter.
+  //
+  // Dois casos novos, UM ponto de piso em cada modo, pela razão de sempre: o
+  // recorte do plano do pedido cai sob sabotagem, e a FK composta
+  // (`fk_order_installments_order`) segue recusando com o RLS desligado, porque
+  // integridade referencial ignora política.
+  //
+  // **Re-medido em 23/08/2026 no rebase sobre a `main` `024aed8`** — a que já
+  // tem a tesouraria (`0065`) e o fiscal (`0072`/`0073`), com o piso em 57/83:
+  // **57 → 58 e 83 → 84, de 118 casos.** O delta próprio continua +1/+1, e o
+  // número saiu de `pnpm test:prova-negativa` contra ESTA base, não da soma do
+  // delta com o piso do vizinho. É a regra do arquivo aplicada a ele mesmo: o
+  // piso é serial, quem rebaseia re-mede — e o delta que confere hoje é motivo
+  // para conferir, nunca para transportar.
+  { modo: 'rls-off', piso: 58 },
+  { modo: 'sem-force', piso: 84 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'
