@@ -143,8 +143,9 @@ empresa declarada apaga zero linha e o `COMMIT` passa como se tivesse funcionado
 `NO ACTION`), o que faz a empresa só cair depois dos filhos.
 
 Mas **os mestres do grupo são outra história**: `partners` e `products` não têm
-`tenant_id`, e das 28 chaves estrangeiras que apontam para `partners`, **cinco
-são `ON DELETE CASCADE`** — entre elas `partner_tenant`, o vínculo do parceiro
+`tenant_id`, e das chaves estrangeiras que apontam para `partners` — 31 em 25/08,
+e o total anda a cada migração — **cinco são `ON DELETE CASCADE`** e é isso que
+não muda: entre elas `partner_tenant`, o vínculo do parceiro
 com a empresa. Ação referencial **não passa pelo RLS**. Se alguém tiver adotado
 um parceiro `DEMO*` numa empresa de verdade, apagá-lo levaria o vínculo dela
 junto, sem erro e sem log. O script tem duas guardas para isso, e as duas

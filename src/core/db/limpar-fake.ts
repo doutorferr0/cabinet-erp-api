@@ -18,8 +18,10 @@
  * a ordem de exclusão é a ordenação topológica do grafo de `pg_constraint` — filho
  * antes de pai. Tabela por empresa que nasça amanhã entra sozinha, no lugar certo.
  *
- * **O `ON DELETE CASCADE` é o perigo de verdade, e o banco NÃO segura.** Medido:
- * das 28 chaves estrangeiras que apontam para `partners`, cinco cascateiam — entre
+ * **O `ON DELETE CASCADE` é o perigo de verdade, e o banco NÃO segura.** Medido em
+ * 25/08: das 31 chaves estrangeiras que apontam para `partners`, cinco cascateiam.
+ * O total anda a cada migração — em 24/08 eram 28, e as três que entraram depois
+ * não cascateiam. Quem manda é a descoberta pelo catálogo, não este número — entre
  * elas `partner_tenant` (`0004`), que é o vínculo do parceiro com a EMPRESA. E a
  * ação referencial não passa pelo RLS: apagar um parceiro `DEMO*` que uma empresa
  * real tenha adotado derruba o vínculo dela **em silêncio**, sem erro, sem linha no
