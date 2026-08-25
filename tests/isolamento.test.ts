@@ -3248,6 +3248,91 @@ describe('3c. o preço de uma empresa não vaza nem se sobrescreve pela outra', 
   })
 })
 
+// --- 3d. o rastro de auditoria é dado por empresa ------------------------------
+
+describe('3d. o rastro de auditoria não atravessa empresa', () => {
+  // `audit_log` nasceu na `0001` com o pacote de isolamento inteiro e ficou anos
+  // sem caso PRÓPRIO aqui — só as duas linhas de `GRANT` do bloco 4, que medem
+  // append-only e não recorte. A diferença importa: a varredura do bloco 5
+  // confere que as 4 políticas EXISTEM, e existir não é recortar. Tabela sem
+  // caso próprio já atravessou nove migrações com as duas guardas verdes.
+  //
+  // E aqui o buraco era mais fino que isso. O recorte do rastro TINHA prova — em
+  // `tests/auditoria.test.ts`, "o que a abacaxi registrou a uva não vê". Só que a
+  // prova negativa (`pnpm test:prova-negativa`) executa **um arquivo só**, este,
+  // e sabota o RLS exigindo que a bateria fique vermelha. Um caso de recorte que
+  // mora fora daqui nunca é sabotado: ele prova que a política funciona no banco
+  // bom, e não prova nada sobre o dia em que ela for desligada. Era exatamente
+  // essa a pergunta que ninguém estava fazendo sobre o log.
+  //
+  // A tabela onde ele dói mais que nas outras: `audit_log` é append-only por
+  // `GRANT`, então rastro que vaze para a empresa errada **não se corrige** — e o
+  // que ele carrega é quem fez o quê, na empresa de quem.
+
+  let daAbacaxi = ''
+  let daUva = ''
+
+  beforeAll(async () => {
+    daAbacaxi = await semearRastro(banco.cenario.abacaxi, 'partners')
+    daUva = await semearRastro(banco.cenario.uva, 'quotes')
+  })
+
+  it('SELECT: cada empresa lê só o próprio rastro', async () => {
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        // Sem `WHERE tenant_id`: é a política que recorta, e é isso que se mede.
+        const { rows } = await cliente.query<{ id: string }>('SELECT id FROM audit_log')
+        return rows.map((r) => r.id)
+      })
+
+    expect(await vistos(banco.cenario.abacaxi)).toEqual([daAbacaxi])
+    expect(await vistos(banco.cenario.uva)).toEqual([daUva])
+  })
+
+  it('SELECT por id: o rastro da vizinha não vira detalhe', async () => {
+    // O recorte da LISTA e o do ITEM são a mesma política, e ainda assim as duas
+    // asserções existem: quem escrever um `WHERE id = $1` acreditando que o id é
+    // segredo suficiente descobre aqui que ele não é — a política é que responde.
+    const espiado = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      const { rowCount } = await cliente.query('SELECT 1 FROM audit_log WHERE id = $1', [daUva])
+      return rowCount
+    })
+    expect(espiado).toBe(0)
+  })
+
+  it('INSERT: a abacaxi não registra rastro em nome da uva', async () => {
+    // O ataque que esta política impede não é o de fora: é o do próprio código.
+    // `gravarRastros` grava com a empresa que a borda declarou, e se o `WITH
+    // CHECK` não recusasse, um `tenant_id` errado — vindo de um bug ou de um
+    // parâmetro trocado — plantaria no log da vizinha um ato que nunca houve.
+    // Numa tabela que ninguém pode editar depois.
+    const erro = await comEmpresa(banco.runtime, banco.cenario.abacaxi, async (cliente) => {
+      return await cliente
+        .query(
+          `INSERT INTO audit_log (tenant_id, employee_id, table_name, row_id, action, payload)
+           VALUES ($1, $2, 'partners', NULL, 'create', '{}'::jsonb)`,
+          [banco.cenario.uva, banco.cenario.funcionario],
+        )
+        .then(() => null)
+        .catch((e: Error) => e)
+    })
+    // Recusa em voz alta — não é linha gravada e escondida.
+    expect(erro?.message.toLowerCase()).toContain('row-level security')
+  })
+})
+
+/** Um rastro qualquer, semeado pela porta do banco: o que se mede é a política. */
+async function semearRastro(empresa: string, tabela: string): Promise<string> {
+  return comEmpresa(banco.dono, empresa, async (cliente) => {
+    const { rows } = await cliente.query<{ id: string }>(
+      `INSERT INTO audit_log (tenant_id, employee_id, table_name, row_id, action, payload)
+       VALUES ($1, $2, $3, NULL, 'create', '{}'::jsonb) RETURNING id`,
+      [empresa, banco.cenario.funcionario, tabela],
+    )
+    return rows[0]?.id as string
+  })
+}
+
 // --- 5. o catálogo, não o comportamento ---------------------------------------
 
 describe('5. cobertura conferida no catálogo do Postgres', () => {
