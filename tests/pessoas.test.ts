@@ -32,10 +32,13 @@ let banco: Banco
 let app: FastifyInstance
 let pessoas: Pessoas
 let cookie: string
+/** O papel que `vinculo()` atribui por padrão, resolvido uma vez só. */
+let papelPadrao: { id: string; name: string }
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
+  papelPadrao = await papelPorSlug('operator-full')
   esquecerOrganizacao()
   app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
   await app.ready()
@@ -395,9 +398,23 @@ function cadastro(extra: Record<string, unknown> = {}): Record<string, unknown> 
   }
 }
 
-/** O corpo mínimo de `EmployeeLinkRequest` — `role` e `active` são requeridos. */
+/**
+ * O corpo mínimo de `EmployeeLinkRequest`.
+ *
+ * `roleId` e não `role`: o slug legado saiu do contrato na fase 3 da api#84, e o
+ * papel do vínculo é sempre um `org_roles.id`. O padrão continua sendo a Operação
+ * completa, o mesmo papel que estes casos usavam quando ele era texto.
+ */
 function vinculo(extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { role: 'operator-full', active: true, ...extra }
+  return { roleId: papelPadrao.id, active: true, ...extra }
+}
+
+/** O mesmo corpo, com o papel escolhido pelo slug — que só o TESTE conhece. */
+async function vinculoComPapel(
+  slug: string,
+  extra: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
+  return vinculo({ roleId: (await papelPorSlug(slug)).id, ...extra })
 }
 
 async function chamar(
@@ -692,14 +709,14 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     const r = await chamar(
       'PUT',
       `/api/employees/${criada.id}/link`,
-      vinculo({ role: undefined, roleId: vendedor.id }),
+      vinculo({ roleId: vendedor.id }),
     )
 
     expect(r.statusCode, r.body).toBe(200)
     expect(r.json()).toMatchObject({ roleId: vendedor.id, roleName: vendedor.name })
   })
 
-  it('sem `roleId` e sem `role` é 400 no campo `roleId`', async () => {
+  it('sem `roleId` é 400 no campo `roleId`', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const criada = await criarPelaRota({ name: 'Sem Papel no Corpo' })
 
@@ -722,45 +739,80 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     const r = await chamar(
       'PUT',
       `/api/employees/${criada.id}/link`,
-      vinculo({ role: undefined, roleId: await roleId() }),
+      vinculo({ roleId: await roleId() }),
     )
 
     expect(r.statusCode, r.body).toBe(400)
     expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
   })
 
-  it('`roleId` vence quando os dois identificadores chegam juntos', async () => {
+  /**
+   * O caso que prova que o caminho legado morreu de VERDADE.
+   *
+   * Ele nasceu como "`roleId` vence quando os dois chegam", que era a regra
+   * enquanto `role` estava no contrato. Trocar a asserção por nada deixaria a
+   * remoção sem quem a defenda: o jeito de o slug voltar a ter efeito não é
+   * alguém decidir voltar atrás, é um `resolverPapel` que volte a olhar o campo.
+   * Aqui ele chega no corpo pedindo `owner` — o papel mais poderoso que existe —
+   * e não pode acontecer nada.
+   */
+  it('o slug legado no corpo é IGNORADO — quem manda é `roleId`', async () => {
     const viewer = await papelPorSlug('viewer')
     await trocarPara(banco.cenario.abacaxi)
     const criada = await criarPelaRota({ name: 'Prioridade do Papel' })
 
-    const r = await chamar(
-      'PUT',
-      `/api/employees/${criada.id}/link`,
-      vinculo({ roleId: viewer.id, role: 'owner' }),
-    )
+    const r = await chamar('PUT', `/api/employees/${criada.id}/link`, {
+      ...vinculo({ roleId: viewer.id }),
+      role: 'owner',
+    })
 
     expect(r.statusCode, r.body).toBe(200)
     expect(r.json()).toMatchObject({ roleId: viewer.id, roleName: viewer.name })
   })
 
-  it('papel customizado ativo só é atribuível por `roleId`, nunca pelo slug legado', async () => {
+  /**
+   * `org_roles.id` é `uuid`, e texto que não é uuid faz o Postgres levantar
+   * `22P02` — que sairia **500**. O contrato declara `format: uuid` e o glue o
+   * valida, mas a rede por baixo mora em `resolverPapel` e é ela que este caso
+   * exercita: a recusa certa para um papel que não existe é 400, com o mesmo
+   * `type` de um uuid inexistente.
+   */
+  it('`roleId` que não é uuid é 400, e não 500', async () => {
+    await trocarPara(banco.cenario.abacaxi)
+    const criada = await criarPelaRota({ name: 'Papel Que Nao E Uuid' })
+
+    const r = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      vinculo({ roleId: 'operator-full' }),
+    )
+
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.json()).toMatchObject({ status: 400 })
+  })
+
+  it('papel customizado ativo é atribuível, e pelo `roleId` dele', async () => {
     const customizado = await criarPapelCustomizadoAtivo()
     await trocarPara(banco.cenario.abacaxi)
     const criada = await criarPelaRota({ name: 'Papel Customizado por Identidade' })
 
-    const legado = await chamar(
-      'PUT',
-      `/api/employees/${criada.id}/link`,
-      vinculo({ role: customizado.slug }),
-    )
+    // O slug dele no corpo não atribui nada — mesmo desenho do caso acima, e
+    // aqui ele importa mais: papel `custom` é criado pelo admin, então o slug é
+    // gerado a partir de um nome que o CRUD deixa REESCREVER.
+    const legado = await chamar('PUT', `/api/employees/${criada.id}/link`, {
+      active: true,
+      role: customizado.slug,
+    })
     expect(legado.statusCode, legado.body).toBe(400)
-    expect(legado.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
+    expect(legado.json()).toMatchObject({
+      type: 'urn:cabinet:erro:campos-invalidos',
+      fields: [{ path: 'roleId' }],
+    })
 
     const porId = await chamar(
       'PUT',
       `/api/employees/${criada.id}/link`,
-      vinculo({ role: undefined, roleId: customizado.id }),
+      vinculo({ roleId: customizado.id }),
     )
     expect(porId.statusCode, porId.body).toBe(200)
     expect(porId.json()).toMatchObject({
@@ -779,8 +831,7 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     const r = await chamar(
       'POST',
       `/api/employees/${criada.id}/link`,
-      vinculo({
-        role: 'operator-sales',
+      await vinculoComPapel('operator-sales', {
         sectorId: setor,
         jobTitleId: cargo,
         hiredAt: '2026-03-01',
@@ -819,7 +870,11 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     await trocarPara(banco.cenario.abacaxi)
     const criada = await criarPelaRota({ name: 'Já Vinculada Aqui' })
 
-    const r = await chamar('POST', `/api/employees/${criada.id}/link`, vinculo({ role: 'owner' }))
+    const r = await chamar(
+      'POST',
+      `/api/employees/${criada.id}/link`,
+      await vinculoComPapel('owner'),
+    )
     expect(r.statusCode, r.body).toBe(409)
     expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:vinculo-ja-existe' })
 
@@ -860,7 +915,10 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
         await chamar(
           'PUT',
           `/api/employees/${criada.id}/link`,
-          vinculo({ role: 'operator-sales', jobTitleId: cargoAbacaxi, customerFacing: true }),
+          await vinculoComPapel('operator-sales', {
+            jobTitleId: cargoAbacaxi,
+            customerFacing: true,
+          }),
         )
       ).statusCode,
     ).toBe(200)
@@ -869,7 +927,7 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     await chamar(
       'POST',
       `/api/employees/${criada.id}/link`,
-      vinculo({ role: 'admin', jobTitleId: cargoUva }),
+      await vinculoComPapel('admin', { jobTitleId: cargoUva }),
     )
 
     await trocarPara(banco.cenario.abacaxi)
@@ -900,7 +958,11 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
       vinculo({ sectorId: setor, hiredAt: '2026-01-05', customerFacing: true }),
     )
 
-    const r = await chamar('PUT', `/api/employees/${criada.id}/link`, vinculo({ role: 'viewer' }))
+    const r = await chamar(
+      'PUT',
+      `/api/employees/${criada.id}/link`,
+      await vinculoComPapel('viewer'),
+    )
     expect(r.statusCode, r.body).toBe(200)
     const ficha = r.json() as Ficha
     expect(ficha.sectorId).toBeNull()
@@ -924,16 +986,26 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     expect((r.json() as Ficha).linkActive).toBe(true)
   })
 
-  it('slug legado inexistente é 400 `papel-invalido`, nunca 500 da FK', async () => {
+  /**
+   * Este caso media o slug inventado enquanto `role` existia — `super-admin` não
+   * podia virar 500 da FK. O campo saiu, e ele passa a medir a mesma coisa pelo
+   * outro lado: **corpo só com slug é corpo SEM papel**, e a recusa é a de campo
+   * faltando, com o `path` que a tela precisa. O que não muda é o piso: nenhuma
+   * dessas tentativas chega ao banco.
+   */
+  it('corpo que só traz o slug é 400 no campo `roleId`, nunca 500 da FK', async () => {
     await trocarPara(banco.cenario.abacaxi)
     const criada = await criarPelaRota({ name: 'Papel Inventado' })
-    for (const papel of ['super-admin', 'gerente']) {
+    for (const papel of ['super-admin', 'gerente', 'owner']) {
       const r = await chamar('PUT', `/api/employees/${criada.id}/link`, {
         role: papel,
         active: true,
       })
       expect(r.statusCode, `papel "${papel}"`).toBe(400)
-      expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:papel-invalido' })
+      expect(r.json()).toMatchObject({
+        type: 'urn:cabinet:erro:campos-invalidos',
+        fields: [{ path: 'roleId' }],
+      })
     }
   })
 

@@ -40,7 +40,6 @@
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
-import { TEMPLATES } from '../../core/auth/permissoes.ts'
 import {
   camposInvalidos,
   conflito,
@@ -114,7 +113,14 @@ const BUSCA_EM = ['e.name'] as const
  * permissão que já veio certa por padrão.
  */
 const SLUG_DO_PAPEL_INICIAL = 'viewer'
-const SLUGS_LEGADOS = new Set(TEMPLATES.map((template) => template.slug))
+
+/**
+ * O formato de `org_roles.id`, conferido antes de a query sair.
+ *
+ * Ver `resolverPapel`: sem ele, `roleId` com texto qualquer vira `22P02` no
+ * Postgres e o pedido sai **500** — a recusa certa é 400.
+ */
+const EH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /**
  * Hash que NENHUMA senha satisfaz.
@@ -144,7 +150,6 @@ type CorpoDoCadastro = {
 
 type CorpoDoVinculo = {
   roleId?: string | null
-  role?: string | null
   sectorId?: string | null
   jobTitleId?: string | null
   hiredAt?: string | null
@@ -465,22 +470,38 @@ async function conferirVinculo(cliente: PoolClient, corpo: CorpoDoVinculo): Prom
   return papelId
 }
 
-/** `roleId` é a identidade estável; `role` permanece só como entrada de compatibilidade. */
+/**
+ * O papel do vínculo — e desde a fase 3 da api#84, o ÚNICO caminho até ele.
+ *
+ * Havia um segundo: `role`, o slug dos cinco papéis da escala fechada, aceito
+ * enquanto o vínculo ainda podia guardar texto. Ele saiu do contrato junto com a
+ * escala, e **o slug não serviria de referência mesmo que ficasse**: `PUT
+ * /api/roles/{id}` deixa o admin renomear o papel, e uma chave que a tela
+ * reescreve não identifica linha nenhuma. Era exatamente por isso que a `0054`
+ * trocou a coluna do vínculo por `role_id`.
+ *
+ * **As duas recusas são de tipos diferentes de propósito.** Ausência é
+ * `campos-invalidos` com `fields[].path`, porque a tela tem onde pintar o erro —
+ * o combo em branco. Papel que não existe ou está inativo é `papel-invalido`,
+ * porque o campo veio preenchido e quem está velho é o combo: a saída é
+ * recarregar a lista, não digitar de novo. Duas saídas diferentes, dois `type`.
+ */
 async function resolverPapel(cliente: PoolClient, corpo: CorpoDoVinculo): Promise<string> {
   const roleId = texto(corpo.roleId)
-  const role = texto(corpo.role)
-  if (roleId === null && role === null) {
+  if (roleId === null) {
     throw camposInvalidos([{ path: 'roleId', message: 'Informe o papel.' }])
   }
-  if (roleId === null && !SLUGS_LEGADOS.has(role as string)) {
+  // `uuid` conferido AQUI e não só pelo schema: `org_roles.id` é `uuid`, e texto
+  // que não é uuid faz o Postgres levantar `22P02` — que sai **500**, não 400.
+  // O contrato declara o formato e o glue o valida, mas a rede por baixo custa
+  // uma expressão regular e transforma um 500 em `papel-invalido`.
+  if (!EH_UUID.test(roleId)) {
     throw pedidoInvalido('O papel informado não existe ou está inativo.', TIPO.papelInvalido)
   }
 
-  const coluna = roleId === null ? 'slug' : 'id'
-  const valor = roleId ?? role
   const { rows } = await cliente.query<{ id: string }>(
-    `SELECT id FROM org_roles WHERE ${coluna} = $1 AND active`,
-    [valor],
+    'SELECT id FROM org_roles WHERE id = $1 AND active',
+    [roleId],
   )
   const id = rows[0]?.id
   if (!id) {
@@ -570,7 +591,12 @@ function paraDto(linha: LinhaDaFicha): Record<string, unknown> {
     // Daqui para baixo é o VÍNCULO com a empresa ativa. Tudo `null` junto quando
     // não há vínculo — e é resposta 200, não 404: a pessoa existe, só não
     // trabalha aqui. É o que o `EmployeeDetailDto` manda.
-    role: null,
+    //
+    // `role: null` saiu daqui na fase 3 da #84. Ele era código morto DUAS vezes:
+    // o serializador do Fastify apaga em silêncio o que não está no schema, e o
+    // schema perdeu o campo na web#350 — mas antes disso ele já respondia `null`
+    // em todo caso, porque a `0054` dropou a coluna que o alimentava. Campo que
+    // só sabe responder `null` ensina a tela a tratar um caso que não existe.
     roleId: linha.role_id,
     roleName: linha.role_name,
     sectorId: linha.sector_id,
