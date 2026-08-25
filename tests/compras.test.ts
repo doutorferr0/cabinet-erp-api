@@ -224,7 +224,10 @@ describe('1. o fluxo do DoD — venda → pedido de compra → ordem → previs�
       ],
     })
 
-    // O número saiu do `DEFAULT nextval(...)` da `0080`. Sem ele, este `INSERT`
+    // O número saiu do `nextval('purchase_request_number_seq')::text` que o
+    // próprio `INSERT` do handler pede — a `0087` cria a SEQUÊNCIA e, de
+    // propósito, NÃO põe `DEFAULT` na coluna (default de coluna textual quebra o
+    // `db:pull`; a própria migração explica). Sem a sequência, este `INSERT`
     // teria morrido em `null value in column "number"`.
     expect(pedido.number, 'o pedido nasceu sem número').toBeTruthy()
     expect(pedido.status).toBe('open')
