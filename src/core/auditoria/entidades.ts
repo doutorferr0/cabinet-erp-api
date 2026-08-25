@@ -99,20 +99,33 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // AÇÃO — trecho fixo depois do parâmetro —, então precisam de linha própria:
   // herdar do pai em silêncio é o que a guarda não distingue de esquecer.
   //
-  // Apontam para a tabela do PAI, e não para a que a escrita vai tocar, pelo
-  // mesmo argumento de `TransferOrderProfessional` logo acima: o rastro nomeia o
-  // DOCUMENTO que o operador acha que mudou. `order_participants` e
-  // `commission_tiers` não existem em `migrations/` — declarar nome que aponta
-  // para lugar nenhum é o que a guarda `toda tabela do mapa existe no banco`
-  // reprova, com razão.
+  // **AS TRÊS PASSARAM A NOMEAR A TABELA FILHA NA FASE B DO G8 (api#118)**, e é
+  // o convite que o comentário anterior deixou funcionando. Elas apontavam para o
+  // PAI (`orders`, `employees`, `partners`) por uma razão que envelheceu: dizia-se
+  // que `order_participants` e `commission_tiers` não existiam em `migrations/` —
+  // e a `0044` já as tinha criado. O que sustentava a escolha era, então, só o
+  // fato de as três responderem 501: nada era gravado, e não havia o que mentir.
   //
-  // As três respondem **501** hoje, então nada é gravado e não há o que mentir.
-  // Quem implementar comissões decide se o rastro passa a nomear a tabela do
-  // vínculo — e troca a linha.
-  ['/api/orders/:id/participants', 'orders'],
-  ['/api/employees/:id/commission-tiers', 'employees'],
-  ['/api/partners/:id/commission-tiers', 'partners'],
+  // Com o handler ligado há. `PUT /api/orders/:id/participants` não toca uma
+  // linha de `orders`: apaga e regrava `order_participants` (e as faixas
+  // congeladas em cascata). Rastro dizendo `orders` mandaria quem audita procurar
+  // a mudança no documento, onde nada mudou — e `audit_log` é append-only por
+  // `GRANT`, então nome errado ali não se corrige depois.
+  ['/api/orders/:id/participants', 'order_participants'],
+  ['/api/employees/:id/commission-tiers', 'commission_tiers'],
+  ['/api/partners/:id/commission-tiers', 'commission_tiers'],
   ['/api/deliveries/:id/cancel', 'deliveries'],
+
+  // A RT e o FECHAMENTO, da mesma FASE B. `/cancel` tem linha PRÓPRIA mesmo
+  // dizendo o que o prefixo da família diria: caminho com trecho fixo depois do
+  // parâmetro sem linha é indistinguível de caminho que esqueceu a sua, e foi
+  // assim que a conversão do orçamento passou verde gravando na tabela errada.
+  ['/api/technical-reserves/:id/cancel', 'technical_reserves'],
+  ['/api/technical-reserves', 'technical_reserves'],
+  // O fechamento grava DUAS tabelas na mesma transação — o cabeçalho e as linhas.
+  // O rastro nomeia o cabeçalho porque é ele que tem o `id` que a resposta
+  // devolve, e é por ele que se chega às linhas (`/closings/:id/entries`).
+  ['/api/commissions/closings', 'commission_closings'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
   ['/api/crm/pipelines/:pipelineId/stages', 'crm_stages'],

@@ -59,6 +59,7 @@ import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { rotasDeAtividades } from '../src/modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../src/modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../src/modules/catalogo/rotas.ts'
+import { rotasDeComissoes } from '../src/modules/comissoes/rotas.ts'
 import { rotasDeCompras } from '../src/modules/compras/rotas.ts'
 import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
@@ -104,23 +105,22 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
+  // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` desta PR: o contrato é
+  // CÓPIA e não se escolhe aos pedaços, e sincronizá-lo para destravar o
+  // `check:contract` trouxe a família inteira. Nenhuma tem módulo nem tabela no
+  // api, e as oito respondem 501. Dono: o trilho que as publicou no front.
+  'PrintQuote',
+  'GetPrintSettings',
+  'UpdatePrintSettings',
+  'ListLabelLayouts',
+  'CreateLabelLayout',
+  'GetLabelLayout',
+  'UpdateLabelLayout',
+  'PrintProductLabels',
   // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4. O contrato é cópia e não se escolhe aos
   // pedaços: trazer a entrega trouxe as duas famílias junto. Nenhuma tem
   // módulo ou tabela no api.
-  'ListOrderParticipants',
-  'ReplaceOrderParticipants',
-  'ListEmployeeCommissionTiers',
-  'ReplaceEmployeeCommissionTiers',
-  'ListPartnerCommissionTiers',
-  'ReplacePartnerCommissionTiers',
-  'ListTechnicalReserves',
-  'CreateTechnicalReserve',
-  'CancelTechnicalReserve',
-  'GetCommissionEarnings',
-  'ListCommissionClosings',
-  'CreateCommissionClosing',
-  'ListCommissionClosingEntries',
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
   // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
   // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
@@ -261,6 +261,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeVendas(),
       ...rotasDeEntrega(),
       ...rotasDeCompras(),
+      ...rotasDeComissoes(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
     }),

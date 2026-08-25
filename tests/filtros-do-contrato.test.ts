@@ -360,17 +360,13 @@ async function sondar(listagem: Listagem, consulta: string) {
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
+  // ETIQUETAS, herdada pelo `sync:contract` que destravou o `check:contract`
+  // desta PR: `ListLabelLayouts` publica `sortBy` e não tem módulo no api.
+  'ListLabelLayouts',
   // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501. A
   // sonda não distingue "recusou certo" de "não existe" num 501, e é por
   // isso que a lista existe em vez de o caso as ignorar por status.
-  'GetCommissionEarnings',
-  'ListCommissionClosingEntries',
-  'ListCommissionClosings',
-  'ListEmployeeCommissionTiers',
-  'ListOrderParticipants',
-  'ListPartnerCommissionTiers',
-  'ListTechnicalReserves',
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
   // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
   // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
@@ -635,7 +631,12 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
       // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
       // igualdade das duas whitelists contra o contrato, por operação.
-    ).toBe(45)
+      //
+      // 45 -> 46 no `sync:contract` que destravou o `check:contract` desta PR
+      // (FASE B do G8): `ListLabelLayouts`, da família de ETIQUETAS que o front
+      // publicou. Ela responde 501 e está em `SEM_HANDLER_AINDA` — a contagem
+      // sobe porque ela DECLARA `sortBy`, e é isso que este número mede.
+    ).toBe(46)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -689,6 +690,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListEmployeeCommissionTiers',
       'ListEmployees',
       'ListGoodsReceipts',
+      'ListLabelLayouts',
       'ListOrderParticipants',
       'ListOrderProfessionalHistory',
       'ListOrders',

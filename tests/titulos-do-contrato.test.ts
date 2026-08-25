@@ -70,16 +70,11 @@ const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
  * comportamento, e é exatamente isso que ela existe para impedir.
  */
 const AINDA_NAO_EMITIDAS: readonly string[] = [
-  // COMISSÕES (web#337), herdadas pelo `sync:contract` da FASE A do G4. As
-  // cinco recusam atos de apuração — período fechado, origem já paga,
-  // participante já apurado, profissional que exige transferência, reserva
-  // já lançada — e não há o que recusar enquanto não há apuração: as treze
-  // operações respondem 501.
-  'urn:cabinet:erro:periodo-ja-fechado',
-  'urn:cabinet:erro:origem-ja-paga',
-  'urn:cabinet:erro:participante-ja-apurado',
-  'urn:cabinet:erro:profissional-exige-transferencia',
-  'urn:cabinet:erro:reserva-ja-lancada',
+  // As CINCO de COMISSÃO saíram desta lista na FASE B do G8 (api#118): os treze
+  // handlers entraram, e as cinco recusas passaram a ser emitidas de verdade por
+  // `src/modules/comissoes/rotas.ts`. Declarar título de erro que ninguém lança
+  // é o que esta guarda existe para impedir — o inverso também vale, e é por
+  // isso que sair daqui e entrar em `TIPO` é o MESMO commit.
 ]
 
 type Tabela = {

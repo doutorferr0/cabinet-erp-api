@@ -547,6 +547,21 @@ describe('o mapa de entidades cobre o contrato', () => {
    * que o handler existir, o caminho volta a exigir linha no mapa.
    */
   const SEM_HANDLER_E_SEM_TABELA: readonly string[] = [
+    // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` que destravou o
+    // `check:contract` desta PR — a quarta vez que a mesma história se repete.
+    // `git grep -E "label_layout|print_setting"` em `src/` e `migrations/`
+    // devolve ZERO: não há módulo, não há tabela, e as oito operações respondem
+    // 501, nomeadas em `AINDA_SEM_HANDLER` com dono. Declarar a linha no mapa
+    // agora exigiria escolher o nome da tabela de um trilho alheio, e a guarda
+    // de baixo reprovaria — com razão — nome que aponta para lugar nenhum.
+    //
+    // **Os SEIS de comissão saíram desta lista nesta PR**, e é o ciclo
+    // funcionando: a `0044` já tinha as tabelas e a FASE B do G8 (api#118)
+    // trouxe os handlers, então os caminhos voltaram a exigir linha no mapa —
+    // e as linhas de `ENTIDADES` passaram a nomear a tabela FILHA.
+    '/api/label-layouts',
+    '/api/label-layouts/:id',
+    '/api/print-settings',
     '/api/payment-terms',
     '/api/payment-terms/:id',
     '/api/installment-policy',
@@ -573,21 +588,15 @@ describe('o mapa de entidades cobre o contrato', () => {
     // escolher o nome da tabela de um trilho alheio, e a guarda de baixo
     // reprovaria — com razão — nome que aponta para lugar nenhum.
 
-    '/api/technical-reserves',
-    '/api/technical-reserves/:id/cancel',
-    '/api/commissions/closings',
     // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
     // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
     // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos
     // pedacos: trazer a entrega trouxe as quatro junto. Nenhuma tem modulo nem
     // tabela no api, e todas respondem 501.
-    '/api/employees/:id/commission-tiers',
     '/api/goods-receipts',
     '/api/goods-receipts/:id',
     '/api/goods-receipts/:id/check',
     '/api/goods-receipts/:id/post',
-    '/api/orders/:id/participants',
-    '/api/partners/:id/commission-tiers',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {

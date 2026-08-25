@@ -168,6 +168,44 @@ export const TIPO = {
    * duvidar da quantidade.
    */
   entregaDeOutroPedido: 'urn:cabinet:erro:entrega-de-outro-pedido',
+  /**
+   * As CINCO de COMISSÃO, que a `web#337` publicou e a FASE B do G8 passa a
+   * emitir. Todas 409 — nenhuma é "o cliente digitou errado", e é por isso que
+   * cada uma tem nome: a saída da tela é diferente em cada uma, e um 409
+   * `about:blank` devolveria ao operador a mesma informação que ele já tinha.
+   */
+  /**
+   * Fechar um período que já tem fechamento. `detail` diz QUANDO fechou — sem
+   * isso o operador repete o gesto achando que o primeiro não pegou. Mesmo papel
+   * de `pedidoJaConvertido`, que é o precedente.
+   */
+  periodoJaFechado: 'urn:cabinet:erro:periodo-ja-fechado',
+  /**
+   * Alguma origem do período JÁ foi paga em OUTRO fechamento, e nada é gravado.
+   * É o índice `ux_commission_closing_entries_origem` falando, e ele existe
+   * porque refechar o mesmo mês com datas um dia diferentes pagaria tudo de
+   * novo. A saída é ajustar o período, não insistir — daí o `detail` nomear a
+   * origem.
+   */
+  origemJaPaga: 'urn:cabinet:erro:origem-ja-paga',
+  /**
+   * Mexer numa participação (ou cancelar a reserva) que já virou linha de
+   * fechamento. O que já foi pago não se reescreve pelo documento: a correção é
+   * fechamento novo, e a URN é o que permite à tela oferecer esse caminho.
+   */
+  participanteJaApurado: 'urn:cabinet:erro:participante-ja-apurado',
+  /**
+   * Trocar o profissional PRINCIPAL pela grade de participação. A troca tem DATA
+   * e justificativa, e quem a faz é `POST /api/orders/{id}/professional`; pela
+   * grade a vigência seria reescrita sem ninguém dizer.
+   */
+  profissionalExigeTransferencia: 'urn:cabinet:erro:profissional-exige-transferencia',
+  /**
+   * O par (pedido, profissional) já tem reserva ATIVA — o índice parcial
+   * `ux_technical_reserves_ativa`. Lançar de novo duplicaria o que o fechamento
+   * vai pagar; a saída é cancelar a existente e lançar outra.
+   */
+  reservaJaLancada: 'urn:cabinet:erro:reserva-ja-lancada',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
   senhaFraca: 'urn:cabinet:erro:senha-fraca',
@@ -226,6 +264,11 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.entregaFechada]: 'Entrega fechada',
   [TIPO.entregaVazia]: 'Entrega vazia',
   [TIPO.entregaDeOutroPedido]: 'Entrega de outro pedido',
+  [TIPO.periodoJaFechado]: 'Período já fechado',
+  [TIPO.origemJaPaga]: 'Origem já paga',
+  [TIPO.participanteJaApurado]: 'Participação já apurada',
+  [TIPO.profissionalExigeTransferencia]: 'Troca de profissional exige transferência',
+  [TIPO.reservaJaLancada]: 'Reserva técnica já lançada',
   [TIPO.naoEncontrado]: 'Não encontrado',
   [TIPO.senhaAtualInvalida]: 'Senha atual não confere',
   [TIPO.senhaFraca]: 'Senha fraca',

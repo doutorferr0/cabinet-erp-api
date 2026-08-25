@@ -78,6 +78,11 @@ export type EntradaDaMatriz = readonly [prefixo: string, permissao: Permissao]
 export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // Quem dá acesso a quem. Vínculo é o que decide o papel dos outros, então ele
   // não pode ser escrito por quem o papel limita.
+  // O PERFIL DE FAIXAS vem antes da família do colaborador, pelo motivo da grade
+  // de participação: sem esta linha ele herda `colaboradores:gerenciar`, e quem
+  // cadastra gente passaria a definir quanto ela ganha de comissão. São decisões
+  // diferentes, e o legado as separa em telas diferentes.
+  ['/api/employees/:id/commission-tiers', PERMISSAO_RESERVADA],
   ['/api/employees', 'colaboradores:gerenciar'],
   // O CRUD de papéis entra na MESMA família de "quem dá acesso a quem", e por
   // decisão: criar papel é criar poder, e quem pode montar um papel com
@@ -154,6 +159,20 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // `pedidos:editar` de propósito — são execução do que já foi autorizado, e o
   // gate delas é o CHECK monótono da `0062`, que não olha papel nenhum.
   ['/api/orders/:id/items/:lineNumber/release', 'venda:liberar-entrega'],
+  // A GRADE DE PARTICIPAÇÃO vem ANTES da família do pedido, e a linha é a dívida
+  // que a FASE A do G8 deixou escrita: sem ela, `/api/orders/:id/participants`
+  // casa `/api/orders` e herda `pedidos:editar` — o Vendedor gravaria o PRÓPRIO
+  // percentual de comissão. Enquanto a operação respondia 501 era inofensivo;
+  // com o handler ligado (api#118, FASE B) é escrita de dinheiro.
+  //
+  // Fica em `sistema:administrar` porque é a MESMA exigência de `/api/commissions`
+  // e `/api/technical-reserves` — quem edita participação decide quanto sai do
+  // caixa para quem indicou a venda, e o erro só aparece no fechamento, quando o
+  // título já nasceu. O contrato pede "admin ou superior, e é INTERINO"; a
+  // permissão nomeada é decisão do modelo por AÇÃO, e escolher aqui uma das
+  // existentes (`pedidos:editar`, `parceiros:editar`) seria decidir por um trilho
+  // de comissão quem mexe no rateio dos outros.
+  ['/api/orders/:id/participants', PERMISSAO_RESERVADA],
   ['/api/orders', 'pedidos:editar'],
   // O ROMANEIO é da família do pedido, e não uma sua: quem carrega o caminhão é
   // quem atende, e exigir permissão própria para fechar entrega poria a expedição
@@ -185,6 +204,14 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // política, é DONO: escolher a permissão de um módulo alheio seria palpite, e
   // a `api#176` já pagou esse palpite uma vez. Quem implementar decide, e trocar
   // esta linha é uma linha.
+  // IMPRESSÃO e ETIQUETAS (herdadas pelo `sync:contract` desta PR). Nascem
+  // FECHADAS, que é o mesmo efeito de não ter linha — o que a linha acrescenta
+  // não é política, é DONO. `/api/label-layouts` e `/api/print-settings` TÊM
+  // escrita, e decidir quem desenha etiqueta por um trilho de comissão seria o
+  // palpite que a `api#176` já pagou uma vez.
+  ['/api/label-layouts', PERMISSAO_RESERVADA],
+  ['/api/labels', PERMISSAO_RESERVADA],
+  ['/api/print-settings', PERMISSAO_RESERVADA],
   ['/api/commissions', 'sistema:administrar'],
   ['/api/technical-reserves', 'sistema:administrar'],
   ['/api/goods-receipts', 'sistema:administrar'],
@@ -211,6 +238,10 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/price-indexes', 'precos:gerenciar'],
   ['/api/table-prices', 'precos:gerenciar'],
   ['/api/crm', 'crm:editar'],
+  // O mesmo do colaborador, do outro lado: sem a linha, o perfil de participação
+  // do profissional herda `parceiros:editar` — o Vendedor cadastra o arquiteto que
+  // indicou a venda e, de quebra, escolhe o percentual dele.
+  ['/api/partners/:id/commission-tiers', PERMISSAO_RESERVADA],
   ['/api/partners', 'parceiros:editar'],
   // A OBRA do cliente. Fica com quem vende, e não no cadastro-mestre, porque ela
   // nasce DENTRO da venda: o orçamento é que pergunta onde o móvel vai. Exigir

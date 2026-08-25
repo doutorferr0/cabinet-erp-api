@@ -2619,6 +2619,132 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/quotes/{id}/print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O orçamento como **PDF pronto**, renderizado no servidor.
+         *
+         *     **Por que o servidor renderiza, quando as 11 rotas de `/api/reports/*` fazem o contrário.** Aquelas devolvem `application/json` porque relatório é dado, e a tela decide como mostrar. O orçamento impresso não é dado: é o ENTREGÁVEL que o cliente assina, e três coisas o tiram do padrão delas. O layout do legado repete o cabeçalho em toda página e numera `Página :N` — conteúdo em margem de página, que o CSS de impressão do browser não sabe pôr. O documento precisa existir como ARQUIVO, para anexar e arquivar, e `window.print()` não produz arquivo sem alguém salvar um. E `Imprimir` é ação de primeira classe no RBAC do legado (5 ações, e esta é uma delas): permissão só existe atrás de um caminho que a exija — sem esta operação, `orcamento:imprimir` seria um checkbox que não protege nada.
+         *
+         *     **O que o servidor junta aqui e o cliente não teria.** O timbre da empresa (razão social, IE, endereço, logo) mora em `tenants` e não trafega em `VinculoDeEmpresa`; o bloco do cliente (endereço, bairro, cidade, UF, CEP, CNPJ\CPF, Insc.Est.\RG) não está em `QuoteDetailDto`, que carrega só `customerId` e `customerName`. Renderizar aqui evita publicar as duas coisas no contrato só para o browser remontá-las.
+         *
+         *     **Sem storage: o PDF é gerado a cada chamada e não fica guardado.** Não existe 'via emitida' arquivada — o documento sai sempre como o orçamento está AGORA. Guardar a via é decisão própria, e traz junto onde mora o blob.
+         */
+        get: operations["PrintQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/print-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os textos configuráveis que entram no impresso da empresa ativa: o título do orçamento e as cláusulas comerciais da página final.
+         *
+         *     **São DADO, e o legado prova.** `Par_TituloImpOrcamento` é coluna de `Paramentros` (`EQUIPAMENTOS PARA A PROPOSTA DE PROJETO Nº` na instalação da Vertz), e o `QRMemo` das cláusulas está VAZIO no formulário do QuickReport — o texto vem do banco em tempo de impressão. Escrevê-los no template faria cada empresa que entrar herdar as condições comerciais de outra, e mudar 'prazo de troca de 10 dias' viraria deploy.
+         *
+         *     **Singleton por empresa, como `GetInstallmentPolicy`:** não há `POST`, não há id. Empresa sem linha lê o padrão do servidor — as cláusulas nascem como marcadores explícitos de pendência, nunca como texto plausível: cláusula comercial inventada por um servidor é a única espécie de dado faltando que sai assinada pelo cliente.
+         */
+        get: operations["GetPrintSettings"];
+        /**
+         * @description Proposto. Substitui o conjunto INTEIRO — título e a lista de cláusulas. `PUT` de singleton, e cláusula ausente do corpo deixa de existir.
+         *
+         *     A ordem sai de `order`, não da posição no array: é o que numera as cláusulas na página final sem depender de o cliente mandar a lista ordenada.
+         *
+         *     400 quando `order` repete, quando `text` é vazio, ou quando `quoteTitle` passa de 200 caracteres — o título é uma linha do cabeçalho, e o que não cabe nela não é aparado em silêncio.
+         */
+        put: operations["UpdatePrintSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/label-layouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os layouts de etiqueta da empresa ativa.
+         *
+         *     **Por que o layout é dado e não código.** O legado tem uma tela só para isto — `FrmEtiqueta`, *Configuração de Etiquetas* — e 21 layouts gravados em `EtiquetaPronta`. Etiqueta muda com o rolo de papel que a loja comprou, não com a versão do sistema: medida em código faria toda troca de insumo virar release.
+         */
+        get: operations["ListLabelLayouts"];
+        put?: never;
+        /**
+         * @description Proposto. Cria um layout. As medidas são em MILÍMETROS porque etiqueta é objeto físico: o `PaperSize = Custom` e o `Page.Columns = 4` do QuickReport são milímetros de papel, e pixel não sobrevive à troca de impressora.
+         *
+         *     400 quando a grade não cabe na folha — `marginLeftMm + marginRightMm + (columns − 1) × columnGapMm` maior ou igual a `pageWidthMm`, ou `marginTopMm + marginBottomMm + labelHeightMm` maior que `pageHeightMm`. Etiqueta que não cabe imprime cortada, e isso só se descobre no papel, depois do rolo gasto.
+         */
+        post: operations["CreateLabelLayout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/label-layouts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. Um layout com seus elementos. */
+        get: operations["GetLabelLayout"];
+        /**
+         * @description Proposto. Substitui o layout INTEIRO.
+         *
+         *     **Desativar é `active: false`, não apagar.** Layout usado numa impressão já feita é o que explica a etiqueta que está colada na peça.
+         */
+        put: operations["UpdateLabelLayout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/labels/products/print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Folha de etiquetas dos produtos do catálogo, como PDF — o `FrmSelEtiqFornecedor` / *Etiquetas de Produtos Cadastrados* do legado.
+         *
+         *     As etiquetas preenchem a grade do layout na ordem em que os produtos saem, coluna a coluna, e `copies` repete cada uma. Sem filtro nenhum, imprime o catálogo inteiro da empresa ativa — o que é um rolo de papel, e por isso `pageSize` do layout é o teto real.
+         *
+         *     `productIds` e `supplierId` são combináveis com `q`: são um AND, não alternativas.
+         */
+        get: operations["PrintProductLabels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3085,7 +3211,7 @@ export interface components {
          *     | `urn:cabinet:erro:ordenacao-invalida` | 400 | `Ordenação inválida` | `sortBy` fora da whitelist da listagem |
          *     | `urn:cabinet:erro:paginacao-invalida` | 400 | `Paginação inválida` | `page`/`pageSize` fora do que a listagem aceita (teto de 100) |
          *     | `urn:cabinet:erro:filtro-invalido` | 400 | `Filtro inválido` | `filters`/`joinOperator` malformado, campo fora da whitelist ou operador que o tipo do campo não aceita |
-         *     | `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | o papel pedido no vínculo não existe: `roleId` que não é papel desta organização, papel inativo, ou `role` fora dos cinco antigos. Enquanto a conversão do api#84 não termina, os dois caminhos de atribuição respondem por esta URN |
+         *     | `urn:cabinet:erro:papel-invalido` | 400 | `Papel inválido` | o `roleId` pedido no vínculo não é papel desta organização, ou é papel inativo. **Não cobre a ausência**: vínculo sem `roleId` é `campos-invalidos`, porque falta um campo — aqui o campo veio e o papel é que não serve |
          *     | `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |
          *     | `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |
          *     | `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |
@@ -4616,13 +4742,11 @@ export interface components {
             active: boolean;
             /**
              * Format: uuid
-             * @description `RoleDto.id` do papel atribuído na empresa ativa. `null` quando não há vínculo, e também enquanto o vínculo ainda guarda um dos cinco papéis antigos — aí quem responde é `role` (api#84, fase 3).
+             * @description `RoleDto.id` do papel atribuído na empresa ativa — `null` SÓ quando não há vínculo. Era acompanhado de `role`, o identificador antigo da escala fechada, que saiu na fase 3 do api#84: a coluna `employee_company.role` não existe desde a migração `0054` do servidor, e todo vínculo aponta um papel de `GET /api/roles`.
              */
             roleId?: string | null;
             /** @description Nome do papel, resolvido pelo servidor — o mesmo serviço que `sector` e `jobTitle` prestam. A tela imprime isto; sem ele imprimiria uuid ou faria uma busca só para achar o nome de uma linha. */
             roleName?: string | null;
-            /** @description Papel de PERMISSÃO na empresa ativa pelo identificador ANTIGO (`employee_company.role`) — não é cargo. `null` quando não há vínculo, e também quando o vínculo já aponta `roleId`. Sai na fase 3 do api#84. */
-            role?: string | null;
             /**
              * Format: uuid
              * @description Setor na empresa ativa — `CatalogLookupDto.id`, kind `SETOR`.
@@ -4665,16 +4789,14 @@ export interface components {
         /**
          * @description Proposto. O vínculo com a EMPRESA ATIVA — o que é dela e de mais ninguém. `POST` cria o vínculo (repetir é 409), `PUT` substitui o que existe (sem vínculo é 404).
          *
-         *     **O papel entra por `roleId` OU por `role`; se ambos vierem, `roleId` vence** — nenhum dos dois é 400 `urn:cabinet:erro:campos-invalidos`. São os dois lados da conversão do api#84: `role` é o identificador antigo da escala fechada (`owner`, `admin`, `operator-full`, `operator-sales`, `viewer`) e `roleId` aponta um papel de `GET /api/roles`. Enquanto a fase 3 não converte os cinco em papéis de fábrica, o servidor aceita os dois caminhos; quando converter, `role` sai daqui por PR neste repositório e some sozinho do cliente gerado.
+         *     **O papel entra por `roleId`, e só por ele.** Até a fase 3 do api#84 havia um segundo caminho — `role`, o identificador antigo da escala fechada (`owner`, `admin`, `operator-full`, `operator-sales`, `viewer`) —, e ele saiu junto com a escala: os cinco viraram linhas de `org_roles` como qualquer papel que o admin monta, e a coluna que guardava o texto não existe mais no servidor. **`roleId` e não o `slug` porque o nome do papel é editável pelo CRUD** — `PUT /api/roles/{id}` renomeia `Vendedor` para `Consultor` sem mover vínculo nenhum, e uma chave que a tela pode reescrever não serve de referência.
          */
         EmployeeLinkRequest: {
             /**
              * Format: uuid
-             * @description `RoleDto.id` — papel desta organização. Papel inexistente, de outra organização ou inativo é 400 `urn:cabinet:erro:papel-invalido`.
+             * @description `RoleDto.id` — papel desta organização, e o ÚNICO caminho de atribuição. **Obrigatório na prática:** omitir ou mandar `null` é 400 `urn:cabinet:erro:campos-invalidos` com `fields[].path` = `roleId`, porque o vínculo não existe sem papel. Papel inexistente, de outra organização ou inativo é 400 `urn:cabinet:erro:papel-invalido` — a distinção importa para a tela: o primeiro é campo em branco, o segundo é combo desatualizado.
              */
             roleId?: string | null;
-            /** @description Papel de permissão pelo identificador ANTIGO. Conjunto validado pelo servidor; valor fora dele é 400. Deixa de existir na fase 3 do api#84 — quem já sabe o `roleId` manda `roleId` e omite este. */
-            role?: string | null;
             /**
              * Format: uuid
              * @description `CatalogLookupDto.id`, kind `SETOR`.
@@ -8656,6 +8778,130 @@ export interface components {
         VariantTablePricesWriteRequest: {
             /** @description A lista INTEIRA. Fornecedor que não vier é apagado. */
             prices: components["schemas"]["VariantTablePriceDto"][];
+        };
+        /** @description Proposto. Uma cláusula das condições comerciais da última página do orçamento. O legado imprime 12. */
+        PrintClauseDto: {
+            /**
+             * Format: int32
+             * @description Posição na página final. É o que numera; a ordem do array não conta.
+             */
+            order: number;
+            /** @description O texto como sai no papel. Empresa que ainda não configurou lê um marcador de pendência, e não uma cláusula plausível. */
+            text: string;
+        };
+        /** @description Proposto. Os textos configuráveis do impresso, por empresa. */
+        PrintSettingsDto: {
+            /** @description `Par_TituloImpOrcamento` do legado — a linha de título do orçamento impresso. */
+            quoteTitle: string;
+            clauses: components["schemas"]["PrintClauseDto"][];
+        };
+        /** @description Proposto. Corpo de `UpdatePrintSettings`. Substitui os dois campos. */
+        PrintSettingsWriteRequest: {
+            quoteTitle: string;
+            clauses: components["schemas"]["PrintClauseDto"][];
+        };
+        /**
+         * @description Proposto. Um layout de etiqueta da empresa ativa — as MEDIDAS da folha e da etiqueta.
+         *
+         *     **O que o layout NÃO guarda é o desenho.** O legado tem as duas coisas: `EtiquetaPronta` (medidas) e o trio `Etiquetas` / `Etiquetas_Campos` / `Etiquetas_Textos` (posicionamento livre de cada campo, com x, y, fonte e cor). Medido no dump do legado: `EtiquetaPronta` tem **21 linhas**, e as outras três têm **zero** — o editor de posicionamento existe há seis anos e nunca gravou nada. O que muda na prática é o rolo de papel, não onde o código fica dentro da etiqueta.
+         */
+        LabelLayoutDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description `etq_NomeModelo` do legado. Único na empresa. */
+            name: string;
+            /**
+             * Format: double
+             * @description A folha. Default do legado: 210.
+             */
+            pageWidthMm: number;
+            /**
+             * Format: double
+             * @description Default do legado: 297.
+             */
+            pageHeightMm: number;
+            /** Format: double */
+            marginTopMm: number;
+            /** Format: double */
+            marginBottomMm: number;
+            /** Format: double */
+            marginLeftMm: number;
+            /** Format: double */
+            marginRightMm: number;
+            /**
+             * Format: int32
+             * @description `Page.Columns` do QuickReport — 4 na etiqueta de produto da Vertz. A LARGURA de cada etiqueta é DERIVADA, não guardada: `(pageWidthMm − marginLeftMm − marginRightMm − (columns − 1) × columnGapMm) / columns`. É como o legado faz, e guardar as duas coisas deixaria a folha inconsistente com a etiqueta no dia em que uma mudasse sem a outra.
+             */
+            columns: number;
+            /**
+             * Format: double
+             * @description `etq_EspacoColunas`.
+             */
+            columnGapMm: number;
+            /**
+             * Format: double
+             * @description `etq_AlturaColunas` — a altura de UMA etiqueta. Quantas cabem na folha é divisão, não configuração.
+             */
+            labelHeightMm: number;
+            /**
+             * @description `EtqPront_codigobarra`: qual campo do produto vira código de barras, ou `null` para etiqueta sem código. Vocabulário FECHADO de dois — a coluna do legado é `varchar(50)` livre, e campo livre aqui seria nome de coluna escolhido pelo cliente.
+             * @enum {null|string}
+             */
+            barcodeField: null | "code" | "barcode";
+            /** @description Um por empresa. Marcar outro desmarca o anterior — é troca, não acúmulo. */
+            isDefault: boolean;
+            active: boolean;
+        };
+        /** @description Proposto. Corpo de `CreateLabelLayout` e `UpdateLabelLayout`. Substitui o layout inteiro. */
+        LabelLayoutWriteRequest: {
+            /** @description `etq_NomeModelo` do legado. Único na empresa. */
+            name: string;
+            /**
+             * Format: double
+             * @description A folha. Default do legado: 210.
+             */
+            pageWidthMm: number;
+            /**
+             * Format: double
+             * @description Default do legado: 297.
+             */
+            pageHeightMm: number;
+            /** Format: double */
+            marginTopMm: number;
+            /** Format: double */
+            marginBottomMm: number;
+            /** Format: double */
+            marginLeftMm: number;
+            /** Format: double */
+            marginRightMm: number;
+            /**
+             * Format: int32
+             * @description `Page.Columns` do QuickReport — 4 na etiqueta de produto da Vertz. A LARGURA de cada etiqueta é DERIVADA, não guardada: `(pageWidthMm − marginLeftMm − marginRightMm − (columns − 1) × columnGapMm) / columns`. É como o legado faz, e guardar as duas coisas deixaria a folha inconsistente com a etiqueta no dia em que uma mudasse sem a outra.
+             */
+            columns: number;
+            /**
+             * Format: double
+             * @description `etq_EspacoColunas`.
+             */
+            columnGapMm: number;
+            /**
+             * Format: double
+             * @description `etq_AlturaColunas` — a altura de UMA etiqueta. Quantas cabem na folha é divisão, não configuração.
+             */
+            labelHeightMm: number;
+            /**
+             * @description `EtqPront_codigobarra`: qual campo do produto vira código de barras, ou `null` para etiqueta sem código. Vocabulário FECHADO de dois — a coluna do legado é `varchar(50)` livre, e campo livre aqui seria nome de coluna escolhido pelo cliente.
+             * @enum {null|string}
+             */
+            barcodeField: null | "code" | "barcode";
+            /** @description Um por empresa. Marcar outro desmarca o anterior — é troca, não acúmulo. */
+            isDefault: boolean;
+            active: boolean;
+        };
+        PagedResultOfLabelLayoutDto: {
+            rows: components["schemas"]["LabelLayoutDto"][];
+            /** Format: int32 */
+            total: number;
         };
     };
     responses: {
@@ -16300,6 +16546,360 @@ export interface operations {
                 };
             };
             /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PrintQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK — `application/pdf`. Uma página por bloco quando couber; 3 páginas é o típico do legado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o orçamento não existe na empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetPrintSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSettingsDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdatePrintSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrintSettingsWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSettingsDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListLabelLayouts: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description Whitelist: `name`, `active`, `isDefault`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfLabelLayoutDto"];
+                };
+            };
+            /** @description Bad Request — `sortBy` fora da whitelist ou `pageSize` acima de 100. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateLabelLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelLayoutWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelLayoutDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetLabelLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelLayoutDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateLabelLayout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabelLayoutWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabelLayoutDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PrintProductLabels: {
+        parameters: {
+            query: {
+                /** @description O layout a usar. Obrigatório: não há layout implícito, porque imprimir com o desenho errado gasta o rolo e só se descobre no papel. */
+                layoutId: string;
+                supplierId?: string;
+                /** @description Seleção explícita. Vazio quer dizer 'todos os que os outros filtros deixarem'. */
+                productIds?: string[];
+                q?: string;
+                /** @description Cópias por produto. Padrão 1; acima de 100 é 400, porque um zero a mais aqui é o rolo inteiro. */
+                copies?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK — `application/pdf`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            /** @description Bad Request — `copies` fora de 1..100, ou `layoutId` que não é layout da empresa. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o layout não existe na empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
             409: {
                 headers: {
                     [name: string]: unknown;
