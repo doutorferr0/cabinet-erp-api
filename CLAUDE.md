@@ -106,6 +106,10 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    dele envelhece calada — a da memória (10 e 17) sobreviveu a cinco migrações valendo 22 e 31, e
    a que estava NESTA linha (22 e 31, de 40 casos) envelheceu de novo na primeira tabela por
    empresa que entrou depois. Quem quer o piso de hoje abre `MODOS`; quem o muda, muda lá.
+   **O protocolo de re-medição é `docs/prova-negativa-piso.md`** — leitura obrigatória de quem
+   cria tabela por empresa ou rebaseia branch que já mexeu no piso. Em uma linha: o piso é
+   MEDIDO, nunca calculado, e caso que a sabotagem não derruba (FK composta, índice único,
+   append-only por `GRANT`) não sobe piso nenhum.
 
 **Migração aplicada é passado.** O migrador guarda sha256; editar arquivo já aplicado é erro
 explícito. Correção se faz com arquivo NOVO.
