@@ -53,6 +53,17 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // Por isso a regra é: caminho com trecho fixo depois do parâmetro declara a
   // sua tabela, mesmo quando a resposta é óbvia. Herdar em silêncio é o que a
   // guarda não sabe distinguir de esquecer.
+  // IMPRESSÃO (api#163 fase A). As duas escritas de CONFIGURAÇÃO do impresso.
+  // Elas ainda respondem 501 — o motor é a fase B —, e mesmo assim a linha entra
+  // agora: a tabela existe (`0083`, `0084`), e o nome dela não é palpite sobre
+  // trilho alheio. No dia em que o handler chegar, o rastro já sai certo.
+  //
+  // `PrintQuote` e `PrintProductLabels` NÃO aparecem aqui: são GET, e este mapa
+  // é de mutação. Imprimir precisa deixar rastro (decisão do user, 2026-08-24),
+  // mas por um caminho próprio — a borda só audita no `onSend` de escrita, e
+  // fazer um GET passar por aqui exigiria a exceção que é da fase B.
+  ['/api/print-settings', 'print_settings'],
+  ['/api/label-layouts', 'label_layouts'],
   ['/api/quotes/:id/cancel', 'quotes'],
   ['/api/orders/:id/cancel', 'orders'],
   ['/api/activities/:id/done', 'activities'],

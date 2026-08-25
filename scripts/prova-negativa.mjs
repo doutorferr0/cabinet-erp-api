@@ -408,8 +408,31 @@ const MODOS = [
   // 62/88 e agora 68/94) enquanto a `main` andava por baixo. O delta é estável; a
   // soma, não — quem tivesse somado ao número velho escreveria 65/92 e deixaria o
   // CI vermelho sem explicação. O piso é serial: quem rebaseia, re-mede.
-  { modo: 'rls-off', piso: 71 },
-  { modo: 'sem-force', piso: 98 },
+  //
+  // Re-medido em 24/08/2026, com a `0083` (mensagens de impressão) e a `0084`
+  // (layout de etiqueta), do G10: 71 → 76 e 98 → 103. **Cinco casos novos, CINCO
+  // pontos em CADA modo — e é a primeira vez que a subida é simétrica.**
+  //
+  // A assimetria dos blocos acima vinha de FK composta e de `GRANT`: tranca que
+  // não é política não cai com a política desligada, e por isso só somava em um
+  // dos modos, ou em nenhum. Aqui as três tabelas são FOLHA — nenhuma aponta
+  // para outra tabela por empresa —, então não há FK composta para segurar nada
+  // quando o RLS sai. As cinco asserções dependem só do recorte, e as duas
+  // sabotagens as derrubam igualmente.
+  //
+  // **A simetria não é boa notícia, é o retrato do que está exposto**: sem RLS,
+  // as cláusulas comerciais da vizinha e o título do impresso dela são leitura
+  // livre, e não há segunda tranca atrás da política. É o que faz esta ser a
+  // pior das três famílias para afrouxar — o conteúdo destas tabelas sai em
+  // papel que vai para a mão de um cliente.
+  //
+  // O par foi medido DUAS vezes, contra bases diferentes: 62 → 67 e 88 → 93
+  // sobre a `5b2d560`, e 71 → 76 e 98 → 103 depois do rebase sobre a `dd7e66a`
+  // (comissões e compras). **O DELTA foi 5 e 5 nas duas** — o que é a prova de
+  // que o número saiu de execução, e não de soma: piso é serial, e a segunda
+  // medição é a que vale.
+  { modo: 'rls-off', piso: 76 },
+  { modo: 'sem-force', piso: 103 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

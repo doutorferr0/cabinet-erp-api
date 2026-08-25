@@ -84,6 +84,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Editar compras',
     descricao: 'Pedido e ordem de compra — comprometer dinheiro da empresa com um fornecedor.',
   },
+  'impressao:configurar': {
+    label: 'Configurar impressos',
+    descricao: 'O título do orçamento, as cláusulas comerciais e as medidas de etiqueta.',
+  },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',
