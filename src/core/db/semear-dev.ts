@@ -384,11 +384,34 @@ const APOIOS: Record<Kind, Array<[code: string, nome: string]>> = {
   // adivinhados daria ao par local a aparência do dado real e a substância de um
   // chute; estes quatro são declaradamente do domínio de iluminação, como
   // `TIPO_PRODUTO` logo acima, e o ETL traz os verdadeiros quando trouxer.
+  //
+  // **Os dois últimos NÃO são nomes de mentira, e é por isso que eles entram
+  // onde os outros oito do legado ficaram de fora.** `1000 = SERVIÇOS` e
+  // `1001 = FRETE` são pseudo-produtos MEDIDOS: `docs/harvest/financeiro.md` do
+  // web registra os dois códigos e o padrão de que o legado os exclui por
+  // código (`mdo_codigo not in (1000,1001)` no modo de pagamento, mesmo padrão
+  // no grupo), e os três `UPDATE` em massa de `sql-do-codigo.sql` tratam o
+  // grupo `1`, a faixa `2..999` e o `1000` como três famílias distintas —
+  // `Fpg_desconto_lu`, `_ma` e `_se`. O `code` deles é o do legado, e não uma
+  // sigla, porque aqui ele é dado e não rótulo.
+  //
+  // Sem o `1000`, o `groupAdjustments` da condição de pagamento perde
+  // exatamente o lado que fez a tabela do legado existir: "serviço não
+  // desconta". Sem o `1001`, a linha de frete do documento é a única sem grupo
+  // possível.
+  //
+  // **Custo declarado, para não envelhecer calado:** a tela de produto do
+  // legado esconde os dois com `WHERE GrupoProduto_Codigo < 1000`, e a de cá
+  // **não consegue** reproduzir o corte — `code` não viaja no
+  // `CatalogLookupDto` (só `id`/`kind`/`name`/`active`). Enquanto `code` não for
+  // publicado, SERVIÇOS e FRETE aparecem no combo de grupo do produto.
   GRUPO_PRODUTO: [
     ['PEND', 'Pendentes'],
     ['ARAN', 'Arandelas'],
     ['EMB', 'Embutidos'],
     ['TRIL', 'Trilhos e Spots'],
+    ['1000', 'Serviços'],
+    ['1001', 'Frete'],
   ],
 }
 
