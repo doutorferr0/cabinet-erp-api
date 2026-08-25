@@ -49,15 +49,22 @@ const VARRIDOS = ['src', 'scripts', '.github']
 /**
  * Os `.sql` que legitimamente não são migração.
  *
- * `preparar-banco.sql` é o passo de superusuário. `consulta-clientes.sql` não roda
- * neste banco nenhuma vez: é a consulta que a pessoa abre no SQL Server Management
- * Studio para EXPORTAR o dump de clientes do Softlux, e ela é a definição do
- * formato de entrada do ETL da fase 2 (ver `scripts/etl/LEIA-ME.md`). É T-SQL
- * contra outro servidor, não DDL daqui.
+ * `preparar-banco.sql` é o passo de superusuário. As `consulta-*.sql` de
+ * `scripts/etl/amostra/` não rodam neste banco nenhuma vez: são as consultas que
+ * a pessoa abre no SQL Server Management Studio para EXPORTAR os dumps do
+ * Softlux, e cada uma é a definição do formato de entrada de uma fase do ETL
+ * (ver `scripts/etl/LEIA-ME.md`). É **T-SQL contra outro servidor**, não DDL
+ * daqui — `OUTER APPLY`, `TOP 1` e `CHAR(13)` sequer são Postgres.
+ *
+ * A lista é NOMINAL de propósito, e não um `startsWith('consulta-')`: uma regra
+ * por prefixo deixaria passar qualquer `.sql` batizado assim, inclusive uma
+ * migração que alguém pusesse na pasta errada. Fase nova acrescenta a linha dela.
  */
 const SQL_PERMITIDO = new Set([
   path.join('scripts', 'preparar-banco.sql'),
   path.join('scripts', 'etl', 'amostra', 'consulta-clientes.sql'),
+  path.join('scripts', 'etl', 'amostra', 'consulta-fornecedores.sql'),
+  path.join('scripts', 'etl', 'amostra', 'consulta-profissionais.sql'),
 ])
 
 async function arquivosDe(diretorio: string): Promise<string[]> {
