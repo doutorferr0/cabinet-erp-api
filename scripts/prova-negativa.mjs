@@ -408,8 +408,23 @@ const MODOS = [
   // 62/88 e agora 68/94) enquanto a `main` andava por baixo. O delta é estável; a
   // soma, não — quem tivesse somado ao número velho escreveria 65/92 e deixaria o
   // CI vermelho sem explicação. O piso é serial: quem rebaseia, re-mede.
-  { modo: 'rls-off', piso: 71 },
-  { modo: 'sem-force', piso: 98 },
+  //
+  // Re-medido em 24/08/2026, com o recorte do `audit_log` (api#102): 71 → 74 e
+  // 98 → 101. **Três casos novos, +3 nos DOIS modos, e a simetria é que os três
+  // medem POLÍTICA e nada mais** — lista recortada (`USING` do SELECT) · o id da
+  // vizinha que não vira detalhe (o mesmo `USING`, pela porta do item) · rastro
+  // em nome da outra empresa (`WITH CHECK` do INSERT). Nenhum deles depende de
+  // `GRANT`, e por isso nenhum tem o comportamento assimétrico do `DELETE` de
+  // `cost_profiles` logo acima.
+  //
+  // **A tabela tinha as 4 políticas desde a `0001` e nenhum caso AQUI.** O
+  // recorte do rastro era provado em `tests/auditoria.test.ts`, e a prova
+  // negativa executa um arquivo só — este. Prova que mora fora daqui nunca é
+  // sabotada: ela diz que a política funciona no banco bom, e fica calada sobre
+  // o dia em que ela for desligada. Era a pergunta que ninguém fazia sobre a
+  // única tabela do schema que não se pode corrigir depois.
+  { modo: 'rls-off', piso: 74 },
+  { modo: 'sem-force', piso: 101 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

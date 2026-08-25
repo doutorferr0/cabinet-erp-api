@@ -99,19 +99,25 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // AÇÃO — trecho fixo depois do parâmetro —, então precisam de linha própria:
   // herdar do pai em silêncio é o que a guarda não distingue de esquecer.
   //
-  // Apontam para a tabela do PAI, e não para a que a escrita vai tocar, pelo
-  // mesmo argumento de `TransferOrderProfessional` logo acima: o rastro nomeia o
-  // DOCUMENTO que o operador acha que mudou. `order_participants` e
-  // `commission_tiers` não existem em `migrations/` — declarar nome que aponta
-  // para lugar nenhum é o que a guarda `toda tabela do mapa existe no banco`
-  // reprova, com razão.
+  // **As três apontavam o PAI, e a razão escrita aqui já não era verdade.** O
+  // texto dizia que `order_participants` e `commission_tiers` "não existem em
+  // `migrations/`", e por isso nomear a filha apontaria para lugar nenhum. A
+  // `0044_participacao_e_comissao.sql` criou as duas (linhas 90 e 172) por outro
+  // trilho, e a afirmação envelheceu CALADA: apontar para o pai também é apontar
+  // para uma tabela que existe, então a guarda `toda tabela do mapa existe no
+  // banco` continuou verde dizendo sim para o nome errado.
   //
-  // As três respondem **501** hoje, então nada é gravado e não há o que mentir.
-  // Quem implementar comissões decide se o rastro passa a nomear a tabela do
-  // vínculo — e troca a linha.
-  ['/api/orders/:id/participants', 'orders'],
-  ['/api/employees/:id/commission-tiers', 'employees'],
-  ['/api/partners/:id/commission-tiers', 'partners'],
+  // Agora nomeiam a FILHA, que é a regra do repo para sub-recurso: é lá que o
+  // fato entra, e é por ela que alguém procura "quem mexeu no meu percentual".
+  // O pai não perde nada — `order_id` e a pessoa viajam na própria linha.
+  //
+  // As três respondem **501** hoje, então nada foi gravado errado enquanto isso
+  // durou. O custo teria começado no dia em que o handler ligasse: o rateio de
+  // comissão dos outros gravado como alteração do PEDIDO, num registro
+  // append-only que não se corrige depois.
+  ['/api/orders/:id/participants', 'order_participants'],
+  ['/api/employees/:id/commission-tiers', 'commission_tiers'],
+  ['/api/partners/:id/commission-tiers', 'commission_tiers'],
   ['/api/deliveries/:id/cancel', 'deliveries'],
 
   // --- sub-recursos: tabela própria, dentro do caminho do pai ----------------
