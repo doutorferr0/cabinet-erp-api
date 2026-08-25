@@ -62,6 +62,7 @@ import {
 import { CAMPOS_DO_DEPOSITO as DEPOSITOS } from '../src/modules/estoque/depositos.ts'
 import { CAMPOS as MOVIMENTOS } from '../src/modules/estoque/rotas.ts'
 import { CAMPOS_DO_SALDO as SALDOS } from '../src/modules/estoque/saldos.ts'
+import { CAMPOS_DA_PARCELA, CAMPOS_DO_TITULO } from '../src/modules/financeiro/consulta.ts'
 import { ORDENAVEIS as OBRAS } from '../src/modules/obras/rotas.ts'
 import { CAMPOS as ORCAMENTOS } from '../src/modules/orcamento/consulta.ts'
 import { CAMPOS as CONDICOES_DE_PAGAMENTO } from '../src/modules/pagamento/consulta.ts'
@@ -74,6 +75,12 @@ import { CAMPOS_DO_INDICE } from '../src/modules/precos/rotas.ts'
 import { CAMPOS_DE_ESTOQUE } from '../src/modules/relatorios/estoque.ts'
 import { CAMPOS_DE_VENDA } from '../src/modules/relatorios/vendas.ts'
 import { CAMPOS_DO_SERVICO as SERVICOS } from '../src/modules/servicos/rotas.ts'
+import {
+  CAMPOS_DA_CONTA,
+  CAMPOS_DO_CAIXA,
+  CAMPOS_DO_MODO,
+  CAMPOS_DO_MOVIMENTO,
+} from '../src/modules/tesouraria/consulta.ts'
 import { CAMPOS as PEDIDOS } from '../src/modules/vendas/consulta.ts'
 import { CAMPOS_DA_TRILHA as TRILHA } from '../src/modules/vendas/indicacao.ts'
 
@@ -88,6 +95,17 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
  */
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
+  // O FINANCEIRO (web#340). Seis listagens, e as duas primeiras têm whitelists
+  // DIFERENTES de propósito: em `financial-titles` a linha é uma dívida e em
+  // `financial-installments` é um vencimento, então `dueDate` ordena a segunda e
+  // não existe na primeira — um título de cinco parcelas tem cinco vencimentos, e
+  // ordenar por um deles seria escolher em silêncio.
+  ListBankAccounts: CAMPOS_DA_CONTA,
+  ListCashMovements: CAMPOS_DO_MOVIMENTO,
+  ListCashRegisters: CAMPOS_DO_CAIXA,
+  ListFinancialInstallments: CAMPOS_DA_PARCELA,
+  ListFinancialTitles: CAMPOS_DO_TITULO,
+  ListPaymentModes: CAMPOS_DO_MODO,
   ListCatalogLookups: LOOKUPS,
   ListCostProfiles: CAMPOS_DO_PERFIL,
   ListDeliveries: ENTREGAS,

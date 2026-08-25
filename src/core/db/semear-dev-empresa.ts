@@ -108,6 +108,10 @@ export type ResumoDaEmpresa = {
   atividades: number
   movimentos: number
   itensDePlano: number
+  /** Títulos financeiros (a pagar + a receber) semeados nesta empresa. */
+  titulos: number
+  /** Linhas de extrato — as baixas e o lançamento manual. */
+  lancamentos: number
 }
 
 /**
@@ -128,6 +132,7 @@ export async function semearGrafoDaEmpresa(
   const tarefas = await tarefasDaEmpresa(cliente, ctx)
   const atividades = await atividadesDaEmpresa(cliente, ctx, orcamentos, pedidos, crm)
   const movimentos = await estoqueDaEmpresa(cliente, ctx)
+  const financeiro = await financeiroDaEmpresa(cliente, ctx)
 
   return {
     orcamentos: orcamentos.length,
@@ -138,7 +143,314 @@ export async function semearGrafoDaEmpresa(
     atividades,
     movimentos,
     itensDePlano: plano,
+    titulos: financeiro.titulos,
+    lancamentos: financeiro.lancamentos,
   }
+}
+
+// -----------------------------------------------------------------------------
+// Financeiro e tesouraria
+// -----------------------------------------------------------------------------
+
+/**
+ * O que as quinze telas do financeiro precisam ver para NÃO abrirem vazias.
+ *
+ * **É o defeito que esta semente inteira existe para evitar**, e no financeiro
+ * ele é pior que nas outras telas: a baixa exige um destino (conta ou caixa) e o
+ * modo de pagamento, então sem cadastro de apoio a tela de quitação não abre um
+ * combo — ela abre dois, os dois vazios, e o operador não tem como concluir que
+ * o problema é semente e não permissão.
+ *
+ * O conteúdo é escolhido para que cada leitura tenha caso POSITIVO e NEGATIVO:
+ *
+ *   - as duas direções (`payable` e `receivable`), porque `direction` é filtro e
+ *     não caminho — as duas telas do legado chamam a mesma operação;
+ *   - uma parcela VENCIDA e uma a vencer, porque `overdue` é coluna calculada
+ *     pelo servidor e um seed só com datas futuras a deixaria sempre `false`;
+ *   - um título já com BAIXA, que é o que faz `PUT` e `cancel` responderem 409 —
+ *     o caminho de recusa que ninguém consegue produzir na tela sem dado;
+ *   - as duas espécies de destino (conta e caixa), porque a transferência tem
+ *     quatro direções e com uma espécie só nenhuma delas é exercitável.
+ *
+ * `banks` e `bank_branches` são da ORGANIZAÇÃO (sem `tenant_id`), então levam o
+ * `code` da empresa para não colidirem entre as duas sementes.
+ */
+async function financeiroDaEmpresa(
+  cliente: PoolClient,
+  ctx: ContextoDaEmpresa,
+): Promise<{ titulos: number; lancamentos: number }> {
+  const jaTem = await cliente.query('SELECT 1 FROM financial_titles LIMIT 1')
+  if (jaTem.rowCount) return { titulos: 0, lancamentos: 0 }
+
+  const modo = await umId(
+    cliente,
+    `INSERT INTO payment_modes (tenant_id, code, name, term_days) VALUES ($1, 'PIX', 'PIX', 0)
+     ON CONFLICT (tenant_id, code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    [ctx.empresaId],
+  )
+  await cliente.query(
+    `INSERT INTO payment_modes (tenant_id, code, name, term_days) VALUES ($1, 'BOL', 'Boleto', 1)
+     ON CONFLICT (tenant_id, code) DO NOTHING`,
+    [ctx.empresaId],
+  )
+  // O pseudo-modo do legado: existe, está ativo, e não quita. Sem ele a tela de
+  // baixa não tem como mostrar que o filtro `usableInSettlement` faz alguma
+  // coisa.
+  await cliente.query(
+    `INSERT INTO payment_modes (tenant_id, code, name, usable_in_settlement)
+     VALUES ($1, 'INT', 'Acerto interno', false)
+     ON CONFLICT (tenant_id, code) DO NOTHING`,
+    [ctx.empresaId],
+  )
+
+  const banco = await umId(
+    cliente,
+    `INSERT INTO banks (code, name) VALUES ($1, 'Banco do Desenvolvimento')
+     ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    [`DEV${ctx.code}`.slice(0, 8)],
+  )
+  const agencia = await umId(
+    cliente,
+    `INSERT INTO bank_branches (bank_id, number, name) VALUES ($1, '0001', 'Agência Centro')
+     ON CONFLICT (bank_id, number) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    [banco],
+  )
+  const conta = await umId(
+    cliente,
+    `INSERT INTO bank_accounts (tenant_id, branch_id, number, digit, name, opening_balance_cents)
+     VALUES ($1, $2, '12345', '6', 'Conta Movimento', 500000)
+     ON CONFLICT (tenant_id, branch_id, number) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    [ctx.empresaId, agencia],
+  )
+  const caixa = await umId(
+    cliente,
+    `INSERT INTO cash_registers (tenant_id, code, name, opening_balance_cents)
+     VALUES ($1, 'CX01', 'Caixa da Loja', 20000)
+     ON CONFLICT (tenant_id, code) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+    [ctx.empresaId],
+  )
+
+  const contaContabil = await contaAnaliticaDaSemente(cliente, ctx)
+  const centro = await centroDeCustoDaSemente(cliente, ctx)
+
+  // O título A RECEBER, com três parcelas: a primeira VENCIDA (é o que faz
+  // `overdue` ter caso positivo) e já com baixa parcial — o estado que faz o
+  // `PUT` e o `cancel` responderem 409.
+  const receber = await tituloDaSemente(cliente, ctx, {
+    direction: 'receivable',
+    parceiro: ctx.parceiros.cliente,
+    parceiroNome: 'Construtora Horizonte Ltda',
+    documentNumber: `NF-${ctx.code}-1042`,
+    contaContabil,
+    centro,
+    modo,
+    emissaoDias: -45,
+    parcelas: [
+      { sequence: 1, vencimentoDias: -15, amountCents: 120000 },
+      { sequence: 2, vencimentoDias: 15, amountCents: 120000 },
+      { sequence: 3, vencimentoDias: 45, amountCents: 120000 },
+    ],
+  })
+
+  const pagar = await tituloDaSemente(cliente, ctx, {
+    direction: 'payable',
+    parceiro: ctx.parceiros.fornecedor,
+    parceiroNome: 'Fornecedor de Componentes SA',
+    documentNumber: `DUP-${ctx.code}-877`,
+    contaContabil,
+    centro,
+    modo,
+    emissaoDias: -20,
+    parcelas: [
+      { sequence: 1, vencimentoDias: -5, amountCents: 78000 },
+      { sequence: 2, vencimentoDias: 25, amountCents: 78000 },
+    ],
+  })
+
+  // A baixa PARCIAL da primeira parcela do CR, com o movimento que ela produz —
+  // escritos aqui do mesmo jeito que o módulo os escreve, e não pelo módulo,
+  // porque a semente roda com a identidade do DONO e fora do request.
+  const primeira = await umId(
+    cliente,
+    `SELECT id FROM financial_installments WHERE title_id = $1 AND sequence = 1`,
+    [receber],
+  )
+  await cliente.query(`UPDATE financial_installments SET settled_cents = 40000 WHERE id = $1`, [
+    primeira,
+  ])
+  const baixa = await umId(
+    cliente,
+    `INSERT INTO financial_settlements
+       (tenant_id, installment_id, settled_on, amount_cents, payment_mode_id, notes)
+     VALUES ($1, $2, CURRENT_DATE - 10, 40000, $3, 'Entrada negociada no balcão')
+     RETURNING id`,
+    [ctx.empresaId, primeira, modo],
+  )
+  await cliente.query(
+    `INSERT INTO cash_movements
+       (tenant_id, bank_account_id, direction, amount_cents, occurred_on,
+        chart_account_id, cost_center_id, description, source_type, source_id, employee_id)
+     VALUES ($1, $2, 'in', 40000, CURRENT_DATE - 10, $3, $4,
+             'Recebimento parcial NF 1042', 'settlement', $5, $6)`,
+    // `chart_account_id` do MOVIMENTO aponta `catalog_lookups` (kind
+    // `PLANO_CONTA`), e não `chart_of_accounts` — a dívida que a `0065` declara.
+    // Passar a conta do TÍTULO aqui recusa na chave estrangeira.
+    [ctx.empresaId, conta, await planoDeContasDoLookup(cliente), centro, baixa, ctx.colaboradorId],
+  )
+
+  // Um movimento MANUAL no caixa, e ele não é enfeite: sem uma linha `manual` o
+  // extrato não tem como mostrar que `sourceType` distingue origem, e a tela de
+  // conciliação abre sem nada a conciliar.
+  await cliente.query(
+    `INSERT INTO cash_movements
+       (tenant_id, cash_register_id, direction, amount_cents, occurred_on,
+        chart_account_id, cost_center_id, description, source_type, employee_id)
+     VALUES ($1, $2, 'out', 15000, CURRENT_DATE - 3, $3, $4,
+             'Compra de material de limpeza', 'manual', $5)`,
+    [ctx.empresaId, caixa, await planoDeContasDoLookup(cliente), centro, ctx.colaboradorId],
+  )
+
+  return { titulos: [receber, pagar].length, lancamentos: 2 }
+}
+
+type ParcelaDaSemente = { sequence: number; vencimentoDias: number; amountCents: number }
+
+async function tituloDaSemente(
+  cliente: PoolClient,
+  ctx: ContextoDaEmpresa,
+  dados: {
+    direction: 'payable' | 'receivable'
+    parceiro: string
+    parceiroNome: string
+    documentNumber: string
+    contaContabil: string | null
+    centro: string | null
+    modo: string
+    emissaoDias: number
+    parcelas: readonly ParcelaDaSemente[]
+  },
+): Promise<string> {
+  const sequencia =
+    dados.direction === 'payable'
+      ? 'financial_payable_number_seq'
+      : 'financial_receivable_number_seq'
+  const total = dados.parcelas.reduce((soma, p) => soma + p.amountCents, 0)
+
+  const id = await umId(
+    cliente,
+    `INSERT INTO financial_titles
+       (tenant_id, direction, number, document_number, partner_id, partner_name,
+        chart_account_id, cost_center_id, issued_at, competence_month, total_cents)
+     VALUES ($1, $2, nextval('${sequencia}'), $3, $4, $5, $6, $7,
+             CURRENT_DATE + $8::int, date_trunc('month', CURRENT_DATE)::date, $9)
+     RETURNING id`,
+    [
+      ctx.empresaId,
+      dados.direction,
+      dados.documentNumber,
+      dados.parceiro,
+      dados.parceiroNome,
+      dados.contaContabil,
+      dados.centro,
+      dados.emissaoDias,
+      total,
+    ],
+  )
+
+  for (const parcela of dados.parcelas) {
+    await cliente.query(
+      `INSERT INTO financial_installments
+         (tenant_id, title_id, sequence, due_date, amount_cents, payment_mode_id, document_number)
+       VALUES ($1, $2, $3, CURRENT_DATE + $4::int, $5, $6, $7)`,
+      [
+        ctx.empresaId,
+        id,
+        parcela.sequence,
+        parcela.vencimentoDias,
+        parcela.amountCents,
+        dados.modo,
+        `${dados.documentNumber}/${parcela.sequence}`,
+      ],
+    )
+  }
+  return id
+}
+
+/**
+ * A conta ANALÍTICA da empresa, criada se ainda não houver.
+ *
+ * Analítica e não sintética: sintética é agrupador, e lançar nela é o erro
+ * clássico do plano de contas — o handler do título recusa com 400, e uma
+ * semente que só tivesse sintética faria toda criação pela tela falhar.
+ */
+async function contaAnaliticaDaSemente(
+  cliente: PoolClient,
+  ctx: ContextoDaEmpresa,
+): Promise<string> {
+  const existente = await cliente.query<{ id: string }>(
+    `SELECT id FROM chart_of_accounts WHERE kind = 'analytical' ORDER BY code LIMIT 1`,
+  )
+  const achado = existente.rows[0]?.id
+  if (achado !== undefined) return achado
+
+  const pai = await umId(
+    cliente,
+    `INSERT INTO chart_of_accounts (tenant_id, code, name, kind, nature)
+     VALUES ($1, '3', 'Resultado', 'synthetic', 'credit') RETURNING id`,
+    [ctx.empresaId],
+  )
+  return umId(
+    cliente,
+    `INSERT INTO chart_of_accounts (tenant_id, parent_id, code, name, nature, in_dre)
+     VALUES ($1, $2, '3.1', 'Venda de mercadoria', 'credit', true) RETURNING id`,
+    [ctx.empresaId, pai],
+  )
+}
+
+async function centroDeCustoDaSemente(
+  cliente: PoolClient,
+  ctx: ContextoDaEmpresa,
+): Promise<string> {
+  const existente = await cliente.query<{ id: string }>(
+    'SELECT id FROM cost_centers ORDER BY name LIMIT 1',
+  )
+  const achado = existente.rows[0]?.id
+  if (achado !== undefined) return achado
+  return umId(cliente, `INSERT INTO cost_centers (tenant_id, name) VALUES ($1, $2) RETURNING id`, [
+    ctx.empresaId,
+    `Loja ${ctx.code}`,
+  ])
+}
+
+/**
+ * A conta contábil que o MOVIMENTO aceita — `catalog_lookups`, kind
+ * `PLANO_CONTA`.
+ *
+ * Não é a mesma de `financial_titles.chart_account_id`, que aponta
+ * `chart_of_accounts`. As duas colunas têm o mesmo nome e alvos diferentes, e é
+ * a dívida que a `0065` declara por escrito: ela roda ANTES da `0070`, num banco
+ * onde `chart_of_accounts` ainda não existe, e migração não referencia o futuro.
+ *
+ * `null` quando o lookup não foi semeado — a coluna é nulável, e um movimento
+ * sem classificação é estado legítimo.
+ */
+async function planoDeContasDoLookup(cliente: PoolClient): Promise<string | null> {
+  const { rows } = await cliente.query<{ id: string }>(
+    `SELECT id FROM catalog_lookups WHERE kind = 'PLANO_CONTA' ORDER BY code LIMIT 1`,
+  )
+  return rows[0]?.id ?? null
+}
+
+/** Um `INSERT ... RETURNING id` que não aceita voltar vazio. */
+async function umId(
+  cliente: PoolClient,
+  sql: string,
+  valores: readonly unknown[],
+): Promise<string> {
+  const { rows } = await cliente.query<{ id: string }>(sql, [...valores])
+  const id = rows[0]?.id
+  if (id === undefined) throw new Error(`a semente não devolveu id: ${sql.slice(0, 60)}`)
+  return id
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

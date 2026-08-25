@@ -55,12 +55,18 @@ let app: FastifyInstance
 let vendedor: string
 /** O mesmo papel MAIS uma exceção — um cookie por permissão fina. */
 const comExcecao = new Map<Permissao, string>()
+/** O modo e a conta que a baixa do cenário do financeiro usa. */
+let modoDeQuitacao: string
+let contaDeDestino: string
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   esquecerOrganizacao()
   app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
   await app.ready()
+
+  modoDeQuitacao = banco.cenario.financeiroAbacaxi.modo
+  contaDeDestino = banco.cenario.financeiroAbacaxi.contaBancaria
 
   vendedor = await pessoaComPapel('vendedor', [])
   for (const fina of PERMISSOES_FINAS) {
@@ -97,7 +103,16 @@ async function pessoaComPapel(rotulo: string, excecoes: readonly Permissao[]): P
   )
   const papelId = papel.rows[0]?.id
   if (papelId === undefined) throw new Error(`org_roles não devolveu id para ${rotulo}`)
-  for (const permissao of ['orcamento:editar', 'pedidos:editar', ...excecoes]) {
+  // As quatro de ACESSO que todo papel daqui tem: sem elas a borda recusaria por
+  // FAMÍLIA, e o 403 mediria a matriz em vez da exceção — que é a diferença que
+  // este arquivo existe para provar.
+  for (const permissao of [
+    'orcamento:editar',
+    'pedidos:editar',
+    'financeiro:editar',
+    'financeiro:quitar',
+    ...excecoes,
+  ]) {
     await banco.dono.query(
       'INSERT INTO org_role_permissions (role_id, permission) VALUES ($1, $2)',
       [papelId, permissao],
@@ -203,16 +218,45 @@ async function overridesDe(linhaId: string): Promise<Array<Record<string, unknow
 type Cenario = {
   /** O que a exceção significa, em uma frase — vai para o nome do caso. */
   descricao: string
+  /**
+   * O caminho que recebe o corpo.
+   *
+   * **Era fixo em `/api/quotes` até a fase B do G7**, e a generalização é o que
+   * a régua deste arquivo pedia por escrito: a lista de permissões finas é do
+   * CATÁLOGO, não do módulo de venda, e `financeiro:quitacao-a-menor` é a
+   * primeira que não fura uma regra de orçamento. Um `Partial<Record>` que só
+   * soubesse falar com uma rota deixaria toda fina de outro módulo sem cenário
+   * possível — e a permissão sairia da régua por impossibilidade, não por
+   * decisão.
+   *
+   * Recebe o resultado do `preparo`, quando há: o caminho da baixa carrega o id
+   * da parcela, que só existe depois de o título nascer.
+   */
+  caminho: (preparado: string) => string
+  /** A tabela que o `audit_log` tem de nomear no override. */
+  tabela: string
+  /** O que precisa existir ANTES do corpo. Devolve o id que o caminho usa. */
+  preparo?: (cookie: string) => Promise<string>
   /** Um corpo que PEDE a exceção, e nada mais. */
-  corpo: () => Record<string, unknown>
+  corpo: (preparado: string) => Record<string, unknown>
   /** O campo que o 403 tem de nomear. */
   campo: string
   /** Conferência do que gravou, para o caso não passar só por status. */
   confereGravado: (documento: Record<string, unknown>) => void
+  /**
+   * O id do documento que o override aponta.
+   *
+   * Nas duas de venda é o `id` da resposta; na baixa também. Fica explícito para
+   * que um cenário cujo override aponte outra linha (o lote, por exemplo) possa
+   * dizê-lo em vez de o laço presumir.
+   */
+  linhaAuditada?: (resposta: Record<string, unknown>) => string
 }
 
 const CENARIO: Partial<Record<Permissao, Cenario>> = {
   'venda:desconto-acima-do-teto': {
+    caminho: () => '/api/quotes',
+    tabela: 'quotes',
     descricao: 'desconto de 30% ao cliente, com o teto em 10%',
     corpo: () => corpoBase({ discountMode: 'general', discountPercent: 300_000 }),
     campo: 'discountPercent',
@@ -222,6 +266,8 @@ const CENARIO: Partial<Record<Permissao, Cenario>> = {
     },
   },
   'venda:alterar-valor': {
+    caminho: () => '/api/quotes',
+    tabela: 'quotes',
     descricao: 'vender a variante por metade do preço de tabela',
     corpo: () =>
       corpoBase({
@@ -243,6 +289,40 @@ const CENARIO: Partial<Record<Permissao, Cenario>> = {
       const itens = doc.items as Array<{ unitPriceCents: number }>
       expect(itens[0]?.unitPriceCents).toBe(PRECO_DE_TABELA / 2)
     },
+  },
+  /**
+   * A permissão especial **nº 45** do legado, e a primeira fina que não é de
+   * venda: `PERMITIR QUITAÇÃO COM VALOR A MENOS QUE O VALOR DO VENCIMENTO`.
+   *
+   * O corpo é uma baixa que abate MENOS que o saldo — o mesmo
+   * `POST .../settlements` que grava com o valor cheio para qualquer papel. É a
+   * forma exata das outras duas: mesmo caminho, mesmo método, mesma permissão de
+   * acesso, e o que muda é o CORPO.
+   *
+   * O `preparo` existe porque a baixa precisa de uma parcela viva, e ela nasce de
+   * um título — que o papel do cenário tem de poder criar. Por isso
+   * `financeiro:editar` e `financeiro:quitar` entram em `pessoaComPapel`: sem
+   * elas a borda recusaria por FAMÍLIA, e o 403 mediria a matriz em vez da
+   * exceção.
+   */
+  'financeiro:quitacao-a-menor': {
+    caminho: (parcela) => `/api/financial-installments/${parcela}/settlements`,
+    tabela: 'financial_settlements',
+    preparo: async (cookie) => criarTituloParaBaixa(cookie),
+    corpo: () => ({
+      settledOn: '2027-01-15',
+      // O saldo é 10.000; abater 9.000 encerra a diferença, e é isso que a
+      // permissão autoriza.
+      amountCents: 9_000,
+      paymentModeId: modoDeQuitacao,
+      bankAccountId: contaDeDestino,
+    }),
+    campo: 'amountCents',
+    confereGravado: (baixa) => {
+      expect(baixa.amountCents).toBe(9_000)
+      expect(baixa.bankAccountId).toBe(contaDeDestino)
+    },
+    descricao: 'quitar a parcela por menos que o saldo',
   },
 }
 
@@ -277,7 +357,8 @@ describe('1. cada exceção recusa quem não a tem e grava para quem tem', () =>
     if (cenario === undefined) continue
 
     it(`${fina}: sem a permissão é 403 com Problem Details (${cenario.descricao})`, async () => {
-      const r = await chamar(vendedor, 'POST', '/api/quotes', cenario.corpo())
+      const alvo = await preparar(cenario, vendedor)
+      const r = await chamar(vendedor, 'POST', cenario.caminho(alvo), cenario.corpo(alvo))
       expect(r.statusCode, r.body).toBe(403)
       const problema = r.json()
       expect(problema.type).toBe('urn:cabinet:erro:papel-insuficiente')
@@ -292,19 +373,22 @@ describe('1. cada exceção recusa quem não a tem e grava para quem tem', () =>
 
     it(`${fina}: com a permissão grava, e o audit_log registra`, async () => {
       const cookie = comExcecao.get(fina) as string
-      const r = await chamar(cookie, 'POST', '/api/quotes', cenario.corpo())
+      const alvo = await preparar(cenario, cookie)
+      const r = await chamar(cookie, 'POST', cenario.caminho(alvo), cenario.corpo(alvo))
       expect(r.statusCode, r.body).toBe(201)
       const documento = r.json()
       cenario.confereGravado(documento)
 
-      const registros = await overridesDe(documento.id)
+      const registros = await overridesDe(
+        cenario.linhaAuditada?.(documento) ?? (documento.id as string),
+      )
       const desta = registros.filter(
         (l) => (l.payload as { permission?: string }).permission === fina,
       )
       expect(desta.length, `sem registro de auditoria para ${fina}`).toBe(1)
       const linha = desta[0] as Record<string, unknown>
       expect(linha.action).toBe('override')
-      expect(linha.table_name).toBe('quotes')
+      expect(linha.table_name).toBe(cenario.tabela)
       const payload = linha.payload as Record<string, unknown>
       expect(payload.field).toBe(cenario.campo)
       // Pedido e limite juntos: "fulano furou o teto" sem os números é frase, não
@@ -319,25 +403,53 @@ describe('1. cada exceção recusa quem não a tem e grava para quem tem', () =>
       // faria a linha `create` do documento sumir — a venda excepcional ficaria
       // com MENOS rastro que a comum, que é o contrário do que se quer.
       const cookie = comExcecao.get(fina) as string
-      const r = await chamar(cookie, 'POST', '/api/quotes', cenario.corpo())
+      const alvo = await preparar(cenario, cookie)
+      const r = await chamar(cookie, 'POST', cenario.caminho(alvo), cenario.corpo(alvo))
       expect(r.statusCode, r.body).toBe(201)
-      const todas = await auditoriaDe(r.json().id)
+      const todas = await auditoriaDe(cenario.linhaAuditada?.(r.json()) ?? (r.json().id as string))
       expect(todas.some((l) => l.action === 'create')).toBe(true)
       expect(todas.some((l) => l.action === 'override')).toBe(true)
     })
 
-    it(`${fina}: a recusa não deixa documento gravado`, async () => {
-      const antes = await contarOrcamentos()
-      const r = await chamar(vendedor, 'POST', '/api/quotes', cenario.corpo())
+    it(`${fina}: a recusa não deixa nada gravado`, async () => {
+      const antes = await contarLinhas(cenario.tabela)
+      const alvo = await preparar(cenario, vendedor)
+      const r = await chamar(vendedor, 'POST', cenario.caminho(alvo), cenario.corpo(alvo))
       expect(r.statusCode).toBe(403)
-      expect(await contarOrcamentos()).toBe(antes)
+      expect(await contarLinhas(cenario.tabela)).toBe(antes)
     })
   }
 })
 
-async function contarOrcamentos(): Promise<number> {
+/** O `preparo` do cenário, quando ele tem um. Sem preparo, o alvo é vazio. */
+async function preparar(cenario: Cenario, cookie: string): Promise<string> {
+  return cenario.preparo === undefined ? '' : cenario.preparo(cookie)
+}
+
+/**
+ * Um título a PAGAR com uma parcela de R$ 100,00 — o sujeito da baixa a menor.
+ *
+ * A PAGAR e não a receber porque o parceiro do cenário partilhado é fornecedor,
+ * e a direção é conferida contra o papel da parte.
+ */
+async function criarTituloParaBaixa(cookie: string): Promise<string> {
+  const r = await chamar(cookie, 'POST', '/api/financial-titles', {
+    direction: 'payable',
+    partnerId: banco.cenario.parceiroAbacaxi,
+    issuedAt: '2027-01-01',
+    installments: [{ sequence: 1, dueDate: '2027-01-15', amountCents: 10_000 }],
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  const parcela = (r.json() as { installments: Array<{ id: string }> }).installments[0]?.id
+  if (parcela === undefined) throw new Error('o título nasceu sem parcela')
+  return parcela
+}
+
+async function contarLinhas(tabela: string): Promise<number> {
   return await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
-    const { rows } = await cliente.query<{ n: string }>('SELECT count(*) AS n FROM quotes')
+    // A tabela vem de `CENARIO`, que é literal deste arquivo — não há caminho
+    // por onde um nome de fora chegue aqui.
+    const { rows } = await cliente.query<{ n: string }>(`SELECT count(*) AS n FROM ${tabela}`)
     return Number(rows[0]?.n ?? 0)
   })
 }

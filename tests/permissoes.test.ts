@@ -253,6 +253,27 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/goods-receipts',
   '/api/price-indexes',
   '/api/table-prices',
+  // O FINANCEIRO (web#340/api#112 fase B). Oito famílias, e nenhum template de
+  // fábrica alcança nenhuma delas — por isso não há linha em `ABERTAS_A_TEMPLATE`.
+  //
+  // As cinco com escrita pedem `financeiro:editar` ou `financeiro:quitar`, que
+  // são permissões NOVAS: conceder qualquer uma delas a `Operação completa`
+  // daria poder de mexer no caixa a todo operador que já está em produção, que é
+  // efeito que implementar handler não pode ter. Quem precisar monta o papel no
+  // checkbox, que é onde a decisão fica visível e reversível.
+  //
+  // As três de apoio (`bank-accounts`, `cash-registers`, `payment-modes`) nascem
+  // em `sistema:administrar` porque são SÓ LEITURA aqui e o cadastro é do trilho
+  // `Tabelas → Financeiro` — fechada não fecha nada hoje, e evita escolher
+  // política por um trilho que ainda não existe.
+  '/api/bank-accounts',
+  '/api/cash-movements',
+  '/api/cash-registers',
+  '/api/cash-transfers',
+  '/api/financial-installments',
+  '/api/financial-settlements',
+  '/api/financial-titles',
+  '/api/payment-modes',
 ]
 
 /**
