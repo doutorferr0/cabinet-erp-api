@@ -52,6 +52,7 @@ import type { Pool } from 'pg'
 import { gravarRastros } from '../auditoria/registro.ts'
 import { PERMISSAO_RESERVADA, poderPermite } from '../auth/permissoes.ts'
 import { poderNoVinculo } from '../auth/repositorio.ts'
+import { incidente } from '../observabilidade/metricas.ts'
 import { declararEmpresa } from '../tenancy/contexto.ts'
 import { classificar, type Exigencia } from './classificacao.ts'
 import { naoAutenticado, papelInsuficiente, proibido, semEmpresaAtiva, TIPO } from './problema.ts'
@@ -158,6 +159,11 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
       try {
         await gravarRastros(req, req.db, reply.statusCode)
       } catch (erro) {
+        // Contado, e não só logado: a mutação foi desfeita e o cliente levou
+        // 500, então o sintoma que chega ao operador é "às vezes dá erro ao
+        // salvar". O contador diz que a causa é a AUDITORIA — sem ele a busca
+        // começa pelo handler, que é o lugar errado.
+        incidente('auditoria_recusada')
         req.log.error({ err: erro }, 'falha ao gravar o rastro de auditoria')
         await fechar(req, false)
         throw erro

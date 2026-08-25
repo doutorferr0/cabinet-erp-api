@@ -2,7 +2,15 @@
 
 Arquitetura: `api.cabinetonline.cc` → Cloudflare Tunnel (saída-apenas) →
 `cloudflared` → `api:3000`, tudo num único VPS via Docker Compose. Nenhuma
-porta pública além de SSH; Postgres inacessível de fora por construção.
+porta pública além de SSH; Postgres inacessível de fora por construção. A única
+porta publicada no host é `127.0.0.1:9464` (métricas), que de fora da VM não
+existe.
+
+> **Está com problema AGORA? Vá para [`OPERACAO.md`](OPERACAO.md).** Este arquivo
+> é como se instala, atualiza, faz backup e restaura; aquele é onde olhar quando
+> cai, como saber qual código está no ar e como ler o log de um pedido
+> específico. Diagnóstico e instalação são leituras diferentes, feitas em horas
+> diferentes.
 
 ## Subir
 
@@ -169,9 +177,22 @@ falta de cadastro, não defeito.
 ## Atualizar
 
 ```sh
-cd /opt/cabinet && git pull
-cd deploy && docker compose -f docker-compose.prod.yml up -d --build
+/opt/cabinet/deploy/atualizar.sh
 ```
+
+É o par de sempre (`git pull` + `up -d --build`) mais as duas coisas que ele não
+podia fazer sozinho: **carimba a imagem** com `version` e `commit`, e no fim
+**pergunta ao container que subiu qual código ele é**.
+
+O carimbo importa porque `git log` mede o DIRETÓRIO `/opt/cabinet`, não o
+processo: `git pull` sem `up -d --build` deixa os dois discordando, e essa
+discordância é o estado em que alguém acha que corrigiu um defeito que continua
+no ar. Com o carimbo, `curl .../health` denuncia isso na hora — ver
+[`OPERACAO.md` §2](OPERACAO.md).
+
+Fazer na mão continua funcionando, com um preço: a imagem sai **sem carimbo** e
+`/health` responde `"commit":"desconhecido"`. Não é defeito — é a verdade sobre
+uma imagem construída fora do caminho.
 
 O serviço `migrate` roda de novo a cada `up` — migração já aplicada é no-op
 (conferida por sha256 em `schema_migrations`).

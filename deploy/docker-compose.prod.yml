@@ -1,10 +1,36 @@
-# Produção no VPS. Nenhuma porta publicada no host: quem entra é o cloudflared,
-# por conexão de SAÍDA até a Cloudflare — o firewall da VM fica fechado.
+# Produção no VPS. Uma única porta publicada no host, e ela é `127.0.0.1:9464`:
+# a de OPERAÇÃO (`/metrics`), alcançável só por quem já está dentro da VM. O
+# resto continua fechado — quem entra é o cloudflared, por conexão de SAÍDA até
+# a Cloudflare, e o firewall da VM não abre nada.
 #
 # Ordem de subida = a mesma do setup:dev, cada passo com a credencial mínima:
 #   postgres (init cria cabinet_owner) → migrate (dono aplica schema e cria o
 #   papel de runtime) → api (runtime, sem BYPASSRLS) → cloudflared.
 name: cabinet
+
+# ROTAÇÃO DE LOG, e ela vale para TODO serviço deste arquivo.
+#
+# O driver padrão do Docker é `json-file` **sem limite nenhum**: o arquivo em
+# `/var/lib/docker/containers/<id>/<id>-json.log` cresce até o disco acabar. Com
+# `restart: unless-stopped` em cima, o modo de falha é o pior possível — o disco
+# enche, o Postgres para de conseguir escrever, e o que chega é "o sistema caiu",
+# sem nada no log, porque não há onde escrever log.
+#
+# 10 MB × 5 arquivos = 50 MB por serviço, teto DURO. Não é retenção por tempo de
+# propósito: por tempo, um dia de tráfego alto estoura o disco assim mesmo, e
+# este limite existe para o disco, não para a saudade. Quanto tempo cabe depende
+# do volume — no `api`, na casa de 1 KB por pedido, são dezenas de milhares de
+# pedidos.
+#
+# Log que precisa durar mais que isso não mora aqui: `audit_log` guarda para
+# sempre quem mudou o quê, e é append-only por GRANT. O log é o que aconteceu em
+# VOLTA da mudança, e é perecível por desenho. As duas metades se encontram pelo
+# `requestId`, que está nas duas.
+x-log-rotacionado: &log-rotacionado
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
 
 # Ambiente das duas tarefas de backup — uma âncora, não duas cópias: o dia em que
 # `BACKUP_DESTINO` divergir entre o agendado e o manual, o restore vai procurar o
@@ -64,6 +90,7 @@ services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *log-rotacionado
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SUPER_PASSWORD:?defina no .env}
@@ -89,6 +116,14 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      # O CARIMBO da imagem entra AQUI, e não no serviço `api`, porque é este
+      # que a constrói — o `api` só reusa a tag `cabinet-erp-api:prod`. Quem
+      # preenche as duas variáveis é `deploy/atualizar.sh`; quem roda
+      # `up -d --build` na mão recebe `desconhecido`, que é a verdade sobre uma
+      # imagem construída fora do caminho.
+      args:
+        CABINET_VERSAO: ${CABINET_VERSAO:-desconhecido}
+        CABINET_COMMIT: ${CABINET_COMMIT:-desconhecido}
     image: cabinet-erp-api:prod
     command: sh -c "node src/core/db/migrar.ts && node src/core/db/runtime.ts"
     environment:
@@ -98,6 +133,7 @@ services:
       postgres:
         condition: service_healthy
     restart: 'no'
+    logging: *log-rotacionado
 
   api:
     image: cabinet-erp-api:prod
@@ -106,10 +142,27 @@ services:
       PORT: 3000
       DATABASE_URL: postgres://cabinet_runtime:${CABINET_RUNTIME_PASSWORD:?}@postgres:5432/cabinet
       SESSION_SECRET: ${SESSION_SECRET:?defina no .env}
+      # A porta de operação DENTRO do container. O recorte de quem alcança é o
+      # `ports:` abaixo, não este número.
+      PORTA_OPERACAO: 9464
+      # `info` é o padrão e é o que produção usa. `debug` acrescenta uma linha
+      # por pedido RECEBIDO (a de conclusão sai sempre) e enche os 50 MB da
+      # rotação bem mais rápido — ligar para investigar, desligar depois.
+      CABINET_LOG_NIVEL: ${CABINET_LOG_NIVEL:-info}
+    # A ÚNICA porta publicada no host, e ela é loopback.
+    #
+    # `127.0.0.1:` não é enfeite: sem o endereço, o Docker publica em 0.0.0.0 e
+    # escreve a regra de DNAT *antes* das cadeias do ufw — a porta ficaria aberta
+    # para a internet com o firewall dizendo que está fechado. Com o loopback,
+    # pacote que vem de fora não casa a regra, e quem lê `/metrics` é quem já
+    # entrou por SSH. Que é exatamente quem lê métrica aqui.
+    ports:
+      - '127.0.0.1:9464:9464'
     depends_on:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
+    logging: *log-rotacionado
 
   # Backup sob demanda: roda e sai, o mesmo formato do `migrate`. Vive num
   # profile para não subir junto com o `up` — quem agenda é o `backup-cron`.
@@ -130,6 +183,7 @@ services:
       postgres:
         condition: service_healthy
     restart: 'no'
+    logging: *log-rotacionado
 
   # O cron. Fica de pé só para acordar; o trabalho continua sendo um processo que
   # roda e sai. Sem socket do Docker montado — container que pode falar com o
@@ -161,6 +215,7 @@ services:
       timeout: 10s
       retries: 2
       start_period: 1m
+    logging: *log-rotacionado
 
   # A prova de restauração sob demanda: baixa o dump mais novo do R2, restaura
   # num banco descartável ao lado, confere e derruba o banco. Roda e sai, como o
@@ -182,6 +237,7 @@ services:
       postgres:
         condition: service_healthy
     restart: 'no'
+    logging: *log-rotacionado
 
   # O cron da prova. Mesmo agendador do backup, outra tarefa e outra agenda —
   # serviço separado de propósito: prova que falha não pode derrubar o backup,
@@ -214,6 +270,7 @@ services:
       timeout: 10s
       retries: 2
       start_period: 1m
+    logging: *log-rotacionado
 
   cloudflared:
     # Sem tag `latest` de propósito: atualização de conector é decisão, não acaso.
@@ -222,6 +279,7 @@ services:
     depends_on:
       - api
     restart: unless-stopped
+    logging: *log-rotacionado
 
 volumes:
   pgdata:

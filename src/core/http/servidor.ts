@@ -16,7 +16,7 @@ import path from 'node:path'
 import fastifyCookie from '@fastify/cookie'
 import fastifyCors from '@fastify/cors'
 import fastifySession from '@fastify/session'
-import Fastify, { type FastifyInstance } from 'fastify'
+import Fastify, { type FastifyInstance, LogController } from 'fastify'
 import openapiGlue from 'fastify-openapi-glue'
 import type { Pool } from 'pg'
 import { rotasDeAtividades } from '../../modules/atividades/rotas.ts'
@@ -51,6 +51,10 @@ import { auditoria } from '../auditoria/registro.ts'
 import { ArmazemDeSessaoPostgres, agendarColheitaDeSessoes } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
 import { pararMotor } from '../impressao/motor.ts'
+import { identificadorDoPedido } from '../observabilidade/identificador.ts'
+import { opcoesDeLog } from '../observabilidade/log.ts'
+import { incidente } from '../observabilidade/metricas.ts'
+import { registroDePedidos } from '../observabilidade/registro-de-pedidos.ts'
 import { borda } from './borda.ts'
 import { corpoDoProblema, ErroHttp, naoImplementado } from './problema.ts'
 import './tipos.ts'
@@ -101,6 +105,17 @@ const METODOS_PERMITIDOS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
  */
 const CABECALHOS_PERMITIDOS = ['content-type']
 
+/**
+ * Os cabeçalhos de RESPOSTA que o JavaScript da página pode ler.
+ *
+ * Por padrão o Fetch só deixa ler sete cabeçalhos, e `x-request-id` não é um
+ * deles: sem esta linha ele chega no navegador e o código da página não enxerga.
+ * Isso é a falha silenciosa clássica do desenho — o servidor manda, o `curl` vê,
+ * a tela não. E é a tela que precisa: é ali que o operador copia o identificador
+ * para dizer "deu erro neste aqui", e é ele que acha a linha no log.
+ */
+const CABECALHOS_EXPOSTOS = ['x-request-id']
+
 /** 10 minutos de cache do preflight. Sem isto, toda escrita vira duas viagens. */
 const VALIDADE_DO_PREFLIGHT_S = 600
 
@@ -120,7 +135,34 @@ export type OpcoesDoServidor = {
 export async function construirServidor(opcoes: OpcoesDoServidor): Promise<FastifyInstance> {
   const { pool, segredoDeSessao, producao = false, registrarLog = false } = opcoes
 
-  const app = Fastify({ logger: registrarLog, trustProxy: producao })
+  const app = Fastify({
+    logger: registrarLog ? opcoesDeLog() : false,
+    trustProxy: producao,
+    /**
+     * O identificador do pedido é NOSSO, e o cabeçalho do cliente não entra.
+     *
+     * `requestIdHeader` vale `'request-id'` por padrão: chegando esse cabeçalho,
+     * o valor dele vira o `req.id` sem validação nenhuma de tamanho ou de
+     * conteúdo. Qualquer um na internet escolhia com que nome aparecia no nosso
+     * log — inclusive o nome de outra pessoa. `false` desliga a herança e força
+     * `genReqId` em todo pedido. Ver `observabilidade/identificador.ts`.
+     */
+    requestIdHeader: false,
+    genReqId: identificadorDoPedido,
+    /**
+     * O registro embutido são duas linhas por pedido que não sabem de empresa
+     * nem de operador. Quem escreve a linha de conclusão é `registroDePedidos`,
+     * com o contexto inteiro, e é UMA linha.
+     *
+     * Pelo `logController`, e não pela opção `disableRequestLogging` do topo:
+     * aquela está DEPRECADA no Fastify v5 e sai no v6, e usá-la faz o processo
+     * imprimir `FastifyDeprecation` a cada boot. Aviso de depreciação no topo do
+     * log é a primeira coisa que alguém lê num incidente, e ele não tem nada a
+     * ver com o incidente — um trabalho de observabilidade não pode ser o que
+     * começa a poluir a leitura.
+     */
+    logController: new LogController({ disableRequestLogging: true }),
+  })
 
   app.setErrorHandler((erro, req, reply) => {
     const httpish = erro instanceof ErroHttp ? erro : traduzir(erro)
@@ -135,6 +177,23 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     const erro = new ErroHttp(404, 'Este caminho não existe no contrato.')
     return reply.code(404).type('application/problem+json').send(corpoDoProblema(erro, req.url))
   })
+
+  // O registro de pedidos é o PRIMEIRO de todos, e isso é medido, não estético.
+  //
+  // Ele tem um par: `pedidoEntrou()` no `onRequest`, `pedidoSaiu()` no
+  // `onResponse`. O `onResponse` roda SEMPRE — mesmo quando um hook anterior
+  // encerrou o pedido —, mas o `onRequest` só roda enquanto ninguém tiver
+  // respondido antes. E alguém responde antes: o CORS abaixo encerra o
+  // **preflight** dentro do próprio `onRequest`, sem deixar os seguintes rodarem.
+  //
+  // Registrado depois dele, o par ficaria desequilibrado em todo `OPTIONS`: sem
+  // incremento e com decremento, `cabinet_http_requests_in_flight` iria para
+  // NEGATIVO e continuaria descendo. É a métrica que o runbook manda ler como
+  // "sobe e não volta = pedido travado" — ela mentiria justamente no eixo em que
+  // se confia nela. Em primeiro, o par fecha para todo pedido, preflight
+  // inclusive; e o `x-request-id` sai também no 401 da borda e no 404, que são
+  // as respostas sobre as quais alguém pergunta.
+  await app.register(registroDePedidos)
 
   // CORS ANTES de cookie, sessão e borda, e a ordem é a regra.
   //
@@ -162,6 +221,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     credentials: true,
     methods: METODOS_PERMITIDOS,
     allowedHeaders: CABECALHOS_PERMITIDOS,
+    exposedHeaders: CABECALHOS_EXPOSTOS,
     maxAge: VALIDADE_DO_PREFLIGHT_S,
   })
 
@@ -190,7 +250,14 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
   // `sessions` só cresce (quem fecha o navegador nunca chama `destroy`).
   const colheita = agendarColheitaDeSessoes(pool, {
     intervaloMs: opcoes.intervaloDaColheitaMs,
-    aoFalhar: (erro) => app.log.error({ err: erro }, 'varredura de sessões vencidas falhou'),
+    aoFalhar: (erro) => {
+      // Conta ALÉM de logar: a varredura roda de hora em hora, e uma falha
+      // isolada some na rolagem. `cabinet_incidents_total{kind=...}` acumula, e
+      // é por ele que se descobre que ela vem falhando desde ontem — o sintoma
+      // no banco (tabela `sessions` só crescendo) chega semanas depois.
+      incidente('colheita_de_sessoes')
+      app.log.error({ err: erro }, 'varredura de sessões vencidas falhou')
+    },
   })
   app.addHook('onClose', async () => {
     colheita.parar()
