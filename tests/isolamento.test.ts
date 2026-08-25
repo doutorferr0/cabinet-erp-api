@@ -14,6 +14,12 @@
  * propósito e exige que ela fique VERMELHA. Bateria verde que não sabe ficar
  * vermelha não mede nada.
  *
+ * **Caso novo aqui mexe no piso daquele script — e nem todo caso mexe.** Só sobe
+ * o piso o que depende da POLÍTICA: FK composta, índice único e append-only por
+ * `GRANT` continuam recusando com o RLS desligado, e por isso ficam verdes sob
+ * sabotagem. Antes de escrever o caso e depois de mudá-lo, o protocolo é
+ * `docs/prova-negativa-piso.md`.
+ *
  * **O sujeito mudou na migração `0005` e vale saber por quê.** Antes os casos
  * usavam `products`, que era por empresa. Hoje o catálogo é da ORGANIZAÇÃO e o
  * que varia entre empresas é `product_tenant` — preço, estoque, mínimo. Os casos
