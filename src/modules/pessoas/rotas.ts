@@ -38,8 +38,10 @@
  */
 
 import type { RouteHandlerMethod } from 'fastify'
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
+import { encerrarSessoesDe } from '../../core/auth/armazem-de-sessao.ts'
+import { gerarSenhaProvisoria, protegerSenha } from '../../core/auth/senha.ts'
 import {
   camposInvalidos,
   conflito,
@@ -167,7 +169,7 @@ type LinhaDaLista = {
   total: string
 }
 
-export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
+export function rotasDePessoas(pool: Pool): Record<string, RouteHandlerMethod> {
   return {
     ListEmployees: async (req, reply) => {
       const consulta = req.query as PedidoDeLista
@@ -385,6 +387,42 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
       // O mesmo do `LinkEmployee`: aqui é onde alguém é promovido ou rebaixado.
       auditar(req, { detalhe: { roleId: papelId } })
       return reply.send(paraDto(await exigirFicha(cliente, id)))
+    },
+
+    /**
+     * A PORTA DA CREDENCIAL — o caminho que `SENHA_INUTILIZAVEL` prometia.
+     *
+     * `CreateEmployee` grava o sentinela de propósito, e até esta operação a
+     * consequência declarada era "a pessoa é cadastrada e ainda não consegue
+     * entrar". Aqui o SERVIDOR gera a provisória (nunca o admin — senha digitada
+     * é senha conhecida), devolve UMA vez e não guarda em lugar nenhum além do
+     * hash. `must_change_password` liga junto: o primeiro login cai na troca
+     * obrigatória, e a senha que o admin viu morre ali.
+     *
+     * Repetir a chamada é o reset de quem esqueceu: invalida a credencial
+     * atual, gera outra e DERRUBA toda sessão da pessoa — mesma regra do
+     * `AuthChangePassword`, pelo mesmo motivo: senha trocada porque alguém
+     * pode estar com a antiga é senha cujas sessões antigas não podem ficar.
+     *
+     * O rastro NÃO leva a senha: `acao: 'reset-password'` diz o que houve, e o
+     * log append-only não é lugar de credencial, nem provisória.
+     */
+    ResetEmployeePassword: async (req, reply) => {
+      const cliente = exigirEmpresa(req.db)
+      const { id } = req.params as { id: string }
+      await exigirFicha(cliente, id)
+
+      const senha = gerarSenhaProvisoria()
+      await cliente.query(
+        `UPDATE employees
+            SET password_hash = $2, must_change_password = true, updated_at = now()
+          WHERE id = $1`,
+        [id, await protegerSenha(senha)],
+      )
+      await encerrarSessoesDe(pool, id)
+
+      auditar(req, { acao: 'reset-password' })
+      return reply.send({ temporaryPassword: senha })
     },
   }
 }
