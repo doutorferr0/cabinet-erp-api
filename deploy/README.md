@@ -194,6 +194,54 @@ sai:
 O dump **não fica na VM**: é apagado no `trap` do script assim que sobe. Backup
 no mesmo disco do banco morre junto com o banco.
 
+## O manifesto — a medida viaja junto com o arquivo
+
+Ao lado de cada dump sobe um irmão de mesmo nome, sufixo `.manifest`: a
+**contagem de linhas tabela a tabela** do banco de origem, mais o total, o
+número de tabelas e o tamanho.
+
+Este é um manifesto REAL, o da prova de bancada de 25/08/2026 (banco com as 59
+migrações e duas empresas semeadas):
+
+```
+# manifesto de backup do cabinet — v1
+# arquivo cabinet-20260825T212903Z.dump
+# instantaneo sim
+# total 89
+# tabelas 101
+# bytes 578716
+…
+product_tenant	2
+…
+tenants	2
+…
+```
+
+Ele existe por dois motivos, e os dois só aparecem no pior dia:
+
+1. **Um total não diz ONDE doeu.** "Esperava 267, vieram 254" manda o operador
+   abrir 101 tabelas na mão; `quotes: esperava 42, vieram 29` já é o
+   diagnóstico. E soma tem compensação — tabela que perde linha ao lado de
+   tabela que ganha some no total.
+2. **A marca em `/var/lib/cabinet` morre com a VM.** Era ela que guardava o
+   número esperado, e ela mora no disco que o desastre leva. Numa VM nova a
+   restauração rodava sem nada com que comparar: exatamente no único dia em que
+   a conferência importa. O manifesto está no R2, ao lado do dump.
+
+`# instantaneo sim` quer dizer que a contagem foi feita **dentro do mesmo
+instantâneo** que o `pg_dump` leu (`pg_export_snapshot()` + `--snapshot`).
+Contar por fora seria olhar outro instante do banco: uma escrita entre a conta e
+o dump faria dois números legítimos discordarem — com um total só isso era uma
+chance de alarme falso por noite; por tabela seriam ~100. Se o instantâneo não
+sair por algum motivo, o backup **continua**, o manifesto sai marcado
+`# instantaneo nao`, e quem restaurar é avisado de que uma diferença pequena
+pode ser escrita concorrente e não perda.
+
+O manifesto **sobe antes do dump**, de propósito: rodada morta entre os dois
+envios deixa manifesto sem dump (visível e inofensivo), nunca dump sem
+manifesto — que seria dump sem conferência com cara de backup pronto. A cópia
+semanal leva o manifesto junto, e a poda apaga os dois.
+
 ## Antes da primeira subida
 
 1. **Bucket no painel** da Cloudflare → R2 → *Create bucket* (ex.:
@@ -273,8 +321,9 @@ docker compose -f docker-compose.prod.yml ps prova-cron     # unhealthy até a 1
 3. Cria o banco **descartável** `cabinet_prova_restauracao`, restaura aquele
    arquivo nele com o mesmo `restaurar.sh` do desastre — que já reprova dump
    ilegível, zero linha e tabela com `tenant_id` sem RLS forçado — e exige
-   **contagem de linhas idêntica** à que o backup registrou, quando a marca
-   local é do mesmo arquivo.
+   **contagem idêntica tabela a tabela**, contra o manifesto que subiu junto com
+   o dump. Divergência reprova a rodada dizendo o nome da tabela, quanto se
+   esperava e quanto veio.
 4. Confere que o isolamento **funciona**, não só que as flags voltaram:
    `cabinet_runtime`, sem empresa nenhuma no GUC, tem de ver **zero** linha na
    maior tabela por empresa. Backup que devolve os dados sem devolver a
@@ -328,8 +377,14 @@ da VM ficar apertado, o que se ajusta é `PROVA_CRON` (dia sim, dia não:
 Sobe MinIO (S3 com a mesma API do R2), um Postgres com **as migrations reais**
 e duas empresas, roda o **mesmo** `backup.sh` do compose, prova a retenção com 9
 execuções, deixa o `crond` disparar sozinho, restaura num Postgres **cru** e
-confere que o isolamento voltou funcionando. Onze passos, nenhum atalho.
+confere que o isolamento voltou funcionando. Doze passos, nenhum atalho.
 `PROVA_MANTER=1` deixa os containers de pé para inspeção.
+
+O **passo 10** é a guarda do manifesto exercitada pelo avesso: adultera o
+manifesto no bucket para pedir uma linha a mais em `product_tenant` e exige que
+a restauração **recuse o banco nomeando essa tabela**. Guarda que nunca
+reprovou não é guarda, e "confere tabela a tabela" só é verdade depois de ter
+reprovado uma vez.
 
 Os dois últimos passos exercitam o **vigia da VPS**
 (`provar-restauracao-agendada.sh`, o que o `prova-cron` roda todo dia) contra
@@ -497,9 +552,14 @@ Em vez de `ultimo`: `semanal` (o semanal mais recente) ou o caminho exato
 (`diario/cabinet-20260822T031700Z.dump`), como sai do `--listar`.
 
 O script já confere sozinho, e **falha** se algo não bater: dump legível, linhas
-> 0, e **RLS forçado em toda tabela com `tenant_id`**. Passe
-`BACKUP_LINHAS_ESPERADAS=<n>` (o número que o log do backup registrou) para
-exigir contagem idêntica.
+> 0, **RLS forçado em toda tabela com `tenant_id`** e — baixando o `.manifest`
+do próprio arquivo — **a contagem de cada tabela**. Não é preciso passar número
+nenhum: a medida veio junto com o dump. Se a conferência não puder acontecer
+(arquivo anterior ao manifesto), ele restaura assim mesmo e **diz em voz alta**
+que voltou sem ela.
+
+`BACKUP_LINHAS_ESPERADAS=<n>` continua funcionando e agora é redundante — é o
+total, e o manifesto confere mais que ele.
 
 ## 3. Promover o banco restaurado
 
@@ -523,6 +583,12 @@ O `restaurar.sh` recria os papéis (`cabinet_owner`, `cabinet_app`,
 **não carrega papéis**, que são objetos do cluster. Por isso o `.env` é tão
 backup quanto o dump: **sem ele o arquivo volta, e nada consegue logar**. Guarde
 os segredos fora da VM.
+
+É aqui que o manifesto paga o que custa: a VM velha levou a marca de
+`/var/lib/cabinet` junto, e mesmo assim a restauração confere tabela a tabela —
+a medida está no R2, ao lado do dump. Confira no log a linha
+`manifesto conferido: N tabelas com a MESMA contagem dos dois lados` **antes**
+de subir a `api`. Ela ausente quer dizer que o banco voltou sem conferência.
 
 ```sh
 git clone https://github.com/doutorferr0/cabinet-erp-api /opt/cabinet
@@ -552,6 +618,34 @@ SQL
 
 ## Avisos medidos/pendentes
 
+- **O manifesto por tabela foi provado de ponta a ponta em 25/08/2026**, por
+  `./deploy/provar-restauracao.sh` (**12/12 verde**): o `backup.sh` mediu o banco
+  de bancada **dentro do instantâneo do dump** (`89 linhas em 101 tabelas base
+  (instantâneo: sim)`), subiu o `.manifest` antes do dump, a poda das 9 execuções
+  deixou `diario/` com **7 dumps + 7 manifestos** e `semanal/` com **4 + 4**, e o
+  `restaurar.sh` fechou num Postgres CRU com `manifesto conferido: 101 tabelas
+  com a MESMA contagem dos dois lados`. No **passo 10**, com o manifesto
+  adulterado no bucket para pedir uma linha a mais, ele **recusou o banco
+  nomeando `product_tenant`** — a guarda já reprovou uma vez, que é o que a
+  torna guarda.
+- **`exec 9<> fifo` pendura o backup, e foi medido.** A contagem no instantâneo
+  precisa de um psql com a transação aberta, alimentado por fifo. Abrir o fifo
+  só para escrita (`9>`) espera um leitor, e a tentativa de evitar essa espera
+  com `9<>` (que não bloqueia) foi feita em 25/08/2026: com ela o leitor **nunca
+  recebe EOF** quando o escritor fecha, e o `wait` fica eterno — a prova travou
+  no passo 4 sem imprimir nada, que é justamente o sintoma que a mudança queria
+  evitar. Medido também em fifo isolado, fora do backup. Ficou a ordem que
+  funciona: psql primeiro, `exec 9>` depois.
+- **`echo "$X" | grep -q` sob `pipefail` reprova asserção que PASSOU.** O
+  `grep -q` sai no primeiro casamento, quem escreve leva SIGPIPE e o `pipefail`
+  propaga a falha. É corrida, então passa quase sempre: em 25/08/2026 o passo 5
+  reprovou com "recusou, mas por outro motivo" imprimindo, na mesma linha, o
+  motivo certo. As 14 asserções das provas de bancada passaram a usar
+  `grep -q PADRÃO <<<"$X"`, que não tem cano.
+- **O caminho `# instantaneo nao` do manifesto NÃO foi exercitado.** Ele existe
+  para o backup continuar existindo se `pg_export_snapshot()` falhar — arquivo
+  medido em outro instante é melhor que arquivo nenhum. Nenhuma prova o força
+  hoje; o que está medido é o caminho `sim`.
 - **A prova agendada foi executada de ponta a ponta em 23/08/2026**, nos passos
   10 e 11 de `./deploy/provar-restauracao.sh` (11/11 verde): o vigia aprovou um
   dump recém-subido exigindo as **84 linhas exatas** da marca do backup,

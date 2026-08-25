@@ -211,7 +211,13 @@ SAIDA="$(docker run --rm "${ENV_COFRE[@]}" \
   -e BACKUP_LINHAS_ESPERADAS="$LINHAS_ORIGEM" \
   "$IMAGEM_BACKUP" restaurar.sh ultimo 2>&1)" || { echo "$SAIDA"; falha 'restaurar.sh falhou'; }
 echo "$SAIDA" | grep -v '^[0-9]\{4\}/' | sed 's/^/      /'
-ok 'restaurado em banco cru'
+# O restaurar.sh confere sozinho contra o manifesto que subiu com o dump. O
+# passo 6 confere de novo, contra o banco de ORIGEM que ainda está de pé aqui —
+# são fontes diferentes de propósito: o manifesto prova que o arquivo se
+# descreve direito, a origem prova que o manifesto não mentiu.
+grep -q 'manifesto conferido' <<<"$SAIDA" \
+  || falha 'o restaurar.sh não conferiu o manifesto tabela a tabela'
+ok 'restaurado em banco cru, com o manifesto conferido'
 
 # ---------------------------------------------------------------------------
 azul '6/8  o banco restaurado é o banco de origem?'
