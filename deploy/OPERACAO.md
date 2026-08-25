@@ -22,7 +22,7 @@ na sessão.
 | fonte | responde | não responde |
 | --- | --- | --- |
 | `docker compose ps` | qual container está de pé, e há quanto tempo | por que caiu |
-| `GET /health` | o processo responde, e **de qual imagem ele saiu** | se o banco está bom |
+| `GET /health` | o processo responde | de qual imagem ele saiu (ainda — ver §2), nem se o banco está bom |
 | `GET /health/db` | banco alcançável e schema em dia | se as consultas estão lentas |
 | `curl localhost:9464/metrics` | volume, latência, erros, pool, memória | o que houve num pedido |
 | `docker compose logs` | o que houve em CADA pedido | o que aconteceu há uma semana (rotaciona) |
@@ -72,8 +72,8 @@ Esta é a pergunta que precede todas as outras, e ela **não se responde com
 exatamente o estado em que alguém acha que corrigiu um defeito que continua no ar.
 
 ```sh
-curl -s https://api.cabinetonline.cc/health
-# {"status":"ok","version":"v0.3.1-12-g844b360","commit":"844b360aa1cd"}
+curl -s localhost:9464/metrics | grep cabinet_build_info
+# cabinet_build_info{version="v0.3.1-12-g844b360",commit="844b360aa1cd",node="24.14.0"} 1
 ```
 
 Compare com o repositório:
@@ -83,15 +83,28 @@ git -C /opt/cabinet rev-parse --short=12 HEAD
 ```
 
 **Diferentes = o deploy não pegou.** Rode `/opt/cabinet/deploy/atualizar.sh`, que
-é o único caminho que carimba a imagem (ver §6).
+é o único caminho que carimba a imagem — e que faz essa comparação sozinho, e
+**falha** quando ela não bate (ver §6).
 
-`"commit":"desconhecido"` quer dizer que a imagem foi construída **fora** do
-script — alguém rodou `docker compose up -d --build` na mão. A imagem funciona;
-o que se perdeu foi a capacidade de saber qual é. Reconstrua pelo script.
+`commit="desconhecido"` quer dizer que a imagem foi construída **fora** do
+script — alguém rodou `docker compose up -d --build` na mão. A imagem funciona; o
+que se perdeu foi a capacidade de saber qual é. Reconstrua pelo script.
 
-A mesma identidade sai em `/metrics` (`cabinet_build_info`) e em **toda linha de
-log** (campos `versao` e `commit`) — então um log copiado para um chamado
-continua dizendo de qual imagem saiu, três deploys depois.
+A mesma identidade vai em **toda linha de log** (campos `versao` e `commit`), então
+um log copiado para um chamado continua dizendo de qual imagem saiu, três deploys
+depois:
+
+```sh
+docker compose logs --no-log-prefix --tail 1 api | jq -r '.versao, .commit'
+```
+
+> **`GET /health` ainda NÃO devolve `version` e `commit`.** O contrato já os
+> declara (mergeado no `cabinet-erp-web` pela web#365) e o handler daqui é uma
+> linha, mas `contracts/` deste repositório está em outra frente e a
+> sincronização vai num PR seguinte. Enquanto isso a resposta está nas duas
+> fontes acima — que não passam pelo túnel, ou seja: **hoje esta pergunta só se
+> responde de dentro da VM**. Quando o `/health` fechar, ela passa a se responder
+> de fora, com um `curl` em `https://api.cabinetonline.cc/health`.
 
 ---
 
@@ -322,12 +335,14 @@ du -sh /var/lib/docker/containers/*/*-json.log | sort -h | tail -5
 ```
 
 Ele faz `git pull --ff-only`, **carimba a imagem** com `version` e `commit`, sobe
-com `up -d --build`, e no fim **pergunta ao container que subiu qual código ele
-é** — se imprimir o commit anterior, o `up` não trocou o container, e é melhor
-descobrir ali do que durante um incidente.
+com `up -d --build`, e no fim **pergunta ao processo que subiu qual código ele
+é e COMPARA com o repositório** — divergiu, ele sai com erro e diz o que achou.
+Sem essa conferência, um `up -d` que não trocou o container sai com status 0 e
+parece deploy; o defeito só apareceria depois, quando alguém jurasse ter
+corrigido o que continua no ar.
 
 `git pull && docker compose up -d --build` na mão funciona, mas produz imagem
-**sem carimbo**, e aí `/health` responde `desconhecido` — a §2 deixa de responder.
+**sem carimbo**, e aí a §2 deixa de responder.
 
 O script **não** migra banco (o serviço `migrate` do compose faz, com a
 credencial do dono) e **não** semeia nada.

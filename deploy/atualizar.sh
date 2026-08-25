@@ -42,26 +42,39 @@ echo "carimbando: versao=$CABINET_VERSAO commit=$CABINET_COMMIT"
 cd "$RAIZ/deploy"
 $COMPOSE up -d --build
 
-# A PROVA, e ela é o motivo de o script existir: pergunta ao processo que acabou
-# de subir qual código ele é. Se isto imprimir o commit anterior, o `up` não
-# trocou o container — e é melhor descobrir agora do que durante um incidente.
+# A PROVA, e ela é o motivo de o script existir: pergunta ao PROCESSO que acabou
+# de subir qual código ele é, e COMPARA. Sem isto, `up -d` que não trocou o
+# container sai com status 0 e parece deploy — o defeito só aparece depois,
+# quando alguém jura ter corrigido o que continua no ar.
+#
+# A pergunta vai para a porta de OPERAÇÃO (9464, publicada no loopback), e não
+# para `/health`: `cabinet_build_info` existe hoje. Os campos `version`/`commit`
+# de `/health` dependem de mudança de contrato que ainda não chegou aqui — ver
+# OPERACAO.md §2.
 #
 # O laço espera o servidor subir; sem ele, o `curl` bate antes do `listen` e o
-# script termina dizendo que falhou quando só chegou cedo.
-echo 'conferindo /health do container que subiu...'
+# script diria que falhou quando só chegou cedo.
+echo 'conferindo qual commit o processo que subiu está servindo...'
 i=0
+no_ar=''
 while [ "$i" -lt 30 ]; do
-  if $COMPOSE exec -T api node -e '
-      fetch("http://127.0.0.1:3000/health")
-        .then((r) => r.json())
-        .then((c) => { console.log(JSON.stringify(c)); process.exit(0) })
-        .catch(() => process.exit(1))
-    '; then
-    exit 0
-  fi
+  no_ar=$(curl -s --max-time 3 http://127.0.0.1:9464/metrics 2>/dev/null \
+    | sed -n 's/.*cabinet_build_info{[^}]*commit="\([^"]*\)".*/\1/p')
+  [ -n "$no_ar" ] && break
   i=$((i + 1))
   sleep 2
 done
 
-echo 'ATENÇÃO: /health não respondeu em 60s. Ver: docker compose -f docker-compose.prod.yml logs api' >&2
-exit 1
+if [ -z "$no_ar" ]; then
+  echo 'ATENÇÃO: a porta de operação não respondeu em 60s.' >&2
+  echo "  docker compose -f docker-compose.prod.yml logs api" >&2
+  exit 1
+fi
+
+if [ "$no_ar" != "$CABINET_COMMIT" ]; then
+  echo "ATENÇÃO: o processo serve $no_ar, e o repositório está em $CABINET_COMMIT." >&2
+  echo '  O `up` NÃO trocou o container. Ver: docker compose ps' >&2
+  exit 1
+fi
+
+echo "no ar: $CABINET_VERSAO ($no_ar)"

@@ -182,17 +182,18 @@ falta de cadastro, não defeito.
 
 É o par de sempre (`git pull` + `up -d --build`) mais as duas coisas que ele não
 podia fazer sozinho: **carimba a imagem** com `version` e `commit`, e no fim
-**pergunta ao container que subiu qual código ele é**.
+**pergunta ao processo que subiu qual código ele é, comparando com o
+repositório** — divergiu, ele falha e diz o que achou.
 
 O carimbo importa porque `git log` mede o DIRETÓRIO `/opt/cabinet`, não o
 processo: `git pull` sem `up -d --build` deixa os dois discordando, e essa
 discordância é o estado em que alguém acha que corrigiu um defeito que continua
-no ar. Com o carimbo, `curl .../health` denuncia isso na hora — ver
-[`OPERACAO.md` §2](OPERACAO.md).
+no ar. Ver [`OPERACAO.md` §2](OPERACAO.md).
 
-Fazer na mão continua funcionando, com um preço: a imagem sai **sem carimbo** e
-`/health` responde `"commit":"desconhecido"`. Não é defeito — é a verdade sobre
-uma imagem construída fora do caminho.
+Fazer na mão continua funcionando, com um preço: a imagem sai **sem carimbo**, e
+aí a identidade dela é `desconhecido` em toda linha de log e em
+`cabinet_build_info`. Não é defeito — é a verdade sobre uma imagem construída
+fora do caminho.
 
 O serviço `migrate` roda de novo a cada `up` — migração já aplicada é no-op
 (conferida por sha256 em `schema_migrations`).
