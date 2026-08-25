@@ -107,8 +107,18 @@ describe('0. campos de compras não somem enquanto a api#129 não tem handlers',
         buyingCompanies: [
           { tenantId: banco.cenario.abacaxi, validFrom: '2026-08-22', validTo: null },
         ],
+        // Um grupo de produto de VERDADE, e não o uuid de um PRODUTO com o nome
+        // certo. Enquanto a resposta é 501 a FK nem é consultada, e por isso o
+        // id do produto passava — mas passava por acidente: o kind
+        // `GRUPO_PRODUTO` existe desde a api#191, e no dia em que o handler
+        // gravar, `partner_group_minimum.product_group_id` aponta para
+        // `catalog_lookups` e o produto seria recusado por integridade, num caso
+        // que não fala de integridade nenhuma.
         groupMinimums: [
-          { productGroupId: banco.cenario.produtoAbacaxi, minimumBillingCents: 100_000 },
+          {
+            productGroupId: await criarLookup('GRUPO_PRODUTO', 'Perfis de LED'),
+            minimumBillingCents: 100_000,
+          },
         ],
       }),
     })
