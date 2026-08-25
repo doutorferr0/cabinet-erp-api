@@ -272,6 +272,14 @@ sintoma é só "ficou lento". Causa comum: uma consulta lenta segurando conexão
 ela sobe, **toda** rota fica lenta ao mesmo tempo — e ninguém acha a causa
 olhando rota por rota.
 
+> Os percentis são **acumulados desde o boot**, não de uma janela recente: a
+> subida do processo entra na conta, e logo depois de um reinício o p50 aparece
+> na casa das dezenas de milissegundos só por causa dela (medido: 0,06 s num
+> processo recém-subido, sem carga nenhuma). Leia sempre junto com
+> `cabinet_process_uptime_seconds` — em processo de poucos minutos, esse número
+> ainda é ruído de partida. E, por serem acumulados, eles **descem devagar**:
+> um pico de ontem continua puxando o p99 de hoje.
+
 **`uptime` pequeno e você não fez deploy.** O processo reiniciou sozinho. Procure
 o motivo nas últimas linhas antes da reinicialização:
 

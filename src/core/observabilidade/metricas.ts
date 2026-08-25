@@ -80,6 +80,14 @@ const incidentes = new Map<string, number>()
  * sobe, TODA rota fica lenta ao mesmo tempo, e ninguém acha a causa olhando rota
  * por rota. `resolution: 20` é amostragem a cada 20 ms — barato o bastante para
  * ficar ligado o tempo todo.
+ *
+ * Sem `reset()` na leitura, e é decisão: os percentis são ACUMULADOS desde o
+ * boot. Resetar por leitura daria "desde a última vez que alguém olhou", que num
+ * diagnóstico feito a `curl` é uma janela que muda de tamanho conforme a pressa
+ * de quem digita — e que somem para o segundo leitor. O preço é que a subida do
+ * processo entra na conta (p50 na casa das dezenas de ms num processo recém
+ * subido, sem carga) e que um pico velho demora a sair. Está dito em
+ * `deploy/OPERACAO.md` §4, junto com o pedido de ler `uptime` na mesma leitura.
  */
 const atrasoDoLaco = monitorEventLoopDelay({ resolution: 20 })
 atrasoDoLaco.enable()
