@@ -8,6 +8,8 @@ e este repositório é quem tem de implementar o que está escrito lá.
 
 ## Estado
 
+**A fundação.** Os passos abaixo continuam valendo, e é sobre eles que todo módulo novo entra:
+
 | Passo | O que é | Situação |
 |---|---|---|
 | 0 | Repo, scaffold, CI | feito |
@@ -24,9 +26,42 @@ O servidor é montado **a partir do contrato** (`fastify-openapi-glue`): toda op
 `contracts/openapi-v1.json` vira rota, e as que ainda não têm handler respondem **501** — não
 404. O front distingue "não existe" de "ainda não chegamos nela".
 
-Implementado: `/health`, `/health/db`, `/auth/login`, `/auth/logout`, `/auth/me`,
-`/auth/tenants`, `PUT /auth/active-tenant`, `/auth/change-password`, `GET /api/products`,
-`GET|POST /api/partners`, `GET|PUT /api/partners/{id}`, `POST /api/partners/{id}/link`.
+**O que o backend serve hoje** — medido em 2026-08-25, na `main` em `e961bad`:
+
+| | |
+|---|---|
+| Operações declaradas no contrato | **171**, em 122 caminhos |
+| Com handler no mapa de `servidor.ts` | **160** |
+| Respondendo **501** | **11** |
+
+| Área | serve | 501 |
+|---|---|---|
+| Sessão e saúde — `/auth`, `/health` | 8 | — |
+| Cadastro da organização — produto, variante, lookup, parceiro, pessoa, serviço, papel, permissão | 38 | — |
+| Preço — perfil de custo, tabela, índice, prazo e política de parcelamento | 15 | — |
+| Venda — CRM, orçamento, pedido, comissão | 43 | — |
+| Compras — requisição, ordem, compra, **recebimento** | 14 | 6 |
+| Estoque e logística — depósito, reserva técnica, fila de separação, entrega | 13 | — |
+| Obra e produção — obra, projeto, atividade, tarefa, pendência | 15 | — |
+| Impressão — ajuste de impresso, **layout e impressão de etiqueta** | 2 | 5 |
+| Relatório e painel | 12 | — |
+
+As 11 em 501 são dívida **nomeada**, não esquecimento: a lista mora em `AINDA_SEM_HANDLER`,
+dentro de `tests/cobertura-do-contrato.test.ts` — 6 de recebimento de mercadoria
+(`/api/goods-receipts`) e 5 de etiqueta (`/api/label-layouts`, `/api/labels`), herdadas pelo
+`sync:contract` de trilhos que o front publicou antes de o api chegar neles. O contrato é cópia
+e não se escolhe aos pedaços: sincronizá-lo traz a família inteira. A lista encolhe e nunca
+cresce em silêncio — nome que não existe no contrato reprova (lixo de renomeação), e nome já
+implementado reprova pedindo que saia dali.
+
+**Este quadro envelhece; a guarda, não.** Ele é foto de um dia, e o contrato vem de fora. Quem
+mantém o número honesto é `tests/cobertura-do-contrato.test.ts`, que **descobre** a lista no
+`contracts/openapi-v1.json` e faz duas medições — o mapa de handlers contra os `operationId`, e
+uma sonda que bate cada operação de verdade. Refazer a medição é rodar ela:
+
+```bash
+pnpm test tests/cobertura-do-contrato.test.ts
+```
 
 ### DOIS níveis: cadastro no grupo, vínculo na empresa
 

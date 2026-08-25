@@ -19,8 +19,10 @@ rascunho.
   reprova) e refaz o codegen conferindo `git diff --exit-code src/api/contrato.ts`.
 - **Rota que não está no contrato não existe.** Precisa de caminho novo → propor no front.
 - **O contrato DECLARA a sessão** desde 17/08/2026: `securityScheme` `sessaoCabinet`
-  (`apiKey`+`cookie`), exigência por herança do topo, 401 em 55 operações e 403 em 51, por `$ref`
-  a `components/responses`. **Os `securityHandlers` do glue continuam DESLIGADOS de propósito:**
+  (`apiKey`+`cookie`), exigência por herança do topo, e 401/403 declarados por `$ref` a
+  `components/responses` na quase totalidade das operações (medido em 25/08/2026, `e961bad`:
+  401 em 168 das 171, 403 em 164 — o número sobe a cada `sync:contract`, então vale a ordem de
+  grandeza, não o dígito). **Os `securityHandlers` do glue continuam DESLIGADOS de propósito:**
   eles só sabem responder 401, e a borda daqui faz mais — `mustChangePassword` (403), empresa
   ativa e vínculo. Ligar os dois deixaria duas autoridades decidindo a mesma coisa, e a mais
   fraca ganharia por rodar primeiro.
