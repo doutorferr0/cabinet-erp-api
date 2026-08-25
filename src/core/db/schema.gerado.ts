@@ -799,6 +799,32 @@ export const cfop = pgTable(
   ],
 )
 
+export const print_settings = pgTable(
+  'print_settings',
+  {
+    tenant_id: uuid().primaryKey().notNull(),
+    quote_title: varchar({ length: 200 }).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'print_settings_tenant_id_fkey',
+    }),
+    pgPolicy('print_settings_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('print_settings_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('print_settings_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('print_settings_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+  ],
+)
+
 export const org_role_permissions = pgTable(
   'org_role_permissions',
   {
@@ -2169,6 +2195,48 @@ export const price_indexes = pgTable(
     pgPolicy('price_indexes_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('price_indexes_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check('ck_price_indexes_valor_positivo', sql`index_value > 0`),
+  ],
+)
+
+export const print_clauses = pgTable(
+  'print_clauses',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    document: varchar({ length: 20 }).notNull(),
+    line_number: integer().notNull(),
+    text: text().notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_print_clauses_documento').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.document.asc().nullsLast().op('int4_ops'),
+      table.active.asc().nullsLast().op('text_ops'),
+      table.line_number.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'print_clauses_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_print_clauses' }),
+    unique('uq_print_clauses_line').on(table.tenant_id, table.document, table.line_number),
+    pgPolicy('print_clauses_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('print_clauses_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('print_clauses_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('print_clauses_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_print_clauses_document', sql`(document)::text = 'QUOTE'::text`),
+    check('ck_print_clauses_line_number', sql`line_number > 0`),
+    check('ck_print_clauses_text', sql`btrim(text) <> ''::text`),
   ],
 )
 
@@ -4579,6 +4647,79 @@ export const cash_movements = pgTable(
       sql`((source_type)::text = 'transfer'::text) = (transfer_id IS NOT NULL)`,
     ),
     check('ck_cash_movements_conciliacao', sql`(reconciled_at IS NULL) = (reconciled_by IS NULL)`),
+  ],
+)
+
+export const label_layouts = pgTable(
+  'label_layouts',
+  {
+    tenant_id: uuid().notNull(),
+    id: uuid().defaultRandom().notNull(),
+    name: varchar({ length: 60 }).notNull(),
+    target: varchar({ length: 20 }).default('PRODUCT').notNull(),
+    page_width_mm: numeric({ precision: 7, scale: 2 }).default('210').notNull(),
+    page_height_mm: numeric({ precision: 7, scale: 2 }).default('297').notNull(),
+    margin_top_mm: numeric({ precision: 7, scale: 2 }).default('10').notNull(),
+    margin_bottom_mm: numeric({ precision: 7, scale: 2 }).default('10').notNull(),
+    margin_left_mm: numeric({ precision: 7, scale: 2 }).default('10').notNull(),
+    margin_right_mm: numeric({ precision: 7, scale: 2 }).default('10').notNull(),
+    columns: integer().default(1).notNull(),
+    column_gap_mm: numeric({ precision: 7, scale: 2 }).default('0').notNull(),
+    label_height_mm: numeric({ precision: 7, scale: 2 }).default('100').notNull(),
+    barcode_field: varchar({ length: 20 }),
+    is_default: boolean().default(false).notNull(),
+    active: boolean().default(true).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_label_layouts_nome').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('text_ops'),
+      table.active.asc().nullsLast().op('uuid_ops'),
+      table.name.asc().nullsLast().op('text_ops'),
+    ),
+    uniqueIndex('uq_label_layouts_padrao')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('text_ops'),
+        table.target.asc().nullsLast().op('text_ops'),
+      )
+      .where(sql`is_default`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'label_layouts_tenant_id_fkey',
+    }),
+    primaryKey({ columns: [table.tenant_id, table.id], name: 'pk_label_layouts' }),
+    unique('uq_label_layouts_name').on(table.tenant_id, table.name),
+    pgPolicy('label_layouts_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('label_layouts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('label_layouts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('label_layouts_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_label_layouts_target', sql`(target)::text = 'PRODUCT'::text`),
+    check(
+      'ck_label_layouts_barcode_field',
+      sql`(barcode_field IS NULL) OR ((barcode_field)::text = ANY ((ARRAY['code'::character varying, 'barcode'::character varying])::text[]))`,
+    ),
+    check(
+      'ck_label_layouts_cabe_na_largura',
+      sql`((margin_left_mm + margin_right_mm) + (((columns - 1))::numeric * column_gap_mm)) < page_width_mm`,
+    ),
+    check(
+      'ck_label_layouts_cabe_na_altura',
+      sql`((margin_top_mm + margin_bottom_mm) + label_height_mm) <= page_height_mm`,
+    ),
+    check('ck_label_layouts_columns', sql`(columns >= 1) AND (columns <= 20)`),
+    check(
+      'ck_label_layouts_medidas_positivas',
+      sql`(page_width_mm > (0)::numeric) AND (page_height_mm > (0)::numeric) AND (label_height_mm > (0)::numeric) AND (margin_top_mm >= (0)::numeric) AND (margin_bottom_mm >= (0)::numeric) AND (margin_left_mm >= (0)::numeric) AND (margin_right_mm >= (0)::numeric) AND (column_gap_mm >= (0)::numeric)`,
+    ),
   ],
 )
 

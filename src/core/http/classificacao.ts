@@ -204,14 +204,23 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // política, é DONO: escolher a permissão de um módulo alheio seria palpite, e
   // a `api#176` já pagou esse palpite uma vez. Quem implementar decide, e trocar
   // esta linha é uma linha.
-  // IMPRESSÃO e ETIQUETAS (herdadas pelo `sync:contract` desta PR). Nascem
-  // FECHADAS, que é o mesmo efeito de não ter linha — o que a linha acrescenta
-  // não é política, é DONO. `/api/label-layouts` e `/api/print-settings` TÊM
-  // escrita, e decidir quem desenha etiqueta por um trilho de comissão seria o
-  // palpite que a `api#176` já pagou uma vez.
-  ['/api/label-layouts', PERMISSAO_RESERVADA],
+  // IMPRESSÃO e ETIQUETAS. As três chegaram FECHADAS pela api#198, que
+  // sincronizou o contrato e escreveu, com razão, que decidir a permissão de um
+  // módulo alheio seria palpite — *"quem implementar decide, e trocar esta linha
+  // é uma linha"*. É a api#163 (G10) implementando, e esta é a linha.
+  //
+  // As duas que TÊM escrita passam a exigir `impressao:configurar`. A ação é a
+  // mesma nas duas porque o poder é o mesmo: decidir como a empresa aparece no
+  // papel que sai porta afora — o título do orçamento, as cláusulas comerciais
+  // que o cliente assina, e a medida do rolo de etiqueta.
+  ['/api/label-layouts', 'impressao:configurar'],
+  ['/api/print-settings', 'impressao:configurar'],
+  // `/api/labels` CONTINUA fechada, e não por falta de dono: a única operação
+  // dela é `GET .../print`. Esta coluna governa ESCRITA, e a borda nem consulta
+  // o papel num GET — mesmo desenho de `/api/reports`. Não é aqui que a
+  // permissão de IMPRIMIR vai morar; ela precisa de mecanismo próprio, e ele
+  // entra com o motor de render (fase B).
   ['/api/labels', PERMISSAO_RESERVADA],
-  ['/api/print-settings', PERMISSAO_RESERVADA],
   ['/api/commissions', 'sistema:administrar'],
   ['/api/technical-reserves', 'sistema:administrar'],
   ['/api/goods-receipts', 'sistema:administrar'],

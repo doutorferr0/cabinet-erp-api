@@ -133,6 +133,20 @@ export const PERMISSOES = [
   // `grants_all`, e `Operação completa` vende sem redesenhar a política de
   // crédito da casa.
   'pagamento:gerenciar',
+  // O que sai IMPRESSO da empresa: o título do orçamento, as cláusulas
+  // comerciais da última página (`/api/print-settings`) e as medidas de etiqueta
+  // (`/api/label-layouts`). Nasceu na api#163 fase A, com os caminhos que a
+  // exigem — como manda o cabeçalho deste arquivo.
+  //
+  // Separada de `orcamento:editar` porque o alcance é outro: quem edita um
+  // orçamento mexe num documento; quem edita as cláusulas mexe nas CONDIÇÕES
+  // COMERCIAIS de todos os documentos que a empresa ainda vai imprimir — e o
+  // cliente assina embaixo delas.
+  //
+  // **Não é a permissão de imprimir.** Esta configura o impresso; imprimir é
+  // outra coisa, e entra com o caminho que a exigir (`orcamento:imprimir`).
+  // Nenhum template de fábrica a concede.
+  'impressao:configurar',
   // A LIBERAÇÃO do pedido para o galpão (`/api/orders/{id}/items/{n}/release`).
   // Nasce com o caminho que a exige, como `depositos:gerenciar` nasceu com
   // `/api/stock-locations` — até a FASE A do contrato ela teria sido fantasia de

@@ -2932,6 +2932,130 @@ describe('3c. o perfil de custo é da empresa, nos quatro eixos', () => {
 
 // --- 4. a aplicação não desliga nem burla a política --------------------------
 
+describe('3c. o que sai IMPRESSO de uma empresa não sai na folha da outra', () => {
+  // Estas três tabelas são diferentes do resto em UMA coisa: o conteúdo delas
+  // não fica na tela, sai em papel que atravessa a porta e vai para a mão de um
+  // cliente. Cláusula comercial vazada não é linha a mais numa grade — é a
+  // condição de garantia de uma empresa impressa no orçamento que a outra
+  // manda assinar.
+  //
+  // A varredura do bloco 5 já cobra RLS, força e as quatro políticas nas três.
+  // Ela não cobra RECORTE: uma tabela pode ter o pacote inteiro e mesmo assim
+  // nunca ter sido lida sob dois tenants no mesmo teste. É o que estes casos
+  // fazem.
+
+  it('o TÍTULO do impresso é singleton por empresa e não atravessa', async () => {
+    const { abacaxi, uva } = banco.cenario
+    for (const [empresa, titulo] of [
+      [abacaxi, 'PROPOSTA DA ABACAXI Nº'],
+      [uva, 'ORÇAMENTO DA UVA Nº'],
+    ] as const) {
+      await comEmpresa(banco.dono, empresa, (cliente) =>
+        cliente.query(
+          `INSERT INTO print_settings (tenant_id, quote_title) VALUES ($1, $2)
+           ON CONFLICT (tenant_id) DO UPDATE SET quote_title = EXCLUDED.quote_title`,
+          [empresa, titulo],
+        ),
+      )
+    }
+
+    for (const [empresa, esperado] of [
+      [abacaxi, 'PROPOSTA DA ABACAXI Nº'],
+      [uva, 'ORÇAMENTO DA UVA Nº'],
+    ] as const) {
+      const linhas = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ quote_title: string }>(
+          'SELECT quote_title FROM print_settings',
+        )
+        return rows
+      })
+      expect(linhas).toHaveLength(1)
+      expect(linhas[0]?.quote_title).toBe(esperado)
+    }
+  })
+
+  it('as CLÁUSULAS da outra empresa não entram no documento — nem para leitura', async () => {
+    const { abacaxi, uva } = banco.cenario
+    await comEmpresa(banco.dono, uva, (cliente) =>
+      cliente.query(
+        `INSERT INTO print_clauses (tenant_id, document, line_number, text)
+         VALUES ($1, 'QUOTE', 1, 'Garantia de 60 meses concedida pela Uva.')`,
+        [uva],
+      ),
+    )
+
+    const vistas = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ text: string }>('SELECT text FROM print_clauses')
+      return rows
+    })
+    // A abacaxi não tem cláusula nenhuma, e a da uva não conta como uma.
+    expect(vistas).toHaveLength(0)
+  })
+
+  it('a MESMA posição de cláusula existe nas duas empresas, com textos diferentes', async () => {
+    // A única é `(tenant_id, document, line_number)`. Se ela tivesse ficado sem
+    // o tenant na frente, a segunda empresa não conseguiria ter a cláusula 1 —
+    // e o sintoma seria a empresa nova não conseguir configurar o impresso.
+    const { abacaxi, uva } = banco.cenario
+    for (const [empresa, texto] of [
+      [abacaxi, 'Prazo de troca: 10 dias.'],
+      [uva, 'Prazo de troca: 30 dias.'],
+    ] as const) {
+      await comEmpresa(banco.dono, empresa, (cliente) =>
+        cliente.query(
+          `INSERT INTO print_clauses (tenant_id, document, line_number, text)
+           VALUES ($1, 'QUOTE', 7, $2)`,
+          [empresa, texto],
+        ),
+      )
+    }
+
+    for (const [empresa, esperado] of [
+      [abacaxi, 'Prazo de troca: 10 dias.'],
+      [uva, 'Prazo de troca: 30 dias.'],
+    ] as const) {
+      const linhas = await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ text: string }>(
+          "SELECT text FROM print_clauses WHERE document = 'QUOTE' AND line_number = 7",
+        )
+        return rows
+      })
+      expect(linhas).toHaveLength(1)
+      expect(linhas[0]?.text).toBe(esperado)
+    }
+  })
+
+  it('INSERT de layout de etiqueta para a OUTRA empresa é recusado', async () => {
+    // O `WITH CHECK` da política de INSERT. Sem ele, o handler poderia gravar
+    // com o `tenant_id` do corpo e a linha nasceria na empresa errada — o RLS
+    // filtra leitura, e escrita mal recortada entra e some.
+    const { abacaxi, uva } = banco.cenario
+    await expect(
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO label_layouts (tenant_id, name) VALUES ($1, 'Etiqueta plantada')`,
+          [uva],
+        ),
+      ),
+    ).rejects.toThrow()
+  })
+
+  it('o LAYOUT da outra empresa não aparece na listagem', async () => {
+    const { abacaxi, uva } = banco.cenario
+    await comEmpresa(banco.dono, uva, (cliente) =>
+      cliente.query(`INSERT INTO label_layouts (tenant_id, name) VALUES ($1, 'Rolo 4 colunas')`, [
+        uva,
+      ]),
+    )
+
+    const vistos = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const { rows } = await cliente.query<{ name: string }>('SELECT name FROM label_layouts')
+      return rows
+    })
+    expect(vistos.map((l) => l.name)).not.toContain('Rolo 4 colunas')
+  })
+})
+
 describe('4. o papel de runtime não afrouxa a própria trava', () => {
   it('não é superusuário e não tem BYPASSRLS', async () => {
     // Pré-condição de tudo o mais. Se falhar aqui, os outros três grupos não

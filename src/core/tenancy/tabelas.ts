@@ -315,6 +315,17 @@ export const TABELAS_POR_EMPRESA = [
   'cost_profiles',
   'price_indexes',
   'variant_table_prices',
+  // IMPRESSÃO (0083, 0084). As três guardam o que sai no PAPEL, e é a primeira
+  // vez que dado deste repo atravessa a porta da rua num documento assinado.
+  //
+  // `print_settings` é singleton por empresa, como `installment_policy`.
+  // `print_clauses` são as cláusulas comerciais, e a `0083` explica por que
+  // empresa sem linha lê um MARCADOR DE PENDÊNCIA em vez de texto plausível.
+  // `label_layouts` guarda medida de papel — e nasceu com metade do que o
+  // desenho previa, porque o editor de posicionamento do legado tem zero linhas.
+  'print_settings',
+  'print_clauses',
+  'label_layouts',
 ] as const
 
 export type TabelaPorEmpresa = (typeof TABELAS_POR_EMPRESA)[number]
