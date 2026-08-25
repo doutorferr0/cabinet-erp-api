@@ -324,19 +324,130 @@ esse mesmo bucket: uma vez VERDE, e uma vez **VERMELHO**, com o limite de idade
 apertado para 1 segundo. Guarda que nunca reprovou não é guarda — e o alarme de
 produção não podia estrear em produção.
 
-As duas provas não se substituem:
+As três provas não se substituem:
 
-| | `provar-restauracao.sh` | `provar-restauracao-agendada.sh` |
-| --- | --- | --- |
-| onde | bancada de quem desenvolve | VPS de produção |
-| contra | MinIO, migrations do repo | o R2, o dump que o backup subiu |
-| como | `docker run` a cada passo | dentro do container de backup |
-| quando | à mão, antes de mexer no backup | por `crond`, todo dia |
-| prova | o **ciclo** (retenção, cron, guardas) | o **arquivo** que está lá agora |
+| | `provar-restauracao.sh` | `provar-restauracao-agendada.sh` | `provar-restauracao-com-a-suite.sh` |
+| --- | --- | --- | --- |
+| onde | bancada de quem desenvolve | VPS de produção | bancada de quem desenvolve |
+| contra | MinIO, migrations do repo | o R2, o dump que o backup subiu | o banco do **par local** |
+| como | `docker run` a cada passo | dentro do container de backup | `docker run` + `pnpm test` |
+| quando | à mão, antes de mexer no backup | por `crond`, todo dia | à mão, antes de mexer no **schema** |
+| prova | o **ciclo** (retenção, cron, guardas) | o **arquivo** que está lá agora | que a **aplicação roda** no que voltou |
+| veredicto | asserções SQL | asserções SQL | a bateria inteira |
 
 O vigia roda dentro do container, e não no host, porque o serviço do cron não
 monta o socket do Docker de propósito — container que fala com o daemon é root
 na VM, e um agendador de backup não precisa disso.
+
+## 1b. Provar com a SUÍTE — o par local vai e volta
+
+```sh
+./deploy/provar-restauracao-com-a-suite.sh
+```
+
+As duas provas de cima conferem linhas, flags de RLS e recorte por GUC. Nenhuma
+das duas pergunta se **a aplicação sobe** contra o banco que voltou, e essa é uma
+pergunta diferente: um dump pode preservar cada linha e ainda voltar sem um
+`GRANT`, sem um `DEFAULT`, sem um índice único, ou com um papel que ninguém mais
+consegue administrar. Contagem nenhuma vê isso. A bateria vê.
+
+O ciclo, em oito passos, todos contra containers descartáveis:
+
+| # | passo | o que prova |
+| --- | --- | --- |
+| 1 | **origem** — o par local (`:5433`) | que o dump sai do banco em que se desenvolve, não de um seed escrito para o backup passar |
+| 2 | **imagem** — `Dockerfile.backup` | que o caminho de volta constrói |
+| 3 | **`backup.sh`**, sem modo de teste | as quatro guardas do backup contra dados reais |
+| 4 | **destino CRU** — Postgres sem papel e sem schema | o dia do desastre, em que a máquina é nova |
+| 5 | **`restaurar.sh`**, sem alteração | que o arquivo volta |
+| 6 | **conferência** — tabela a tabela, políticas, isolamento por GUC | que voltou **igual**, e com a fronteira viva |
+| 7 | **poda** — os dados de aplicação saem, o schema restaurado fica | o banco no estado que uma migração deixa |
+| 8 | **`pnpm test`** contra o banco restaurado | **que a aplicação roda no que voltou** |
+
+Variáveis: `PROVA_ORIGEM=efemera` monta a origem do zero (migrations + `seed:dev`)
+quando não se quer depender do banco da máquina · `PROVA_ORIGEM_URL=postgres://…`
+aponta para outro banco · `PROVA_SUITE='tests/isolamento.test.ts'` roda só um
+pedaço · `PROVA_MANTER=1` deixa containers e imagem de pé.
+
+### Por que o passo 7 existe, e por que a lista dele é derivada
+
+A bateria conta linhas ("esta lista tem 4 itens"), então ela precisa do banco no
+estado em que uma **migração** o deixa: sem dado de aplicação, **com** o que as
+próprias migrações inserem. O que fica de pé é derivado, nunca escrito à mão:
+
+```
+fica = tabela citada em INSERT INTO nas migrations, sem coluna tenant_id
+       (+ schema_migrations, que o migrador escreve)
+```
+
+O filtro de `tenant_id` não é enfeite: sem ele sobreviveriam `stock_locations` e
+`stock_balances` — a `0030` as povoa **para as empresas que já existirem**, e no
+par local isso é dado de dev. Uma lista à mão envelheceria na primeira migração
+que semeasse tabela nova, e envelheceria **em silêncio**.
+
+Medido em 25/08/2026: depois da poda, o banco restaurado tem exatamente as mesmas
+quatro tabelas povoadas de um banco recém-migrado, com as mesmas contagens —
+`organizations=1`, `org_roles=5`, `org_role_permissions=17`,
+`schema_migrations=59`.
+
+### O que o passo 8 NÃO roda sobre o restore
+
+`subirBancoAte('00NN')` — o punhado de testes que mede o **caminho** da migração,
+o upgrade acontecendo por cima de dados que já existiam — continua subindo
+`postgres:17-alpine` e migrando do zero, mesmo nesta prova. Não é conveniência:
+um banco restaurado tem o schema de **hoje**, e pedir a `0053` a ele devolveria a
+`employee_company` com `role_id` onde o cenário daquela versão escreve `role`.
+Medido em 25/08/2026 — e o erro (`column "role" does not exist`) não fala de
+imagem nenhuma, então vale saber de onde ele vem.
+
+### O custo, dito na cara
+
+**50 minutos** na medição de 25/08/2026 (74 arquivos, 1654 casos), com outra
+bateria rodando na mesma máquina. O passo 8 é a bateria inteira, um container por
+arquivo, e o gargalo é I/O de banco. Com a máquina livre é bem menos, mas isto
+**não** é comando de rodar antes de todo commit: o lugar dele é antes de mexer no
+schema, no `backup.sh` ou no `restaurar.sh`. Sob carga, `filtros-do-contrato`
+chega a estourar o próprio timeout de 180s — vermelho por carga, não por asserção;
+o jeito de separar os dois é reexecutar só o arquivo, com a máquina parada.
+
+### O passo 8 também prova que o próximo deploy não reaplica nada
+
+`migrar()` roda normalmente na subida de cada arquivo de teste. Ele lê
+`schema_migrations`, confere os `sha256` e não reaplica coisa nenhuma. Se o dump
+tivesse perdido a tabela de versões, a bateria reaplicaria 59 migrações por cima
+de um schema que já existe e falharia alto — no passo 8, não no dia do desastre.
+
+### Quando ela falha
+
+| onde | o que significa |
+| --- | --- |
+| passo 1, `N migrações aplicadas e o repositório tem M` | o par local está atrasado. Dump de banco atrasado passa em **toda** guarda de backup e reprova a suíte vinte minutos depois, parecendo defeito da bateria. Rode `pnpm setup:dev` ou use `PROVA_ORIGEM=efemera` |
+| passo 3, `não tem BYPASSRLS` | a guarda do backup funcionando. O banco de dev nasce **sem** o `cabinet_backup`: `scripts/preparar-banco.sql` cria só o dono; quem cria a quarta identidade é `deploy/preparar-banco.sh`, que é de produção. O script cria o papel sozinho no passo 1 |
+| passo 6, contagem divergiu | o dump não trouxe tudo. A soma total pode fechar com duas tabelas trocando de tamanho na mesma medida — por isso a conferência é tabela a tabela |
+| passo 6, `runtime sem GUC viu N linhas` | os dados voltaram e a fronteira **não**. Não libere esse banco |
+| passo 8, bateria vermelha | o banco voltou e a aplicação não roda nele. Foi assim que o `GRANT` do parágrafo abaixo apareceu |
+
+### O que esta prova achou, na primeira vez que rodou
+
+Com as contagens todas certas — 101 tabelas iguais dos dois lados, 316 políticas
+de volta, isolamento vivo — a suíte reprovou em `permission denied to alter role`.
+
+`restaurar.sh` recria os papéis como **superusuário**, e no dia a dia quem os cria
+é o `cabinet_owner` com `CREATEROLE` (`pnpm db:runtime`). Desde o Postgres 16,
+`CREATEROLE` só alcança papel que o próprio papel criou. O banco restaurado ficava
+com os dados certos e **sem ninguém capaz de trocar a senha do runtime** — justo no
+dia em que ela precisa ser trocada, porque o desastre pode ter sido um vazamento.
+
+O conserto é uma linha no `restaurar.sh`, e ela recusa a herança de propósito:
+
+```sql
+GRANT cabinet_app, cabinet_runtime TO cabinet_owner
+  WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
+```
+
+Poder de **administrar** o papel; nada de vestir o papel. O dono do schema não
+ganha privilégio de runtime de brinde, e `SET ROLE cabinet_runtime` continua
+recusado para ele.
 
 ## 2. Restaurar de verdade
 
@@ -429,6 +540,14 @@ SQL
   `product_tenant`), derrubou o banco descartável, e — com o limite de idade em
   1 segundo — **berrou e saiu ≠ 0** sem abortar a restauração. O que está
   escrito na seção "Provar a restauração todo dia" é o que rodou.
+- **O backup foi provado com a APLICAÇÃO em 25/08/2026**, por
+  `./deploy/provar-restauracao-com-a-suite.sh`: o banco do par local (59
+  migrações + `seed:dev`, **267 linhas**) saiu pelo `backup.sh`, voltou pelo
+  `restaurar.sh` num Postgres cru, conferiu **101 tabelas com a mesma contagem**
+  dos dois lados e **316 políticas** de RLS de volta, e a bateria inteira rodou
+  verde por cima do banco restaurado. Foi essa bateria — não uma contagem — que
+  achou o `permission denied to alter role`: o restore deixava o banco sem
+  ninguém capaz de trocar a senha do runtime. Ver "1b. Provar com a SUÍTE".
 - **O papel corrente é que manda no RLS, e `SET ROLE` basta.** A prova agendada
   não carrega uma quarta credencial: entra como superusuário e faz
   `SET ROLE cabinet_runtime`. Medido em 23/08/2026 — depois do `SET ROLE` as
