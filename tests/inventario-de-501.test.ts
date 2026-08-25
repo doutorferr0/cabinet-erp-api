@@ -109,6 +109,26 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * operação responde 501 em voz alta em vez de fingir que funciona.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` desta PR: o contrato é
+  // CÓPIA e não se escolhe aos pedaços, e sincronizá-lo para destravar o
+  // `check:contract` trouxe a família inteira. Nenhuma tem módulo nem tabela no
+  // api, e as oito respondem 501. Dono: o trilho que as publicou no front.
+  PrintQuote:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  GetPrintSettings:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  UpdatePrintSettings:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  ListLabelLayouts:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  CreateLabelLayout:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  GetLabelLayout:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  UpdateLabelLayout:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
+  PrintProductLabels:
+    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
   // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
   // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos

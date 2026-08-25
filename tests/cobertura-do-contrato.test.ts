@@ -105,6 +105,18 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
+  // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` desta PR: o contrato é
+  // CÓPIA e não se escolhe aos pedaços, e sincronizá-lo para destravar o
+  // `check:contract` trouxe a família inteira. Nenhuma tem módulo nem tabela no
+  // api, e as oito respondem 501. Dono: o trilho que as publicou no front.
+  'PrintQuote',
+  'GetPrintSettings',
+  'UpdatePrintSettings',
+  'ListLabelLayouts',
+  'CreateLabelLayout',
+  'GetLabelLayout',
+  'UpdateLabelLayout',
+  'PrintProductLabels',
   // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4. O contrato é cópia e não se escolhe aos
   // pedaços: trazer a entrega trouxe as duas famílias junto. Nenhuma tem

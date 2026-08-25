@@ -318,7 +318,6 @@ type Ficha = {
   phone: string | null
   photoUrl: string | null
   active: boolean
-  role: string | null
   roleId: string | null
   roleName: string | null
   sectorId: string | null
@@ -430,7 +429,7 @@ describe('4. `POST /api/employees` — a pessoa e o vínculo, no mesmo passo', (
     // O `EmployeeWriteRequest` não tem `role` e a coluna é NOT NULL: alguém tem
     // de escolher, e a escolha é `viewer`. Herdar `operator-full` daria escrita a
     // quem só foi cadastrado, e ninguém revisa a permissão que já veio por padrão.
-    expect(ficha).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
+    expect(ficha).toMatchObject({ roleId: viewer.id, roleName: viewer.name })
     expect(ficha.linkActive).toBe(true)
     expect(ficha.customerFacing).toBe(false)
   })
@@ -555,7 +554,6 @@ describe('5. `GET /api/employees/{id}` — a ficha, com o vínculo da empresa at
     expect(ficha.id).toBe(criada.id)
     expect(ficha.active).toBe(true)
     for (const campo of [
-      ficha.role,
       ficha.roleId,
       ficha.roleName,
       ficha.sectorId,
@@ -644,7 +642,6 @@ describe('6. `PUT /api/employees/{id}` — substitui a ORGANIZAÇÃO, não o ví
     expect(naUva.name).toBe('Dois Cargos Renomeada')
     expect(naUva.jobTitle).toBe('Gerente da Uva')
     expect(naUva).toMatchObject({
-      role: null,
       roleId: operacaoCompleta.id,
       roleName: operacaoCompleta.name,
     })
@@ -699,7 +696,7 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     )
 
     expect(r.statusCode, r.body).toBe(200)
-    expect(r.json()).toMatchObject({ role: null, roleId: vendedor.id, roleName: vendedor.name })
+    expect(r.json()).toMatchObject({ roleId: vendedor.id, roleName: vendedor.name })
   })
 
   it('sem `roleId` e sem `role` é 400 no campo `roleId`', async () => {
@@ -744,7 +741,7 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     )
 
     expect(r.statusCode, r.body).toBe(200)
-    expect(r.json()).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
+    expect(r.json()).toMatchObject({ roleId: viewer.id, roleName: viewer.name })
   })
 
   it('papel customizado ativo só é atribuível por `roleId`, nunca pelo slug legado', async () => {
@@ -767,7 +764,6 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     )
     expect(porId.statusCode, porId.body).toBe(200)
     expect(porId.json()).toMatchObject({
-      role: null,
       roleId: customizado.id,
       roleName: customizado.name,
     })
@@ -795,7 +791,6 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     const ficha = r.json() as Ficha
     const vendedor = await papelPorSlug('operator-sales')
     expect(ficha).toMatchObject({
-      role: null,
       roleId: vendedor.id,
       roleName: vendedor.name,
       sectorId: setor,
@@ -831,7 +826,7 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     // E o papel continua o que era: o 409 recusou, não gravou pela metade.
     const depois = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
     const viewer = await papelPorSlug('viewer')
-    expect(depois).toMatchObject({ role: null, roleId: viewer.id, roleName: viewer.name })
+    expect(depois).toMatchObject({ roleId: viewer.id, roleName: viewer.name })
   })
 
   it('`POST` em id que não existe na organização é 404', async () => {
@@ -851,7 +846,7 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
 
     // E nada foi criado: a ficha continua sem vínculo aqui.
     const ficha = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
-    expect(ficha.role).toBeNull()
+    expect(ficha.roleId).toBeNull()
   })
 
   it('`PUT` substitui o vínculo daqui e não encosta no da outra empresa', async () => {
@@ -881,7 +876,6 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     const aqui = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
     const vendedor = await papelPorSlug('operator-sales')
     expect(aqui).toMatchObject({
-      role: null,
       roleId: vendedor.id,
       roleName: vendedor.name,
       jobTitle: 'Vendedor da Abacaxi',
@@ -890,7 +884,6 @@ describe('7. `/link` — o que é da empresa e de mais ninguém', () => {
     const la = (await chamar('GET', `/api/employees/${criada.id}`)).json() as Ficha
     const admin = await papelPorSlug('admin')
     expect(la).toMatchObject({
-      role: null,
       roleId: admin.id,
       roleName: admin.name,
       jobTitle: 'Gerente na Uva',

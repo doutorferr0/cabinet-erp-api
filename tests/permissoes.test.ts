@@ -267,6 +267,12 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   // alcance. O contrato pede "admin ou superior, e é INTERINO"; a permissão
   // nomeada é decisão do modelo por AÇÃO, e escolher aqui uma das existentes
   // seria decidir, por um trilho de comissão, quem mexe no rateio dos outros.
+  // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` que destravou o
+  // `check:contract` desta PR. Nascem FECHADAS em `sistema:administrar` — sem
+  // módulo, sem tabela, sem handler no api —, e a linha dá DONO à dívida.
+  '/api/label-layouts',
+  '/api/labels',
+  '/api/print-settings',
   '/api/employees/:id/commission-tiers',
   '/api/orders/:id/participants',
   '/api/partners/:id/commission-tiers',

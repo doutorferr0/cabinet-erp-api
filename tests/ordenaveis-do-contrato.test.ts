@@ -174,6 +174,10 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
  * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
  */
 const AINDA_SEM_WHITELIST: readonly string[] = [
+  // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` desta PR — o contrato é
+  // CÓPIA e sincronizá-lo para destravar o `check:contract` traz a família
+  // inteira. Sem módulo no api, todas em 501. Dono: o trilho do front.
+  'ListLabelLayouts',
   // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501.
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:

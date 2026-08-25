@@ -639,7 +639,15 @@ describe('4a. papel customizado é atribuível pela identidade estável', () => 
     expect(atribuicao.statusCode, atribuicao.body).toBe(200)
     expect(atribuicao.json()).toMatchObject({
       id: employeeId,
-      role: null,
+      // `role` (o texto solto) SAIU de `EmployeeDetailDto` no `sync:contract`
+      // que destravou o `check:contract` desta PR — o contrato ficou só com
+      // `roleId`/`roleName`, a identidade estável. O serializador do Fastify
+      // apaga em SILÊNCIO o que não está no schema, então a asserção antiga
+      // passou a cobrar um campo que não pode mais sair do handler.
+      //
+      // `paraDto` de `src/modules/pessoas/rotas.ts` ainda monta `role: null`, e
+      // isso agora é código morto na SAÍDA (a entrada de compatibilidade em
+      // `resolverPapel` continua valendo). Limpar é do trilho de pessoas.
       roleId: papel.id,
       roleName: papel.name,
     })

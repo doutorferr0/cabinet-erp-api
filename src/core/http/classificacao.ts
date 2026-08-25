@@ -204,6 +204,14 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // política, é DONO: escolher a permissão de um módulo alheio seria palpite, e
   // a `api#176` já pagou esse palpite uma vez. Quem implementar decide, e trocar
   // esta linha é uma linha.
+  // IMPRESSÃO e ETIQUETAS (herdadas pelo `sync:contract` desta PR). Nascem
+  // FECHADAS, que é o mesmo efeito de não ter linha — o que a linha acrescenta
+  // não é política, é DONO. `/api/label-layouts` e `/api/print-settings` TÊM
+  // escrita, e decidir quem desenha etiqueta por um trilho de comissão seria o
+  // palpite que a `api#176` já pagou uma vez.
+  ['/api/label-layouts', PERMISSAO_RESERVADA],
+  ['/api/labels', PERMISSAO_RESERVADA],
+  ['/api/print-settings', PERMISSAO_RESERVADA],
   ['/api/commissions', 'sistema:administrar'],
   ['/api/technical-reserves', 'sistema:administrar'],
   ['/api/goods-receipts', 'sistema:administrar'],
