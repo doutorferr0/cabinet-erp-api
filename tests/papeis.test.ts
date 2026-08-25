@@ -645,9 +645,10 @@ describe('4a. papel customizado é atribuível pela identidade estável', () => 
       // apaga em SILÊNCIO o que não está no schema, então a asserção antiga
       // passou a cobrar um campo que não pode mais sair do handler.
       //
-      // `paraDto` de `src/modules/pessoas/rotas.ts` ainda monta `role: null`, e
-      // isso agora é código morto na SAÍDA (a entrada de compatibilidade em
-      // `resolverPapel` continua valendo). Limpar é do trilho de pessoas.
+      // O `role: null` que `paraDto` ainda montava, e a entrada de
+      // compatibilidade de `resolverPapel`, saíram na fase 3 da #84 — que é o
+      // trilho de pessoas que esta nota mandava esperar. Hoje o papel do vínculo
+      // entra e sai por `roleId`, e por mais nada.
       roleId: papel.id,
       roleName: papel.name,
     })
