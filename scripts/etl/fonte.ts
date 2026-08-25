@@ -30,9 +30,17 @@
  *    trata só `X` como sim — mas o vocabulário fica registrado aqui, porque
  *    "vazio = não" é uma decisão, não uma obviedade.
  *
- * Não há aspas nos dumps — conferido campo a campo nos 12 arquivos. Um parser com
- * suporte a aspas seria código para um caso que a fonte não produz; se um dump
- * futuro trouxer aspas, `lerCsv` avisa em vez de partir a linha no lugar errado.
+ * Nenhum campo dos dumps é DELIMITADO por aspas — conferido campo a campo nos 12
+ * arquivos. Um parser com suporte a aspas seria código para um caso que a fonte
+ * não produz; se um dump futuro trouxer um campo entre aspas, `lerCsv` avisa em
+ * vez de partir a linha no lugar errado.
+ *
+ * **Aspas DENTRO de um valor são outra coisa, e existem.** `indice_preco.csv` tem
+ * sete: `PENDENTE "PLAZA"`, `TELA DOUBLESCREEN EM VIDRO 54"`, `CONECTOR EM "I"`.
+ * São polegadas e ênfase, no meio de `Ipr_produto` — não delimitam campo nenhum, e
+ * não há `;` dentro delas. A guarda mede o que importa: um campo que COMEÇA com
+ * aspas. Recusar toda aspa recusaria estes sete arquivos por causa de uma medida
+ * em polegadas, e o autor seguinte "consertaria" apagando a guarda inteira.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -112,11 +120,14 @@ export function lerCsv(base: string, nome: string): LinhaCsv[] {
   const caminho = join(base, 'config', nome)
   const bruto = readFileSync(caminho, 'utf8').replace(/^﻿/, '')
 
-  if (bruto.includes('"')) {
+  // Um campo entre aspas só pode COMEÇAR no início da linha ou logo depois de um
+  // `;`. Aspa em qualquer outra posição é conteúdo (polegada, ênfase) e não muda
+  // onde a linha se parte — ver o cabeçalho.
+  if (/(^|[;\r\n])"/.test(bruto)) {
     throw new Error(
-      `${nome} tem aspas, e este leitor não as interpreta — os dumps de 2026-08-11 não têm ` +
-        'nenhuma. Um campo entre aspas com `;` dentro seria partido no lugar errado, em ' +
-        'silêncio. Ensine o leitor a lidar com aspas antes de seguir.',
+      `${nome} tem campo DELIMITADO por aspas, e este leitor não as interpreta — os dumps de ` +
+        '2026-08-11 não têm nenhum. Um campo entre aspas com `;` dentro seria partido no lugar ' +
+        'errado, em silêncio. Ensine o leitor a lidar com aspas antes de seguir.',
     )
   }
 
