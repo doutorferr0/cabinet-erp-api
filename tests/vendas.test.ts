@@ -177,6 +177,22 @@ async function criarPedido(extra: Record<string, unknown> = {}): Promise<Documen
   return r.json() as Documento
 }
 
+/**
+ * Um grupo de produto NOVO, pela ROTA — a mesma porta que o combo `+...` usa.
+ *
+ * Sufixo aleatório porque `catalog_lookups` tem único por `(kind, nome sem
+ * acento)` entre os ativos, e este arquivo cria mais de um.
+ */
+async function grupoDeProduto(nome: string): Promise<{ id: string }> {
+  const r = await chamar('POST', '/api/catalog-lookups', {
+    kind: 'GRUPO_PRODUTO',
+    name: `${nome} ${randomUUID().slice(0, 8)}`,
+    active: true,
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
+}
+
 /** Um ORÇAMENTO pela rota de verdade — é dele que a conversão parte. */
 async function criarOrcamento(extra: Record<string, unknown> = {}): Promise<Documento> {
   const r = await chamar('POST', '/api/quotes', corpo(extra))
@@ -341,17 +357,47 @@ describe('1. `POST /api/orders` — o pedido lançado direto', () => {
 })
 
 describe('1b. campos publicados antes da implementação não somem em silêncio', () => {
-  async function esperarNaoImplementado(extra: Record<string, unknown>): Promise<void> {
-    const r = await chamar('POST', '/api/orders', corpo(extra))
-    expect(r.statusCode, r.body).toBe(501)
-    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
-  }
-
-  it('recusa desconto por grupo até o trilho próprio existir', async () => {
-    await esperarNaoImplementado({
-      discountMode: 'group',
-      groupDiscounts: [{ productGroupId: randomUUID(), discountPercent: 10_000 }],
+  it('desconto por grupo NÃO é mais 501 — a `0091` fechou, e ele GRAVA', async () => {
+    // O inverso do que este caso media enquanto o terceiro modo não existia: se
+    // o handler voltar a recusar `groupDiscounts`, o pedido perde o rodapé no
+    // modo mais usado da operação e responde 201 como se nada faltasse. A regra
+    // completa está em `tests/orcamento.test.ts` bloco 2b — os dois módulos
+    // COMPÕEM `src/modules/orcamento/grupos.ts`, e o que este caso guarda é que o
+    // pedido passa pela mesma porta.
+    const grupo = await grupoDeProduto('Pedido com grupo')
+    const r = await chamar(
+      'POST',
+      '/api/orders',
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [
+          {
+            lineNumber: 1,
+            environmentCode: SALA,
+            description: 'Pendente Preto',
+            quantity: 2,
+            unitPriceCents: 50_000,
+            discountPercent: 0,
+            productGroupId: grupo.id,
+          },
+        ],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 100_000 }],
+      }),
+    )
+    expect(r.statusCode, r.body).toBe(201)
+    const pedido = r.json() as {
+      totalCents: number
+      groupDiscounts: Array<{ productGroupId: string; discountCents: number; totalCents: number }>
+    }
+    expect(pedido.groupDiscounts).toHaveLength(1)
+    expect(pedido.groupDiscounts[0]).toMatchObject({
+      productGroupId: grupo.id,
+      discountCents: 10_000,
+      totalCents: 90_000,
     })
+    // 2 × 500,00 = 1.000,00, menos 10% do grupo.
+    expect(pedido.totalCents).toBe(90_000)
   })
 
   it('linha de serviço NÃO é mais 501 — a api#101 fechou, e ela GRAVA', async () => {
@@ -664,6 +710,38 @@ describe('3. `POST /api/quotes/{id}/order` — converter é COPIAR', () => {
 })
 
 // --- 4. a fronteira -----------------------------------------------------------
+
+it('o DESCONTO POR GRUPO viaja na conversão, com os valores da emissão', async () => {
+  // Converter é COPIAR, e o rodapé é parte do documento como os itens: um
+  // pedido que nascesse sem os grupos teria o mesmo total e nenhuma resposta
+  // para "de onde veio esse desconto" — que é justamente o que o carimbo
+  // existe para responder.
+  const grupo = await grupoDeProduto('Convertido')
+  const orcamento = await criarOrcamento({
+    discountMode: 'group',
+    discountPercent: 0,
+    items: [
+      {
+        lineNumber: 1,
+        environmentCode: SALA,
+        description: 'Pendente Preto',
+        quantity: 2,
+        unitPriceCents: 50_000,
+        discountPercent: 0,
+        productGroupId: grupo.id,
+      },
+    ],
+    groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 100_000 }],
+  })
+
+  const r = await chamar('POST', `/api/quotes/${orcamento.id}/order`)
+  expect(r.statusCode, r.body).toBe(201)
+  const pedido = r.json() as Documento & { groupDiscounts: unknown[] }
+  expect(pedido.groupDiscounts).toEqual(
+    (orcamento as Documento & { groupDiscounts: unknown[] }).groupDiscounts,
+  )
+  expect(pedido.totalCents).toBe(orcamento.totalCents)
+})
 
 describe('4. listagem e fronteira', () => {
   it('filtra pela obra e ordena pelo nome resolvido', async () => {

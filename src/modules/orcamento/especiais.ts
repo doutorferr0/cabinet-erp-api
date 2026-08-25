@@ -88,6 +88,13 @@ export type VendaParaConferir = {
   /** Desconto do DOCUMENTO, na escala de 4 casas do contrato. */
   discountPercent: number
   itens: readonly LinhaDaVenda[]
+  /**
+   * As linhas de `groupDiscounts`, quando o modo é `group`. Opcional só porque a
+   * maioria dos documentos não usa o modo — **ausente é lista vazia, nunca
+   * "não confere"**: o dia em que um chamador esquecer de passá-la, o teto tem
+   * de continuar valendo para o que ele passou.
+   */
+  groupDiscounts?: readonly { discountPercent?: number }[]
 }
 
 /**
@@ -142,25 +149,23 @@ function comoPercentual(valor: bigint): string {
  * operação no legado (`VendaDesconto` tem 300.337 linhas para 37.707 vendas, ~8
  * grupos por documento).
  *
- * Esta nota dizia "o contrato daqui ainda não o carrega". **Não é mais o caso:**
- * o `sync:contract` trouxe `groupDiscounts` para `QuoteWriteRequest` e
- * `OrderWriteRequest`. A condição que a dívida enunciou tinha duas metades, e a
- * primeira venceu.
+ * **A dívida está QUITADA, e as duas metades venceram.** A primeira foi o
+ * `sync:contract` trazendo `groupDiscounts` para `QuoteWriteRequest` e
+ * `OrderWriteRequest`. A segunda foi a `0091` (api#212): os dois módulos
+ * pararam de responder 501 e passaram a GRAVAR desconto por grupo — e o teto
+ * passou a ser conferido linha a linha em `groupDiscounts` aqui em
+ * `overridesDaVenda`, junto do cabeçalho e das linhas.
  *
- * O que segura o buraco hoje é a segunda: `conferir()`, nos dois módulos de
- * venda, ainda lança `naoImplementado('desconto por grupo')`. Nada grava grupo,
- * então não há furo aberto — há um furo ARMADO. No dia em que esse 501 cair,
- * **o teto tem de ser conferido linha a linha em `groupDiscounts` também**, aqui
- * em `overridesDaVenda`. Sem isso a exceção fica aberta pelo caminho mais
- * trafegado de todos: o desconto vai para o grupo, o documento não declara nada
- * acima de 10% no cabeçalho nem nas linhas, e a autorização nunca é chamada.
+ * A ordem importava, e é por isso que a nota antiga existia: sem esta volta, o
+ * desconto por grupo seria a porta LARGA da exceção — o percentual inteiro vai
+ * para o grupo, cabeçalho e linhas ficam em zero, e a autorização nunca é
+ * chamada. Não é caso de canto: `VendaDesconto` tem 300.337 linhas para 37.707
+ * vendas no legado, então é por aí que a operação de fato passa.
  *
- * **E isso não depende mais de alguém ler este parágrafo.**
- * `tests/excecoes-do-legado.test.ts` amarra as duas pontas: enquanto os dois
- * módulos recusarem com 501, ele passa; quando um deles parar de recusar, o caso
- * seguinte se arma sozinho e exige que `overridesDaVenda` devolva override de
+ * **E isso não depende de alguém ler este parágrafo.**
+ * `tests/excecoes-do-legado.test.ts` amarra as duas pontas: agora que os módulos
+ * gravam, ele exige que `overridesDaVenda` devolva override de
  * `venda:desconto-acima-do-teto` apontando `groupDiscounts.<n>.discountPercent`.
- * Medido por sabotagem: tirar o 501 de um módulo deixa dois casos vermelhos.
  */
 export function overridesDaVenda(
   venda: VendaParaConferir,
@@ -177,6 +182,22 @@ export function overridesDaVenda(
       limite: comoPercentual(TETO_DE_DESCONTO),
     })
   }
+
+  // **O TETO vale no grupo também, e é o caminho mais trafegado dos três.** Sem
+  // esta volta, o desconto por grupo seria a porta larga: cabeçalho em zero,
+  // linhas em zero, o percentual inteiro no grupo — e a autorização nunca
+  // chamada. `VendaDesconto` tem 300.337 linhas no legado; furar o teto por aqui
+  // seria furar por onde a operação de fato passa.
+  venda.groupDiscounts?.forEach((grupo, i) => {
+    const desconto = BigInt(grupo.discountPercent ?? 0)
+    if (desconto <= TETO_DE_DESCONTO || desconto > DESCONTO_TOTAL) return
+    pedidos.push({
+      permissao: 'venda:desconto-acima-do-teto',
+      campo: `groupDiscounts.${i}.discountPercent`,
+      pedido: comoPercentual(desconto),
+      limite: comoPercentual(TETO_DE_DESCONTO),
+    })
+  })
 
   venda.itens.forEach((item, i) => {
     const desconto = BigInt(item.discountPercent ?? 0)

@@ -79,6 +79,16 @@ export const TABELAS_POR_EMPRESA = [
   'services',
   'quote_service_items',
   'order_service_items',
+  // O DESCONTO POR GRUPO (0091) — `VendaDesconto` do legado, o terceiro valor de
+  // `Ven_TipoDesc` e o mais usado da operação real. Uma linha por (documento,
+  // grupo), com o percentual e os três valores que o servidor calculou.
+  //
+  // Por empresa como o documento de que penden, e com a chave COMPOSTA pelo mesmo
+  // motivo da linha de serviço: sem `tenant_id` nas duas pontas, o desconto de
+  // uma empresa poderia pender do documento da outra — e o RLS não pega isso,
+  // porque integridade referencial ignora política.
+  'quote_group_discounts',
+  'order_group_discounts',
   // Pagamento (0048). A CONDIÇÃO é por empresa — ao contrário de `services`, que
   // é da organização —, porque o legado a discrimina por `Emp_codigo` e porque
   // ela governa dinheiro que é da empresa. `installment_policy` é a primeira

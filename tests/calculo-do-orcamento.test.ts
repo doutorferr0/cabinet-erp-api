@@ -152,7 +152,14 @@ describe('3. modo `product`', () => {
   it('documento sem item nenhum é zero, não erro', async () => {
     // Rascunho é estado legítimo: o operador abre o orçamento e digita a grade
     // depois. Um `reduce` sem valor inicial estouraria aqui.
-    expect(calcularTotais([], 'product', 0n)).toEqual({ itensCents: [], totalCents: 0n })
+    // `grupos: []` entrou com a `0091`, e a lista VAZIA é parte da afirmação: no
+    // modo `product` não há grupo nenhum a carimbar, e ausente e vazia leem
+    // igual na tela e diferente na conta.
+    expect(calcularTotais([], 'product', 0n)).toEqual({
+      itensCents: [],
+      totalCents: 0n,
+      grupos: [],
+    })
   })
 
   it('o desconto GERAL é ignorado neste modo — quem desconta é a linha', async () => {
@@ -221,6 +228,87 @@ describe('4. modo `general`', () => {
 })
 
 // --- 5. o caso que justifica BigInt -------------------------------------------
+
+// --- 4b. modo `group` ---------------------------------------------------------
+
+/**
+ * O terceiro modo, na aritmética.
+ *
+ * O que só se mede aqui — e não pela rota — é o FECHAMENTO: os três valores de
+ * cada grupo têm de somar entre si, e a soma dos grupos tem de dar o total do
+ * documento. É invariante do `CHECK` da `0091`, e uma segunda multiplicação no
+ * lugar da subtração o quebraria em um centavo em parte dos casos, que é
+ * exatamente o tipo de erro que passa despercebido por amostragem.
+ */
+describe('4b. modo `group`', () => {
+  const noGrupo = (base: ItemParaCalculo, productGroupId: string | null): ItemParaCalculo => ({
+    ...base,
+    productGroupId,
+  })
+
+  it('cada grupo desconta sobre a SOMA das linhas dele, e a linha vale o bruto', () => {
+    const totais = calcularTotais(
+      [
+        noGrupo(item(2, 5_000), 'luz'),
+        noGrupo(item(1, 3_000), 'luz'),
+        noGrupo(item(1, 4_000), 'mad'),
+      ],
+      'group',
+      0n,
+      [
+        { productGroupId: 'luz', descontoDoGrupo: 100_000n },
+        { productGroupId: 'mad', descontoDoGrupo: 0n },
+      ],
+    )
+
+    // A linha vale o bruto, como no `general`.
+    expect(totais.itensCents).toEqual([10_000n, 3_000n, 4_000n])
+    expect(totais.grupos[0]).toMatchObject({
+      productGroupId: 'luz',
+      subtotalCents: 13_000n,
+      discountCents: 1_300n,
+      totalCents: 11_700n,
+      // Duas linhas, 2 + 1, em milésimos.
+      quantidadeMilesimos: 3_000n,
+    })
+    expect(totais.grupos[1]?.discountCents).toBe(0n)
+    expect(totais.totalCents).toBe(15_700n)
+  })
+
+  it('os três valores FECHAM, inclusive onde o percentual não divide redondo', () => {
+    // 3 × 3.333 = 9.999 com 33,3333% — a divisão não fecha em centavo, e é aí
+    // que uma segunda multiplicação divergiria da subtração.
+    const totais = calcularTotais([noGrupo(item(3, 3_333), 'g')], 'group', 0n, [
+      { productGroupId: 'g', descontoDoGrupo: 333_333n },
+    ])
+    const grupo = totais.grupos[0] as NonNullable<(typeof totais.grupos)[0]>
+    expect(grupo.subtotalCents).toBe(grupo.totalCents + grupo.discountCents)
+    expect(totais.totalCents).toBe(grupo.totalCents)
+  })
+
+  it('linha sem grupo, e grupo sem linha, não se anulam — cada um entra pelo que é', () => {
+    const totais = calcularTotais(
+      [noGrupo(item(1, 10_000), null), noGrupo(item(1, 10_000), 'fora')],
+      'group',
+      0n,
+      [{ productGroupId: 'vazio', descontoDoGrupo: DESCONTO_TOTAL }],
+    )
+    // O grupo declarado não tem linha: zero, e não 100% de coisa nenhuma.
+    expect(totais.grupos[0]).toMatchObject({ subtotalCents: 0n, discountCents: 0n, totalCents: 0n })
+    // As duas linhas entram pelo bruto — nenhuma está num grupo com desconto.
+    expect(totais.totalCents).toBe(20_000n)
+  })
+
+  it('o desconto GERAL é ignorado neste modo — quem desconta é o grupo', () => {
+    const comGeral = calcularTotais([noGrupo(item(2, 5_000), 'g')], 'group', 500_000n, [
+      { productGroupId: 'g', descontoDoGrupo: 0n },
+    ])
+    // O handler recusa esse corpo com 400; aqui o que se afirma é que a conta
+    // não o aplica por baixo — se aplicasse, um caminho novo que chamasse
+    // `calcularTotais` sem passar pela validação descontaria em silêncio.
+    expect(comGeral.totalCents).toBe(10_000n)
+  })
+})
 
 describe('5. o intermediário que estoura 2^53', () => {
   it('mantém a conta exata onde o double já perdeu precisão', async () => {
