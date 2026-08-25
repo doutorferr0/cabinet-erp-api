@@ -1,0 +1,7 @@
+Ven_Codigo;Ven_Tipo;VenPro_Item;Ven_CodigoPre;Pro_codnosso;CodAcabamento;CodAmbiente;VenPro_Seq;VenPro_SeqItem;VenPro_Quantidade;VenPro_QuantidadeOriginal;VenPro_VlUnitario;VenPro_VlItem;VenPro_Vldesconto;VenPro_VlDescontoProc;VenPro_Vlimposto;VenPro_ProdutoPai;VenPro_ProdutoSubPai;VenPro_ItemPai;VenPro_ItemSubPai;Ven_ValorCredito;pld_codindice;usr_dt_hr_criacao;usr_cod_alteracao;usr_dt_hr_alteracao;usr_cod_criacao;VenPro_PreProduto;VenPro_circuito;VenPro_DataEntrega;VenPro_PreProdFoto;VenPro_ICMSBase;VenPro_ICMSValor;VenPro_ICMSSTBase;VenPro_ImpostoRetido;VenPro_ICMSSTValor;TbImp_codigo;CFOP_codigo;VenPro_CodigoPre;Emp_codigo;prom_codigo;VenPro_VlPromocao;VenPro_ProcPromocao;VenPro_VlCadastroPromocao;VenPro_codigo;VenPro_tipoprod;tam_codigo;ProdCaract_codigo;VenPro_DataRetornoPrevDesm;VenPro_DataEntregaDesm;VenPro_ValorDIFAL;VenPro_simbolo;VenPro_aplicacao;VenPro_Obs;Pro_descricao
+;O;1;1001;P-1;;12;;;2,5;;100,00;250,00;25,00;;;;;;;;;;;;;;;;;;;;;;;;;1;;;;;10011;;;;;;;;;;LUMINARIA DE MENTIRA
+;O;2;1001;P-1;;13;;;1;;1250,00;1250,00;;;;;;;;;;;;;;PENDENTE FABRICADO SOB MEDIDA;;;;;;;;;;;;1;;;;;10012;;;;;;;;;;
+;O;3;1001;P-1;;;;;0;;10,00;10,00;;;;;;;;;;;;;;LINHA COM QUANTIDADE ZERO;;;;;;;;;;;;1;;;;;10013;;;;;;;;;;
+;P;1;1005;P-1;;14;;;1,0005;;80,00;80,00;;;;;;;;;;;;;;ITEM DO PEDIDO;;;;;;;;;;;;1;;;;;10051;;;;;;;;;;
+;O;1;1007;P-1;;;;;1;;10,00;10,00;;;;;;;;;;;;;;ITEM DO CANCELADO;;;;;;;;;;;;1;;;;;10071;;;;;;;;;;
+;O;1;9999;P-1;;;;;1;;10,00;10,00;;;;;;;;;;;;;;ITEM SEM DOCUMENTO;;;;;;;;;;;;1;;;;;99991;;;;;;;;;;
