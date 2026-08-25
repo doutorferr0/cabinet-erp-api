@@ -97,6 +97,18 @@ END
 GRANT pg_read_all_data TO cabinet_backup;
 GRANT CREATE, USAGE ON SCHEMA public TO cabinet_owner;
 CREATE EXTENSION IF NOT EXISTS unaccent;
+
+-- Quem cria os papéis aqui é o SUPERUSUÁRIO, e no dia a dia quem os cria é o
+-- cabinet_owner (pnpm db:runtime, CREATEROLE). Desde o Postgres 16, CREATEROLE
+-- só alcança papel que o próprio papel criou: sem esta linha, o banco restaurado
+-- volta com os dados certos e o db:runtime do primeiro deploy depois do desastre
+-- morre em permission denied to alter role — trocar a senha do runtime deixa de
+-- ser possível justo no dia em que ela precisa ser trocada.
+-- Medido em 25/08/2026, pela suíte rodando por cima do restore
+-- (provar-restauracao-com-a-suite.sh); nenhuma conferência de linhas via isto.
+-- ADMIN sem INHERIT e sem SET: poder de administrar o papel, nada de vestir o
+-- papel — o dono do schema não ganha privilégio de runtime de brinde.
+GRANT cabinet_app, cabinet_runtime TO cabinet_owner WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 SQL
 
 # --- Restauração ------------------------------------------------------------

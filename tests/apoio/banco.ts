@@ -24,7 +24,17 @@ import { garantirUsuarioRuntime } from '../../src/core/db/runtime.ts'
 import { comEmpresa } from '../../src/core/tenancy/contexto.ts'
 import { TABELAS_POR_EMPRESA } from '../../src/core/tenancy/tabelas.ts'
 
-const IMAGEM = 'postgres:17-alpine'
+/**
+ * `postgres:17-alpine` em todo dia normal. A variável existe para UM uso:
+ * `deploy/provar-restauracao-com-a-suite.sh` aponta a suíte para uma imagem cujo
+ * `PGDATA` saiu de um `pg_restore` do backup, e o veredicto de que o banco
+ * voltou inteiro passa a ser a bateria toda, não uma contagem de linhas.
+ *
+ * `migrar()` continua rodando por cima: o dump traz `schema_migrations`, então
+ * ele confere os sha256 e não reaplica nada — o que também prova que o banco
+ * restaurado é reconhecido como em dia pelo próximo deploy.
+ */
+const IMAGEM = process.env.CABINET_IMAGEM_PG ?? 'postgres:17-alpine'
 const SENHA_DONO = 'cabinet_owner'
 const USUARIO_RUNTIME = 'cabinet_runtime'
 const SENHA_RUNTIME = 'cabinet_runtime'
@@ -177,7 +187,14 @@ export async function subirBancoAte(
 }
 
 async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string): Promise<Banco> {
-  const container = await new PostgreSqlContainer(IMAGEM).start()
+  // Quem pede uma versão INTERMEDIÁRIA está medindo o caminho da migração — o
+  // upgrade acontecendo por cima de dados que já existiam. Esse teste não pode
+  // partir de um banco restaurado do backup: lá o schema é o de HOJE, e pedir a
+  // `0053` devolveria a `employee_company` com `role_id` onde o cenário daquela
+  // versão escreve `role`. Medido em 25/08/2026, e o erro
+  // (`column "role" does not exist`) não fala de imagem nenhuma.
+  const imagem = ateVersao === undefined ? IMAGEM : 'postgres:17-alpine'
+  const container = await new PostgreSqlContainer(imagem).start()
   const host = container.getHost()
   const porta = container.getMappedPort(5432)
   const base = container.getDatabase()
