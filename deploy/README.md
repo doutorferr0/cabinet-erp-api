@@ -402,13 +402,19 @@ imagem nenhuma, então vale saber de onde ele vem.
 
 ### O custo, dito na cara
 
-**50 minutos** na medição de 25/08/2026 (74 arquivos, 1654 casos), com outra
-bateria rodando na mesma máquina. O passo 8 é a bateria inteira, um container por
-arquivo, e o gargalo é I/O de banco. Com a máquina livre é bem menos, mas isto
-**não** é comando de rodar antes de todo commit: o lugar dele é antes de mexer no
-schema, no `backup.sh` ou no `restaurar.sh`. Sob carga, `filtros-do-contrato`
-chega a estourar o próprio timeout de 180s — vermelho por carga, não por asserção;
-o jeito de separar os dois é reexecutar só o arquivo, com a máquina parada.
+Medido em 25/08/2026, **a mesma prova, na mesma máquina, no mesmo dia**:
+**11,5 minutos** (692s) com a máquina livre, e **50 minutos** (2979s) com outra
+bateria rodando ao lado. Mesmos 74 arquivos, mesmos 1654 casos — o passo 8 é a
+bateria inteira, um container por arquivo, e o gargalo é I/O de banco.
+
+O número de cima é o que se deve esperar; o de baixo é o que aparece quando a
+máquina está dividida, e ele **muda o resultado, não só o relógio**: sob carga,
+`filtros-do-contrato` estoura o próprio timeout de 180s. Vermelho por carga, não
+por asserção — e o jeito de separar os dois é reexecutar só aquele arquivo, com a
+máquina parada.
+
+De todo modo isto não é comando de rodar antes de cada commit: o lugar dele é
+antes de mexer no schema, no `backup.sh` ou no `restaurar.sh`.
 
 ### O passo 8 também prova que o próximo deploy não reaplica nada
 
@@ -544,8 +550,9 @@ SQL
   `./deploy/provar-restauracao-com-a-suite.sh`: o banco do par local (59
   migrações + `seed:dev`, **267 linhas**) saiu pelo `backup.sh`, voltou pelo
   `restaurar.sh` num Postgres cru, conferiu **101 tabelas com a mesma contagem**
-  dos dois lados e **316 políticas** de RLS de volta, e a bateria inteira rodou
-  verde por cima do banco restaurado. Foi essa bateria — não uma contagem — que
+  dos dois lados e **316 políticas** de RLS de volta, e a bateria inteira
+  (**74 arquivos, 1654 casos**) rodou verde por cima do banco restaurado, em
+  11,5 minutos. Foi essa bateria — não uma contagem — que
   achou o `permission denied to alter role`: o restore deixava o banco sem
   ninguém capaz de trocar a senha do runtime. Ver "1b. Provar com a SUÍTE".
 - **O papel corrente é que manda no RLS, e `SET ROLE` basta.** A prova agendada
