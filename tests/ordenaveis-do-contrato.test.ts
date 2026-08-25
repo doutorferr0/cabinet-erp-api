@@ -140,15 +140,23 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
 /**
  * Listagens do contrato cuja whitelist ainda não tem dono no servidor.
  *
- * Os dez RELATÓRIOS DE GESTÃO da `web#314`, herdados pelo `sync:contract` da
- * api#103 — o contrato é copiado inteiro, e quem sincroniza herda o que o front
- * publicou desde o último sync. As dez publicam `sortBy` e `pageSize`, então
- * esta guarda as cobra como qualquer listagem; nenhuma tem handler (estão em
- * `AINDA_SEM_HANDLER`), e sem handler não há `PlanoDeLista` a apontar.
+ * Hoje são COMISSÕES (web#337), PERFIL DE CUSTO (web#335) e RECEBIMENTO
+ * (web#343), herdadas pelo `sync:contract` — o contrato é copiado inteiro, e
+ * quem sincroniza herda o que o front publicou desde o último sync. Todas
+ * publicam `sortBy` e `pageSize`, então esta guarda as cobra como qualquer
+ * listagem; nenhuma tem handler (estão em `AINDA_SEM_HANDLER`), e sem handler
+ * não há `PlanoDeLista` a apontar.
  *
- * **Dono: issue #111.** Quem a fechar remove estas linhas no mesmo PR — a
- * allowlist existe para dar dono à dívida, não para calá-la. Enquanto ela vive,
- * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
+ * **Os dez RELATÓRIOS DE GESTÃO da `web#314` moravam aqui e SAÍRAM** — a #111
+ * lhes deu handler e whitelist. O texto acima os descrevia muito depois disso,
+ * e ninguém percebeu: cabeçalho de allowlist não é conferido por caso nenhum, e
+ * a lista embaixo já falava outra coisa. **Quem esvaziar uma linha daqui reescreve
+ * este parágrafo no mesmo PR** — dono nomeado numa lista que não o contém mais é
+ * pior que dono nenhum.
+ *
+ * Quem fechar a dívida remove as linhas no mesmo PR — a allowlist existe para
+ * dar dono à dívida, não para calá-la. Enquanto ela vive, o caso 1 abaixo
+ * continua cobrando TODA listagem que não esteja aqui.
  */
 const AINDA_SEM_WHITELIST: readonly string[] = [
   // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
