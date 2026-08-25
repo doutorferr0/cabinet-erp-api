@@ -4,9 +4,9 @@ O Cabinet substitui o **Softlux**, um Delphi que a Vertz opera desde 2014. Até 
 novo nascia com dado inventado: quatro luminárias em `semear-dev.ts`, cinco papéis de fábrica na
 `0031`. Serve para o par local subir. Não serve para o dia em que a operação real entrar.
 
-Este ETL troca o chute por leitura. São duas fases, e elas leem fontes
-diferentes por uma razão que não é de organização: a fase 1 lê CONFIGURAÇÃO, que
-é versionada; a fase 2 lê NEGÓCIO, que não pode ser.
+Este ETL troca o chute por leitura. As fases leem fontes diferentes por uma razão
+que não é de organização: **configuração** é versionada e entra sem dump; **negócio**
+é dado de gente real e não entra em repositório nenhum.
 
 **Fase 1 — o RBAC.** Grupos e permissões, de `docs/legado/config/`.
 
@@ -26,6 +26,86 @@ node scripts/etl/negocio.ts --dump clientes.csv --empresa VERTZ > clientes.sql
 node scripts/etl/negocio.ts --dump clientes.csv --empresa VERTZ --aplicar
 node scripts/etl/autoteste-negocio.ts             # a bateria da fase 2
 ```
+
+**Fase 3 — o PREÇO.** 385 perfis de custo e 376 índices de venda, de
+`docs/legado/config/` — configuração, como a fase 1, e por isso sem `--dump`.
+
+```
+node scripts/etl/precos.ts --relatorio                  # relatório + conferência de ouro
+node scripts/etl/precos.ts --empresa VERTZ > precos.sql
+node scripts/etl/precos.ts --empresa VERTZ --aplicar
+node scripts/etl/autoteste-precos.ts                    # a bateria da fase 3
+```
+
+Ela depende do cadastro de FORNECEDOR, que ainda não existe: `for_codigo` é
+procurado em `partner_tenant.code` com `partners.is_supplier`, e o que não for achado
+não entra e sai NOMEADO na conferência. Rodar de novo depois do cadastro é seguro — o
+ETL é aditivo.
+
+## O que a fase 3 produz
+
+| | lido | importável | por quê |
+|---|---:|---:|---|
+| `Custo` → `cost_profiles` | 385 | **385** | 219 fornecedores, 0 colisões de nome |
+| `Indice_preco` → `price_indexes` | 376 | **132** | um por fornecedor; ver abaixo |
+
+**244 dos 376 índices não entram, e não é defeito da carga.** `price_indexes` tem
+`UNIQUE (tenant_id, supplier_id)` — UM índice por fornecedor. O legado tem 376 para 216
+fornecedores: 84 deles com duas a quatorze linhas ativas, e 83 desses 84 com valores
+DIFERENTES (fornecedor 2: `ILUMINAR` 3,2500 · `ILUMINAR ESPECIAL` 2,9500 · `ILUMINAR
+PREÇO 2` 3,5700 · `ILUMINAR SLOT / GAP` 3,2000). Escolher uma seria inventar preço, então
+nenhuma entra e as duas contagens saem no relatório.
+
+O efeito no banco é benigno por desenho da `0082`: a variante daquele fornecedor sai com
+`calculated_unit_price_cents` NULO — "a fórmula não tem o que multiplicar" — e não com o
+índice da linha de produto errada.
+
+**A chave que o dado descreve é outra.** Os 376 `Ipr_custo` são 376 valores DISTINTOS: cada
+índice tem o SEU perfil de custo, 1:1. E `Ipr_descricao` — justamente o que distingue as
+quatro linhas da ILUMINAR — não tem coluna em `price_indexes` para pousar. A chave natural
+é `(empresa, perfil de custo)`, não `(empresa, fornecedor)`. Mudá-la é MIGRAÇÃO, fora da
+zona desta fase; o que fica aqui é a medição, refeita a cada execução.
+
+## A conferência de ouro — o dado julgando o código
+
+`indice_preco.csv` guarda a ENTRADA e a SAÍDA da mesma conta, gravadas pela
+`CalcularProduto` do Softlux ao longo de onze anos. `--relatorio` passa os 376 pela
+`calcularCusto` deste repositório e compara — **é isso que prova o MAPA de colunas**, que
+os dois casos copiados em `tests/precos-custo.test.ts` não alcançam.
+
+| | resultado |
+|---|---|
+| custo ao centavo | **41 de 41** (perfis sem ramo de ICMS) |
+| lucro ao centavo | **41 de 41** |
+| margem | 39 exatos + 2 que o legado gravou com 2 casas = **41 de 41** |
+| fora de escopo | 335 índices cujo perfil ramifica ICMS (decisão do contador) |
+
+### O achado que a conferência trouxe: a VENDA está no ramo errado
+
+`CalcularProduto` (`docs/legado/schema/bdprincipal-rotinas.sql:3800-3806`):
+
+```sql
+if @Ipr_Indice > 0
+BEGIN
+ if  @Cus_cambio > 0
+ set @vlvenda = round((@vl_com_desc * @Ipr_Indice),2)
+ else set @vlvenda = round((@Pre_Tabela * @Ipr_Indice),2)
+ end
+```
+
+`precoDeVenda` em `src/modules/precos/calculo.ts` implementa o PRIMEIRO ramo — o de
+`@Cus_cambio > 0`, importação. **`Cus_Cambio` está vazio nos 385 perfis:** o ramo
+implementado nunca roda no cadastro real. O legado sempre usou `Pre_Tabela × Ipr_Indice`,
+sem a cascata de descontos.
+
+O dado concorda sozinho. Em 354 dos 376 o perfil não tem cascata nem crédito e os dois
+ramos empatam. Nas **22** em que eles diferem, `Ipr_vl_venda` segue o ramo da TABELA em
+22 de 22 — e a diferença não é sutil: `ITESTE` vendeu a R$ 252,00, e o ramo do líquido
+daria **R$ 86,91**.
+
+O conserto não é de uma linha (o ramo depende de `Cus_cambio`, que não tem coluna em
+`cost_profiles`) e muda o preço que a rota publica. Fica registrado, e a conferência mede
+os DOIS ramos a cada execução para o número não envelhecer calado.
 
 ## O que ele produz
 
@@ -74,6 +154,29 @@ tocados.
 declarada: `legado-clientes.ts` lê CSV por conta própria em vez de chamar `lerCsv`, porque
 `lerCsv` resolve o caminho como `<base>/config/<nome>` e o dump de negócio não pode morar ali.
 De `sql.ts` a fase 2 reaproveita `texto()`, por importação.
+
+A fase 3 entrou pela mesma fronteira, e desta vez `lerCsv` foi usado inteiro — a fonte dela
+é `config/`, que é exatamente onde `lerCsv` procura:
+
+| Arquivo | Estágio | Responsabilidade |
+|---|---|---|
+| `legado-precos.ts` | extrair | as duas tabelas de preço e QUAIS colunas o mapa exige |
+| `mapa-precos.ts` | mapear | coluna → coluna, as duas escalas, e as guardas do banco |
+| `sql-precos.ts` | carregar | o `INSERT` do perfil + o do índice, com o fornecedor resolvido |
+| `conferencia-precos.ts` | — | **a varredura de ouro**: os 376 contra `src/modules/precos/` |
+| `precos.ts` | — | CLI, relatório e a conferência de depois de aplicar |
+
+Nenhum arquivo das fases 1 e 2 mudou de comportamento. A única linha tocada fora da fase 3
+foi a guarda de aspas de `lerCsv`: ela recusava TODA aspa, e `indice_preco.csv` tem sete —
+`54"`, `CONECTOR EM "I"` —, que são polegadas no meio de um valor e não delimitam campo
+nenhum. A guarda passou a medir o que importa (um campo que COMEÇA com aspas) e continua
+recusando `"x;y";2`. Nenhum campo dos 12 dumps começa com aspas: as fases 1 e 2 leem o mesmo
+que liam.
+
+**Não há `amostra/` para a fase 3, e isso é a mesma regra de sempre:** amostra fabricada
+existe porque o dump de negócio não pode entrar no repositório. A fonte da fase 3 é
+configuração — ela já está versionada no repo do front, inteira, e uma cópia fabricada aqui
+seria uma segunda verdade sobre o mesmo arquivo.
 
 ## Sem rede, e isso é desenho
 
