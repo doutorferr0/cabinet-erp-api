@@ -294,7 +294,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeCrm(),
       ...rotasDeOportunidades(),
       ...rotasDePerdas(),
-      ...rotasDePessoas(),
+      ...rotasDePessoas(pool),
       ...rotasDePlanner(),
       ...rotasDeVendas(),
       ...rotasDeEntrega(),
