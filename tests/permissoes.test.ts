@@ -253,6 +253,23 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/goods-receipts',
   '/api/price-indexes',
   '/api/table-prices',
+  // OS TRÊS SUB-RECURSOS DE COMISSÃO (api#118, FASE B do G8), e eles são a razão
+  // de esta lista existir com esse nome.
+  //
+  // Não são famílias novas do contrato: os CAMINHOS já existiam, dentro de
+  // `/api/orders`, `/api/employees` e `/api/partners`. O que é novo é a LINHA na
+  // matriz — e ela entrou para TIRAR poder, não para dar. Sem ela os três
+  // herdavam a permissão do pai (`pedidos:editar`, `colaboradores:gerenciar`,
+  // `parceiros:editar`), e o Vendedor gravaria o próprio percentual de comissão.
+  //
+  // Nascem em `sistema:administrar`, a MESMA de `/api/commissions` e
+  // `/api/technical-reserves`, e por isso não há template de fábrica que as
+  // alcance. O contrato pede "admin ou superior, e é INTERINO"; a permissão
+  // nomeada é decisão do modelo por AÇÃO, e escolher aqui uma das existentes
+  // seria decidir, por um trilho de comissão, quem mexe no rateio dos outros.
+  '/api/employees/:id/commission-tiers',
+  '/api/orders/:id/participants',
+  '/api/partners/:id/commission-tiers',
 ]
 
 /**

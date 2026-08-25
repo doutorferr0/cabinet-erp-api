@@ -364,13 +364,6 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501. A
   // sonda não distingue "recusou certo" de "não existe" num 501, e é por
   // isso que a lista existe em vez de o caso as ignorar por status.
-  'GetCommissionEarnings',
-  'ListCommissionClosingEntries',
-  'ListCommissionClosings',
-  'ListEmployeeCommissionTiers',
-  'ListOrderParticipants',
-  'ListPartnerCommissionTiers',
-  'ListTechnicalReserves',
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
   // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
   // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos

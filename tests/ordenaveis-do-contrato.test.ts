@@ -47,6 +47,14 @@ import { CAMPOS as ATIVIDADES } from '../src/modules/atividades/rotas.ts'
 import { CAMPOS as LOOKUPS } from '../src/modules/catalogo/lookups.ts'
 import { CAMPOS as PRODUTOS } from '../src/modules/catalogo/rotas.ts'
 import {
+  CAMPOS_DA_FAIXA as FAIXAS_DE_COMISSAO,
+  CAMPOS_DO_FECHAMENTO as FECHAMENTOS,
+  CAMPOS_DO_GANHO as GANHOS,
+  CAMPOS_DA_LINHA as LINHAS_DO_FECHAMENTO,
+  CAMPOS_DO_PARTICIPANTE as PARTICIPANTES,
+  CAMPOS_DA_RESERVA as RESERVAS_TECNICAS,
+} from '../src/modules/comissoes/consulta.ts'
+import {
   CAMPOS_DA_ORDEM as ORDENS_DE_COMPRA,
   CAMPOS_DO_PEDIDO as PEDIDOS_DE_COMPRA,
   CAMPOS_DA_PREVISAO as PREVISAO_DE_CHEGADA,
@@ -89,6 +97,21 @@ const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json
 const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
   ListActivities: ATIVIDADES,
   ListCatalogLookups: LOOKUPS,
+  // COMISSÕES (api#118, FASE B do G8). `GetCommissionEarnings` cai nesta guarda
+  // como os dez relatórios: ele PAGINA, e quem pagina diz por onde ordena. O
+  // mapa dele é o único do projeto que não vira SQL — a apuração é do motor em
+  // TypeScript —, e ele existe assim mesmo para que a fronteira continue sendo
+  // uma só. Ver `CAMPOS_DO_GANHO`.
+  GetCommissionEarnings: GANHOS,
+  ListCommissionClosingEntries: LINHAS_DO_FECHAMENTO,
+  ListCommissionClosings: FECHAMENTOS,
+  // As duas portas do perfil compartilham o mapa porque compartilham a tabela:
+  // o que muda entre colaborador e profissional é a coluna do dono, não o que
+  // se ordena.
+  ListEmployeeCommissionTiers: FAIXAS_DE_COMISSAO,
+  ListPartnerCommissionTiers: FAIXAS_DE_COMISSAO,
+  ListOrderParticipants: PARTICIPANTES,
+  ListTechnicalReserves: RESERVAS_TECNICAS,
   ListCostProfiles: CAMPOS_DO_PERFIL,
   ListDeliveries: ENTREGAS,
   ListCrmLostReasons: PERDAS,
@@ -153,13 +176,6 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
 const AINDA_SEM_WHITELIST: readonly string[] = [
   // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501.
-  'GetCommissionEarnings',
-  'ListCommissionClosingEntries',
-  'ListCommissionClosings',
-  'ListEmployeeCommissionTiers',
-  'ListOrderParticipants',
-  'ListPartnerCommissionTiers',
-  'ListTechnicalReserves',
   // HERDADAS do `sync:contract` da FASE A do G4 (api#186). Quatro trilhos:
   // recebimento (web#343), perfil de custo (web#335), comissoes (web#337) e
   // indice de preco (web#338). O contrato e COPIA e nao se escolhe aos

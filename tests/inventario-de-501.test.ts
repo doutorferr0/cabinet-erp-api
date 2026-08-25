@@ -126,33 +126,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   UpdateGoodsReceipt:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
-
-  ListOrderParticipants:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ReplaceOrderParticipants:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ListEmployeeCommissionTiers:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ReplaceEmployeeCommissionTiers:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ListPartnerCommissionTiers:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ReplacePartnerCommissionTiers:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ListTechnicalReserves:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  CreateTechnicalReserve:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  CancelTechnicalReserve:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  GetCommissionEarnings:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ListCommissionClosings:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  CreateCommissionClosing:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
-  ListCommissionClosingEntries:
-    'web#337 publicou comissoes; nao ha modulo nem tabela no api. Dono: o trilho de comissoes.',
 }
 
 /**
