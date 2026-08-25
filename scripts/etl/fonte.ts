@@ -30,9 +30,20 @@
  *    trata só `X` como sim — mas o vocabulário fica registrado aqui, porque
  *    "vazio = não" é uma decisão, não uma obviedade.
  *
- * Não há aspas nos dumps — conferido campo a campo nos 12 arquivos. Um parser com
- * suporte a aspas seria código para um caso que a fonte não produz; se um dump
- * futuro trouxer aspas, `lerCsv` avisa em vez de partir a linha no lugar errado.
+ * 4. **Há aspas nos dumps, e elas não são de CSV.** Esta linha dizia o contrário
+ *    — "não há aspas nos dumps, conferido campo a campo nos 12 arquivos" — e era
+ *    falsa desde sempre: `indice_preco.csv` tem sete linhas com aspas
+ *    (`TELA DOUBLESCREEN EM VIDRO 54"`, `CONECTOR EM "I"`, `CONEXÃO TRIO "Y"`,
+ *    `PENDENTE "PLAZA", Ø 50X30X48H`). A afirmação sobreviveu porque nenhuma das
+ *    duas primeiras fases lia esse arquivo — declaração de ausência não tem quem
+ *    a invalide.
+ *
+ *    O que as sete linhas mostram é que o dump **não usa quoting**: a quarta tem
+ *    aspas E vírgula no mesmo campo, sem nada em volta. Polegada e apelido são
+ *    texto, e um `;` continua sendo um separador. Por isso a guarda abaixo mudou
+ *    de alvo em vez de sair: ela recusa o campo que COMEÇA com aspas — o único
+ *    sinal de que alguém passou a delimitar, e o caso em que partir por `;` erra
+ *    de verdade.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -112,15 +123,21 @@ export function lerCsv(base: string, nome: string): LinhaCsv[] {
   const caminho = join(base, 'config', nome)
   const bruto = readFileSync(caminho, 'utf8').replace(/^﻿/, '')
 
-  if (bruto.includes('"')) {
+  const linhas = bruto.split(/\r?\n/).filter((l) => l.trim() !== '')
+
+  // Campo que COMEÇA com aspas é campo delimitado, e aí o `;` de dentro dele não
+  // é separador — partir a linha ali erra em toda coluna seguinte, em silêncio.
+  // Aspas no MEIO do valor são texto (ver a armadilha 4 no cabeçalho) e passam.
+  const delimitada = linhas.findIndex((l) =>
+    l.split(';').some((campo) => campo.trim().startsWith('"')),
+  )
+  if (delimitada >= 0) {
     throw new Error(
-      `${nome} tem aspas, e este leitor não as interpreta — os dumps de 2026-08-11 não têm ` +
-        'nenhuma. Um campo entre aspas com `;` dentro seria partido no lugar errado, em ' +
-        'silêncio. Ensine o leitor a lidar com aspas antes de seguir.',
+      `${nome}, linha ${delimitada + 1}: um campo começa com aspas, e este leitor não interpreta ` +
+        'campo delimitado. Um `;` dentro dele seria tratado como separador e desalinharia a ' +
+        'linha inteira. Ensine o leitor a lidar com aspas antes de seguir.',
     )
   }
-
-  const linhas = bruto.split(/\r?\n/).filter((l) => l.trim() !== '')
   const cabecalho = linhas[0]
   if (!cabecalho) throw new Error(`${nome} está vazio.`)
   const colunas = cabecalho.split(';').map((c) => c.trim())

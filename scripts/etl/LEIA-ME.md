@@ -4,9 +4,9 @@ O Cabinet substitui o **Softlux**, um Delphi que a Vertz opera desde 2014. Até 
 novo nascia com dado inventado: quatro luminárias em `semear-dev.ts`, cinco papéis de fábrica na
 `0031`. Serve para o par local subir. Não serve para o dia em que a operação real entrar.
 
-Este ETL troca o chute por leitura. São duas fases, e elas leem fontes
-diferentes por uma razão que não é de organização: a fase 1 lê CONFIGURAÇÃO, que
-é versionada; a fase 2 lê NEGÓCIO, que não pode ser.
+Este ETL troca o chute por leitura. São três fases, e elas leem fontes
+diferentes por uma razão que não é de organização: as fases 1 e 3 leem
+CONFIGURAÇÃO, que é versionada; a fase 2 lê NEGÓCIO, que não pode ser.
 
 **Fase 1 — o RBAC.** Grupos e permissões, de `docs/legado/config/`.
 
@@ -26,6 +26,75 @@ node scripts/etl/negocio.ts --dump clientes.csv --empresa VERTZ > clientes.sql
 node scripts/etl/negocio.ts --dump clientes.csv --empresa VERTZ --aplicar
 node scripts/etl/autoteste-negocio.ts             # a bateria da fase 2
 ```
+
+**Fase 3 — os PREÇOS.** Os 385 perfis de custo e os 376 índices de venda, de
+`docs/legado/config/` — versionados, como os do RBAC.
+
+```
+node scripts/etl/precos.ts --empresa VERTZ --relatorio
+node scripts/etl/precos.ts --empresa VERTZ > precos.sql
+node scripts/etl/precos.ts --empresa VERTZ --aplicar
+npx vitest run tests/etl-precos.test.ts           # a bateria da fase 3 — no CI, ver abaixo
+```
+
+`cost_profiles` e `price_indexes` nasceram na `0082` e ganharam rotas nas #187/#189.
+**Nenhum semeador as tocava**: o banco de produção subia com as duas vazias, e a tela
+de preço de um ERP de iluminação sem índice de fornecedor não calcula nada.
+
+## A fase 3 em três números, e o que cada um diz
+
+| | na fonte | carregado | por quê |
+|---|---:|---:|---|
+| perfis de custo | 385 | **384** | o `Cus_codigo` 0 do fornecedor 26 não tem `Cus_Nome`, e o nome é metade da chave única |
+| índices de venda | 376 | **132** | 84 fornecedores têm mais de um índice; nenhum deles recebe (abaixo) |
+| colunas de `Custo` | 40 | **17** | as outras 23 são o ICMS de saída e o que depende dele — decisão do contador (#113) |
+
+**Os 244 índices que ficam de fora são o achado, não a perda.** A fonte tem 376
+índices para 216 `for_codigo`: ILUMINAR tem quatro tabelas (normal, especial,
+"preço 2", slot/gap), BLUMENOX três, OSRAM três. O contrato diz o contrário —
+`PriceIndexDto.supplierId`: "**Um índice por fornecedor por empresa**" — e a `0082`
+o grava em `uq_price_indexes_supplier`. Contrato e schema concordam entre si e os
+dois divergem do legado, o que faz disto uma decisão de MODELO: escolher qual das
+quatro tabelas da ILUMINAR é "a" tabela mudaria o preço de venda de todo item
+daquele fornecedor. O relatório nomeia os 84 com as tabelas de cada um — é o
+inventário de que a decisão precisa, e ela entra por PR no `cabinet-erp-web`.
+
+## O fornecedor é procurado, nunca criado
+
+`cost_profiles.supplier_id` é `NOT NULL`, e **o cadastro de `Fornecedores` do
+Softlux não está em `config/`**. O que está lá são as condições comerciais, e o
+nome que elas carregam (`Cus_Nome` = "BLUMENOX NADIR", `Ipr_descricao` =
+"BLUMENOX  IMPOSTO AP", truncado em 20 no legado) é o nome da NEGOCIAÇÃO, não o da
+pessoa jurídica. Criar `partners` a partir dele encheria o cadastro real de razões
+sociais que ninguém digitou.
+
+Então a carga procura por `partner_tenant.code`, e o perfil cujo fornecedor não
+está no banco **grava zero linhas, sem erro** — é o `--aplicar` que conta e nomeia
+cada código que faltou. Duas defesas contra o pior caso: `partners.is_supplier` no
+`JOIN` e `(SELECT count(*) FROM alvo) = 1` no `WHERE`, porque `partner_tenant.code`
+**não é único** e no Softlux os códigos são por tabela — o cliente 26 e o fornecedor
+26 são pessoas diferentes. Empate não escolhe: grava zero e sai nomeado.
+`--prefixo-fornecedor FOR-` procura `FOR-26` em vez de `26`, para quem carregar os
+fornecedores sob outra convenção.
+
+## A escala não passa por float, e isso foi medido
+
+O percentual é inteiro com 4 casas (`97 500` = 9,75%) e a fonte escreve `9,7500`.
+`parseFloat(v) * 10000` diverge do inteiro exato em **178 dos 2.128 valores
+decimais distintos** dos dois CSVs — `21,7400` vira `217399.99999999997`, e todo
+truncamento perde um. `Math.round` salvaria os 178 hoje, o que é pior do que não
+salvar: faria a conversão por texto parecer desnecessária até o dia em que a
+diferença passasse de meio. A conversão aqui é aritmética de string.
+
+## A bateria da fase 3 mora no vitest, ao contrário das outras duas
+
+`autoteste.ts` e `autoteste-negocio.ts` **não rodam no CI** — o job `testes` chama
+`pnpm test`, que é vitest, e nenhum workflow invoca aqueles dois arquivos. Guarda
+que ninguém executa envelhece verde. `tests/etl-precos.test.ts` prova o mapa contra
+o próprio `openapi-v1.json` (se o front renomear a coluna citada, fica vermelho
+nomeando o campo), a escala, as recusas, e a carga contra Postgres de verdade —
+que é onde o `FORCE ROW LEVEL SECURITY` e a ausência de `UNIQUE` em
+`partner_tenant.code` decidem o resultado.
 
 ## O que ele produz
 
