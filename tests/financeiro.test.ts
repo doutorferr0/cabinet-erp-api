@@ -15,6 +15,8 @@
 import { randomUUID } from 'node:crypto'
 import type { PoolClient } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { Poder } from '../src/core/auth/permissoes.ts'
+import type { ErroHttp } from '../src/core/http/problema.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
 import { BaixaRecusada, baixar, baixarEmLote } from '../src/modules/financeiro/baixa.ts'
 import { CEM_POR_CENTO, planejarParcelas, somarDias } from '../src/modules/financeiro/condicao.ts'
@@ -23,6 +25,9 @@ import {
   gerarContaAReceberDoPedido,
   lancarTituloManual,
 } from '../src/modules/financeiro/titulos.ts'
+import type { Destino } from '../src/modules/tesouraria/destino.ts'
+import { conciliar, lancarMovimento } from '../src/modules/tesouraria/movimento.ts'
+import { transferir } from '../src/modules/tesouraria/transferencia.ts'
 import { type Banco, subirBanco } from './apoio/banco.ts'
 
 let banco: Banco
@@ -38,6 +43,32 @@ afterAll(async () => {
 /** Trabalho na empresa Abacaxi, com a identidade de runtime. */
 async function naAbacaxi<T>(trabalho: (cliente: PoolClient) => Promise<T>): Promise<T> {
   return comEmpresa(banco.runtime, banco.cenario.abacaxi, trabalho)
+}
+
+/**
+ * O destino da baixa — obrigatório desde a fase B do G7.
+ *
+ * A conta bancária do cenário, e não o caixa, porque é a espécie que a
+ * conciliação lê: o extrato que precisa fechar com o do banco é o dela.
+ */
+function noBanco(): Destino {
+  return { especie: 'bank', contaId: banco.cenario.financeiroAbacaxi.contaBancaria }
+}
+
+/**
+ * Um poder que alcança TUDO, para os casos que não são sobre alçada.
+ *
+ * `tudo: true` é papel de SISTEMA, e é o que o `owner` tem. Passar `null` faria
+ * toda baixa parcial destes casos recusar com 403 — que é o comportamento certo
+ * e o assunto de outro `describe`.
+ */
+const PODE_TUDO: Poder = { papel: 'owner', tudo: true, permissoes: new Set() }
+
+/** O contrário: quita, mas não a menor. É o `financeiro:quitar` puro. */
+const SEM_ALCADA: Poder = {
+  papel: 'operador',
+  tudo: false,
+  permissoes: new Set(['financeiro:quitar'] as const),
 }
 
 // --- 1. a regra pura: a soma tem de fechar ------------------------------------
@@ -262,13 +293,21 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
   it('duas baixas parciais quitam a parcela, e o saldo anda certo', async () => {
     const parcela = await umaParcelaNova(50_000)
 
+    // `PODE_TUDO` porque 20.000 de 50.000 é quitação A MENOR, e ela pede alçada
+    // desde a fase B — o caso da alçada é o describe 6.
     const primeira = await naAbacaxi((cliente) =>
-      baixar(cliente, banco.cenario.abacaxi, {
-        installmentId: parcela,
-        amountCents: 20_000,
-        paymentModeId: banco.cenario.financeiroAbacaxi.modo,
-        settledOn: '2026-09-01',
-      }),
+      baixar(
+        cliente,
+        banco.cenario.abacaxi,
+        {
+          installmentId: parcela,
+          amountCents: 20_000,
+          paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+          destino: noBanco(),
+          settledOn: '2026-09-01',
+        },
+        PODE_TUDO,
+      ),
     )
     expect(primeira.remainingCents).toBe(30_000)
     expect(primeira.installmentSettled).toBe(false)
@@ -278,6 +317,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         installmentId: parcela,
         amountCents: 30_000,
         paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
       }),
     )
     expect(segunda.remainingCents).toBe(0)
@@ -296,6 +336,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         fineCents: 200,
         discountCents: 50,
         paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
       }),
     )
 
@@ -323,11 +364,15 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         installmentId: parcela,
         amountCents: 10_001,
         paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
       }).catch((e: unknown) => e),
     )
 
     expect(erro).toBeInstanceOf(BaixaRecusada)
-    expect((erro as BaixaRecusada).motivo).toBe('saldo-insuficiente')
+    // `saldo-insuficiente` virou DUAS na fase B: pedir MAIS que o saldo é
+    // `valor-acima-do-saldo` (409, sem alçada que libere), e pedir sobre parcela
+    // já paga é `parcela-ja-quitada`. A tela faz coisas diferentes com elas.
+    expect((erro as BaixaRecusada).motivo).toBe('valor-acima-do-saldo')
     expect(String(erro)).toContain('10000 centavos')
   })
 
@@ -337,6 +382,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         installmentId: randomUUID(),
         amountCents: 100,
         paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
       }).catch((e: unknown) => e),
     )
     expect((erro as BaixaRecusada).motivo).toBe('parcela-inexistente')
@@ -350,6 +396,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         installmentId: parcela,
         amountCents: 5_000,
         paymentModeId: banco.cenario.financeiroAbacaxi.modoInterno,
+        destino: noBanco(),
       }).catch((e: unknown) => e),
     )
     expect((erro as BaixaRecusada).motivo).toBe('modo-nao-quita')
@@ -391,6 +438,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         installmentId: parcela,
         amountCents: 7_000,
         paymentModeId: financeiroAbacaxi.modo,
+        destino: noBanco(),
       }).catch((e: unknown) => e),
     )
     expect((erro as BaixaRecusada).motivo).toBe('titulo-cancelado')
@@ -425,6 +473,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
         installmentId: titulo.parcelas[0]?.id ?? '',
         amountCents: titulo.parcelas[0]?.amountCents ?? 0,
         paymentModeId: financeiroAbacaxi.modo,
+        destino: noBanco(),
       }),
     )
     expect(await statusDoTitulo(titulo.id)).toBe('open')
@@ -435,6 +484,7 @@ describe('4. baixa parcial, total e o que ela NÃO amortiza', () => {
           installmentId: parcela.id,
           amountCents: parcela.amountCents,
           paymentModeId: financeiroAbacaxi.modo,
+          destino: noBanco(),
         }),
       )
     }
@@ -461,8 +511,9 @@ describe('5. quitação em lote', () => {
 
     const lote = await naAbacaxi((cliente) =>
       baixarEmLote(cliente, abacaxi, {
-        installmentIds: titulo.parcelas.map((p) => p.id),
+        itens: titulo.parcelas.map((p) => ({ installmentId: p.id })),
         paymentModeId: financeiroAbacaxi.modo,
+        destino: noBanco(),
         settledOn: '2026-09-15',
       }),
     )
@@ -492,6 +543,7 @@ describe('5. quitação em lote', () => {
         installmentId: quitada,
         amountCents: 1_000,
         paymentModeId: financeiroAbacaxi.modo,
+        destino: noBanco(),
       }),
     )
 
@@ -505,11 +557,12 @@ describe('5. quitação em lote', () => {
       baixarEmLote(cliente, abacaxi, {
         // A aberta vem PRIMEIRO: se o lote não fosse tudo-ou-nada, ela teria
         // sido baixada antes de a segunda ser recusada.
-        installmentIds: [aberta, quitada],
+        itens: [{ installmentId: aberta }, { installmentId: quitada }],
         paymentModeId: financeiroAbacaxi.modo,
+        destino: noBanco(),
       }).catch((e: unknown) => e),
     )
-    expect((erro as BaixaRecusada).motivo).toBe('saldo-insuficiente')
+    expect((erro as BaixaRecusada).motivo).toBe('parcela-ja-quitada')
 
     const saldo = await naAbacaxi(async (cliente) => {
       const { rows } = await cliente.query<{ settled_cents: string }>(
@@ -526,11 +579,370 @@ describe('5. quitação em lote', () => {
   it('lote vazio é recusado, e não devolve um lote de zero baixas', async () => {
     const erro = await naAbacaxi(async (cliente) =>
       baixarEmLote(cliente, banco.cenario.abacaxi, {
-        installmentIds: [],
+        itens: [],
         paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
       }).catch((e: unknown) => e),
     )
-    expect(erro).toBeInstanceOf(BaixaRecusada)
+    // 400 e não recusa de domínio: lote sem item é corpo malformado, conferível
+    // pelo cliente antes de sair — o critério de `fields[]` neste repositório.
+    expect((erro as ErroHttp).status).toBe(400)
+  })
+})
+
+// --- 6. o elo baixa -> conta, a alcada e o periodo fechado ---------------------
+
+describe('6. a baixa produz o movimento, e as duas travas da fase B', () => {
+  it('a baixa grava o cash_movement na MESMA transação, com a conta escolhida', async () => {
+    // **É o elo que a api#112 registrou como aberto por dois trilhos.** O G6 fez
+    // a baixa gravar o MODO (`payment_mode_id`), e saber que foi boleto não diz
+    // em qual conta o dinheiro entrou. Aqui ele fecha: o movimento carrega a
+    // conta, `source_type = 'settlement'` e `source_id` = o id da baixa.
+    const parcela = await umaParcelaNova(30_000)
+
+    const baixa = await naAbacaxi((cliente) =>
+      baixar(cliente, banco.cenario.abacaxi, {
+        installmentId: parcela,
+        amountCents: 30_000,
+        interestCents: 500,
+        paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
+        settledOn: '2026-09-10',
+      }),
+    )
+
+    const movimento = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{
+        id: string
+        bank_account_id: string | null
+        cash_register_id: string | null
+        direction: string
+        amount_cents: string
+        occurred_on: string
+        source_type: string
+      }>(
+        `SELECT id, bank_account_id, cash_register_id, direction, amount_cents,
+                occurred_on::text AS occurred_on, source_type
+           FROM cash_movements WHERE source_type = 'settlement' AND source_id = $1`,
+        [baixa.id],
+      )
+      return rows[0]
+    })
+
+    expect(movimento?.id).toBe(baixa.movementId)
+    expect(movimento?.bank_account_id).toBe(banco.cenario.financeiroAbacaxi.contaBancaria)
+    expect(movimento?.cash_register_id).toBeNull()
+    // Título a RECEBER: dinheiro entrando. O sentido sai da direção do título, e
+    // não do corpo — deixá-lo ao cliente seria deixá-lo declarar que pagar uma
+    // conta aumenta o caixa.
+    expect(movimento?.direction).toBe('in')
+    // **O valor do movimento é `paid_cents`, não `amount_cents`.** Amortizou
+    // 30.000 do principal; o que entrou no banco foi 30.500, com os juros.
+    expect(Number(movimento?.amount_cents)).toBe(30_500)
+    expect(movimento?.occurred_on).toBe('2026-09-10')
+  })
+
+  it('conta a PAGAR gera movimento de SAÍDA', async () => {
+    const { abacaxi, financeiroAbacaxi, parceiroAbacaxi } = banco.cenario
+    const titulo = await naAbacaxi((cliente) =>
+      lancarTituloManual(cliente, abacaxi, {
+        direction: 'payable',
+        partnerId: parceiroAbacaxi,
+        partnerName: 'Fornecedor de Teste',
+        issuedAt: '2026-08-01',
+        totalCents: 4_000,
+      }),
+    )
+
+    const baixa = await naAbacaxi((cliente) =>
+      baixar(cliente, abacaxi, {
+        installmentId: titulo.parcelas[0]?.id ?? '',
+        amountCents: 4_000,
+        paymentModeId: financeiroAbacaxi.modo,
+        destino: noBanco(),
+      }),
+    )
+
+    const sentido = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{ direction: string }>(
+        'SELECT direction FROM cash_movements WHERE id = $1',
+        [baixa.movementId],
+      )
+      return rows[0]?.direction
+    })
+    expect(sentido).toBe('out')
+  })
+
+  it('quitação A MENOR sem a alçada é 403 — e NADA é gravado', async () => {
+    // A permissão especial nº 45 do legado. A recusa depende de QUEM pede: o
+    // mesmo corpo, byte por byte, grava para um papel e não grava para outro.
+    const parcela = await umaParcelaNova(10_000)
+
+    const erro = await naAbacaxi(async (cliente) =>
+      baixar(
+        cliente,
+        banco.cenario.abacaxi,
+        {
+          installmentId: parcela,
+          amountCents: 9_000,
+          paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+          destino: noBanco(),
+        },
+        SEM_ALCADA,
+      ).catch((e: unknown) => e),
+    )
+    expect((erro as ErroHttp).status).toBe(403)
+    expect(String((erro as ErroHttp).message)).toContain('financeiro:quitacao-a-menor')
+
+    // A recusa acontece ANTES da escrita: sem isso, o 403 chegaria com a baixa
+    // já gravada e dependendo do ROLLBACK de quem chamou.
+    const saldo = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{ settled_cents: string }>(
+        'SELECT settled_cents FROM financial_installments WHERE id = $1',
+        [parcela],
+      )
+      return Number(rows[0]?.settled_cents)
+    })
+    expect(saldo).toBe(0)
+  })
+
+  it('a MESMA baixa a menor passa com a alçada, e o saldo continua aberto', async () => {
+    const parcela = await umaParcelaNova(10_000)
+
+    const baixa = await naAbacaxi((cliente) =>
+      baixar(
+        cliente,
+        banco.cenario.abacaxi,
+        {
+          installmentId: parcela,
+          amountCents: 9_000,
+          paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+          destino: noBanco(),
+        },
+        PODE_TUDO,
+      ),
+    )
+    expect(baixa.remainingCents).toBe(1_000)
+    expect(baixa.installmentSettled).toBe(false)
+  })
+
+  it('quitar pelo valor CHEIO não pede alçada nenhuma', async () => {
+    // A assimetria que vale ler: pagar a MENOS é escolha comercial e depende de
+    // quem pede; pagar o que se deve não depende de ninguém.
+    const parcela = await umaParcelaNova(7_500)
+    const baixa = await naAbacaxi((cliente) =>
+      baixar(cliente, banco.cenario.abacaxi, {
+        installmentId: parcela,
+        amountCents: 7_500,
+        paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
+      }),
+    )
+    expect(baixa.installmentSettled).toBe(true)
+  })
+
+  it('acima do saldo NÃO tem alçada que libere — nem para quem pode tudo', async () => {
+    // O outro lado da assimetria: pagar mais do que se deve não é escolha de
+    // ninguém — é erro de digitação ou baixa duplicada.
+    const parcela = await umaParcelaNova(1_000)
+    const erro = await naAbacaxi(async (cliente) =>
+      baixar(
+        cliente,
+        banco.cenario.abacaxi,
+        {
+          installmentId: parcela,
+          amountCents: 1_001,
+          paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+          destino: noBanco(),
+        },
+        PODE_TUDO,
+      ).catch((e: unknown) => e),
+    )
+    expect((erro as BaixaRecusada).motivo).toBe('valor-acima-do-saldo')
+  })
+
+  it('baixa com data em período FECHADO é recusada, e nada fica gravado', async () => {
+    const parcela = await umaParcelaNova(2_000)
+    await fecharPeriodo('2026-09-30')
+
+    const erro = await naAbacaxi(async (cliente) =>
+      baixar(cliente, banco.cenario.abacaxi, {
+        installmentId: parcela,
+        amountCents: 2_000,
+        paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
+        settledOn: '2026-09-15',
+      }).catch((e: unknown) => e),
+    )
+    expect((erro as ErroHttp).status).toBe(409)
+    expect((erro as ErroHttp).tipo).toBe('urn:cabinet:erro:periodo-fechado')
+
+    const saldo = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{ settled_cents: string }>(
+        'SELECT settled_cents FROM financial_installments WHERE id = $1',
+        [parcela],
+      )
+      return Number(rows[0]?.settled_cents)
+    })
+    expect(saldo).toBe(0)
+  })
+
+  it('o DIA do fechamento está fechado — a comparação é `<=`, não `<`', async () => {
+    // `closed_through` é o último dia FECHADO. Um `<` deixaria aberto justamente
+    // o dia que alguém acabou de somar e assinar.
+    const parcela = await umaParcelaNova(2_000)
+    await fecharPeriodo('2026-10-31')
+
+    const erro = await naAbacaxi(async (cliente) =>
+      baixar(cliente, banco.cenario.abacaxi, {
+        installmentId: parcela,
+        amountCents: 2_000,
+        paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
+        settledOn: '2026-10-31',
+      }).catch((e: unknown) => e),
+    )
+    expect((erro as ErroHttp).tipo).toBe('urn:cabinet:erro:periodo-fechado')
+  })
+
+  it('depois do período fechado, a baixa entra', async () => {
+    const parcela = await umaParcelaNova(2_000)
+    await fecharPeriodo('2026-11-30')
+
+    const baixa = await naAbacaxi((cliente) =>
+      baixar(cliente, banco.cenario.abacaxi, {
+        installmentId: parcela,
+        amountCents: 2_000,
+        paymentModeId: banco.cenario.financeiroAbacaxi.modo,
+        destino: noBanco(),
+        settledOn: '2026-12-01',
+      }),
+    )
+    expect(baixa.installmentSettled).toBe(true)
+  })
+})
+
+// --- 7. a transferencia: dois movimentos ou nenhum ----------------------------
+
+describe('7. transferência entre contas', () => {
+  it('grava DOIS movimentos com o mesmo transferId, em sentidos opostos', async () => {
+    const { abacaxi, financeiroAbacaxi } = banco.cenario
+
+    const transferencia = await naAbacaxi((cliente) =>
+      transferir(cliente, abacaxi, {
+        origem: { especie: 'cash', contaId: financeiroAbacaxi.caixa },
+        destino: { especie: 'bank', contaId: financeiroAbacaxi.contaBancaria },
+        amountCents: 15_000,
+        occurredOn: '2027-02-05',
+        description: 'Sangria do caixa',
+      }),
+    )
+
+    const movimentos = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{
+        direction: string
+        bank_account_id: string | null
+        cash_register_id: string | null
+        source_type: string
+        amount_cents: string
+      }>(
+        `SELECT direction, bank_account_id, cash_register_id, source_type, amount_cents
+           FROM cash_movements WHERE transfer_id = $1 ORDER BY direction DESC`,
+        [transferencia.id],
+      )
+      return rows
+    })
+
+    expect(movimentos).toHaveLength(2)
+    // Saída do CAIXA, entrada na CONTA — e as duas com o valor inteiro.
+    expect(movimentos[0]?.direction).toBe('out')
+    expect(movimentos[0]?.cash_register_id).toBe(financeiroAbacaxi.caixa)
+    expect(movimentos[1]?.direction).toBe('in')
+    expect(movimentos[1]?.bank_account_id).toBe(financeiroAbacaxi.contaBancaria)
+    expect(movimentos.every((m) => m.source_type === 'transfer')).toBe(true)
+    expect(movimentos.every((m) => Number(m.amount_cents) === 15_000)).toBe(true)
+  })
+
+  it('origem igual ao destino é recusada, e nenhum movimento fica', async () => {
+    const { abacaxi, financeiroAbacaxi } = banco.cenario
+    const antes = await quantosMovimentos()
+
+    const erro = await naAbacaxi(async (cliente) =>
+      transferir(cliente, abacaxi, {
+        origem: { especie: 'bank', contaId: financeiroAbacaxi.contaBancaria },
+        destino: { especie: 'bank', contaId: financeiroAbacaxi.contaBancaria },
+        amountCents: 1_000,
+        occurredOn: '2027-02-05',
+        description: 'Para ela mesma',
+      }).catch((e: unknown) => e),
+    )
+    expect((erro as ErroHttp).status).toBe(400)
+    expect(await quantosMovimentos()).toBe(antes)
+  })
+
+  it('período fechado em QUALQUER das duas pontas derruba a transferência inteira', async () => {
+    // O contrato é explícito: "as duas contam — metade da transferência dentro
+    // de um período fechado é o buraco que o fechamento existe para não ter".
+    // Aqui quem está fechada é a ponta de DESTINO, que é a que um código
+    // desatento deixaria de conferir.
+    const { abacaxi, financeiroAbacaxi } = banco.cenario
+    await fecharPeriodo('2027-03-31')
+    const antes = await quantosMovimentos()
+
+    const erro = await naAbacaxi(async (cliente) =>
+      transferir(cliente, abacaxi, {
+        origem: { especie: 'cash', contaId: financeiroAbacaxi.caixa },
+        destino: { especie: 'bank', contaId: financeiroAbacaxi.contaBancaria },
+        amountCents: 1_000,
+        occurredOn: '2027-03-20',
+        description: 'Para a conta fechada',
+      }).catch((e: unknown) => e),
+    )
+    expect((erro as ErroHttp).tipo).toBe('urn:cabinet:erro:periodo-fechado')
+    // **A transação COMMITOU** (o erro foi capturado dentro dela) e mesmo assim
+    // nada foi escrito. É a conferência prévia que garante isso, não o rollback:
+    // um caminho que escrevesse a primeira perna e recusasse a segunda deixaria
+    // dinheiro saindo de um extrato sem entrar no outro.
+    expect(await quantosMovimentos()).toBe(antes)
+  })
+})
+
+// --- 8. conciliacao ----------------------------------------------------------
+
+describe('8. conciliação bancária', () => {
+  it('conciliar grava QUEM conferiu e QUANDO; a segunda vez é 409', async () => {
+    const { abacaxi, financeiroAbacaxi, funcionario } = banco.cenario
+
+    const movimento = await naAbacaxi((cliente) =>
+      lancarMovimento(cliente, abacaxi, {
+        destino: { especie: 'cash', contaId: financeiroAbacaxi.caixa },
+        direction: 'in',
+        amountCents: 5_000,
+        occurredOn: '2027-04-10',
+        description: 'Depósito avulso',
+        origem: { tipo: 'manual' },
+      }),
+    )
+
+    await naAbacaxi((cliente) => conciliar(cliente, movimento.id, funcionario))
+
+    const conferido = await naAbacaxi(async (cliente) => {
+      const { rows } = await cliente.query<{ reconciled_at: string | null; reconciled_by: string }>(
+        'SELECT reconciled_at, reconciled_by FROM cash_movements WHERE id = $1',
+        [movimento.id],
+      )
+      return rows[0]
+    })
+    // Conciliação anônima não responde à única pergunta que se faz dela depois,
+    // que é quem viu.
+    expect(conferido?.reconciled_at).not.toBeNull()
+    expect(conferido?.reconciled_by).toBe(funcionario)
+
+    const erro = await naAbacaxi(async (cliente) =>
+      conciliar(cliente, movimento.id, funcionario).catch((e: unknown) => e),
+    )
+    expect((erro as ErroHttp).status).toBe(409)
+    expect((erro as ErroHttp).tipo).toBe('urn:cabinet:erro:movimento-ja-conciliado')
   })
 })
 
@@ -597,5 +1009,37 @@ async function statusDoTitulo(tituloId: string): Promise<string> {
       [tituloId],
     )
     return rows[0]?.status ?? 'ausente'
+  })
+}
+
+/**
+ * Fecha o período da CONTA BANCÁRIA do cenário até a data dada.
+ *
+ * `treasury_closings` nasce sem `DELETE` no `GRANT` de propósito (`0065`), então
+ * cada caso que fecha um período o faz numa data MAIOR que a do anterior — a
+ * trava lê o `MAX`, e um fechamento antigo nunca reabre o que um novo fechou.
+ * É também por isso que as datas dos casos deste arquivo sobem: o cenário é
+ * partilhado, e o relógio dele só anda para a frente.
+ */
+async function fecharPeriodo(ate: string): Promise<void> {
+  await naAbacaxi(async (cliente) => {
+    await cliente.query(
+      `INSERT INTO treasury_closings (tenant_id, bank_account_id, closed_through, employee_id)
+       VALUES ($1, $2, $3::date, $4)`,
+      [
+        banco.cenario.abacaxi,
+        banco.cenario.financeiroAbacaxi.contaBancaria,
+        ate,
+        banco.cenario.funcionario,
+      ],
+    )
+  })
+}
+
+/** Quantos movimentos a empresa tem — a medição do "nada ficou gravado". */
+async function quantosMovimentos(): Promise<number> {
+  return naAbacaxi(async (cliente) => {
+    const { rows } = await cliente.query<{ n: string }>('SELECT count(*) AS n FROM cash_movements')
+    return Number(rows[0]?.n ?? 0)
   })
 }

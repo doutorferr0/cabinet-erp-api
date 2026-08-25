@@ -190,11 +190,47 @@ export const PERMISSOES = [
   // necessariamente quem compra — no legado o setor COMPRAS tem 92 opções de RBAC
   // próprias."
   'compras:editar',
-  // --- as EXCEÇÕES da venda: não abrem tela, furam uma regra dentro dela ---
-  // Estas duas não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
-  // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.
+  // --- o financeiro, e são DUAS de acesso porque são dois trabalhos ---
+  //
+  // `financeiro:editar` é lançar: o título com as suas parcelas
+  // (`/api/financial-titles`), o movimento avulso e a transferência entre contas
+  // (`/api/cash-movements`, `/api/cash-transfers`), mais a conciliação, que é
+  // conferir o extrato contra o do banco.
+  //
+  // `financeiro:quitar` é PAGAR (`/api/financial-installments/{id}/settlements`,
+  // `/api/financial-settlements/batch`), e ela é separada por decisão do
+  // contrato: "lançar a conta e pagá-la são funções diferentes em qualquer
+  // financeiro que tenha mais de uma pessoa". É a segregação clássica do
+  // módulo — quem cadastra o fornecedor a receber não devia ser quem manda o
+  // dinheiro embora, porque as duas juntas na mesma pessoa fecham o ciclo sem
+  // ninguém conferindo no meio.
+  //
+  // Nenhum template de fábrica concede as duas, pelo critério que
+  // `pagamento:gerenciar` e `depositos:gerenciar` já usam: `Proprietário` e
+  // `Administrador` alcançam por `grants_all`, e `Operação completa` vende sem
+  // mexer no caixa da casa. Conceder a quem já existe seria dar poder novo a
+  // todo operador por efeito de implementar handler.
+  'financeiro:editar',
+  'financeiro:quitar',
+  // --- as EXCEÇÕES: não abrem tela, furam uma regra dentro dela ---
+  // Estas TRÊS não são exigidas por CAMINHO — ver `PERMISSOES_FINAS`, logo
+  // abaixo. `src/modules/orcamento/especiais.ts` confere as duas da venda;
+  // `src/modules/financeiro/baixa.ts` confere a do financeiro.
   'venda:desconto-acima-do-teto',
   'venda:alterar-valor',
+  // A permissão especial **nº 45** do legado, e o nome dela lá é a frase inteira:
+  // `PERMITIR QUITAÇÃO COM VALOR A MENOS QUE O VALOR DO VENCIMENTO`
+  // (`config/sisopcoes_especial.csv`). Quitar a parcela de R$ 100 com R$ 90 e
+  // dar o saldo por encerrado é decisão comercial — o desconto que se negocia no
+  // balcão —, e por isso ela é do CORPO e não do caminho: o mesmo
+  // `POST .../settlements` com o valor cheio e com o valor a menor é a mesma
+  // rota, o mesmo método e o mesmo `financeiro:quitar`.
+  //
+  // **Mesmo desenho de `venda:desconto-acima-do-teto`, inclusive na assimetria
+  // que importa:** a menor é 403 (depende de QUEM pede); ACIMA do saldo é 409 e
+  // não tem alçada nenhuma que libere, porque pagar mais do que se deve não é
+  // escolha de ninguém — é erro de digitação ou baixa duplicada.
+  'financeiro:quitacao-a-menor',
   // --- quem dá acesso a quem ---
   'colaboradores:gerenciar',
   // --- o que ninguém além do papel de sistema alcança (ver abaixo) ---
@@ -229,6 +265,7 @@ export type Permissao = (typeof PERMISSOES)[number]
 export const PERMISSOES_FINAS: readonly Permissao[] = [
   'venda:desconto-acima-do-teto',
   'venda:alterar-valor',
+  'financeiro:quitacao-a-menor',
 ]
 
 /**

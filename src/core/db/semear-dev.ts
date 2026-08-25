@@ -43,6 +43,11 @@ import {
 /** A mesma senha que o `ao-vivo.test.ts` do front usa por padrão. */
 const SENHA = process.env.CABINET_SENHA_DEV ?? 'senha-de-desenvolvimento'
 const EMAIL = process.env.CABINET_EMAIL_DEV ?? 'demo@vertz.dev'
+/**
+ * A pessoa do financeiro. E-mail próprio porque o papel é outro — ver
+ * `pessoaDoFinanceiro`: `operator-full` não alcança o módulo, por decisão.
+ */
+const EMAIL_FINANCEIRO = process.env.CABINET_EMAIL_FINANCEIRO_DEV ?? 'financeiro@vertz.dev'
 
 type Empresa = { id: string; code: string; nome: string }
 
@@ -59,6 +64,8 @@ export type Semeadura = {
   organizacaoId: string
   empresas: Empresa[]
   colaborador: { id: string; email: string; senha: string }
+  /** Papel custom com as três ações do módulo — o `operator-full` não as tem. */
+  financeiro: { id: string; email: string; senha: string }
   produtos: number
   parceiros: number
   /** Itens de `catalog_lookups`, e em quantos kinds — o resumo imprime os dois. */
@@ -75,6 +82,18 @@ export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
 
   const colaborador = await pessoa(pool)
   for (const emp of empresas) await vincular(pool, emp.id, colaborador.id)
+
+  // **A segunda pessoa, e ela existe por uma medição, não por simetria.** O
+  // colaborador acima é `operator-full`, e esse papel NÃO alcança o financeiro
+  // por decisão declarada em `permissoes.ts`: "Operação completa vende sem mexer
+  // no caixa da casa". Com uma pessoa só, as quinze telas do módulo respondem
+  // **403** no par local, e quem liga a tela conclui que o handler está quebrado
+  // — foi exatamente o que aconteceu na primeira medição desta fase.
+  //
+  // O papel dela é CUSTOM, montado por checkbox como o admin o montaria: é o
+  // caminho que a fase 2 dos papéis desenhou, e usá-lo aqui prova que ele
+  // funciona de ponta a ponta.
+  const financeiro = await pessoaDoFinanceiro(pool, empresas)
 
   await lookups(pool)
 
@@ -142,6 +161,7 @@ export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
     organizacaoId,
     empresas,
     colaborador: { ...colaborador, senha: SENHA },
+    financeiro: { ...financeiro, senha: SENHA },
     produtos: produtos.length,
     parceiros: 4,
     apoios: {
@@ -212,6 +232,67 @@ async function pessoa(pool: Pool): Promise<{ id: string; email: string }> {
     [EMAIL, 'Demonstração', await protegerSenha(SENHA)],
   )
   return { id: obrigatorio(rows[0]?.id, 'employee'), email: EMAIL }
+}
+
+/**
+ * A pessoa do FINANCEIRO — papel custom com as três ações do módulo.
+ *
+ * As três, e não duas: `financeiro:quitacao-a-menor` entra porque a tela de
+ * baixa a pede assim que o operador digita um valor menor que o saldo, e um par
+ * local que recusasse isso com 403 pareceria defeito. Quem quiser MEDIR a
+ * recusa monta outro papel — é um `DELETE` numa linha de
+ * `org_role_permissions`.
+ */
+async function pessoaDoFinanceiro(
+  pool: Pool,
+  empresas: Empresa[],
+): Promise<{ id: string; email: string }> {
+  const achada = await pool.query<{ id: string }>(
+    'SELECT id FROM employees WHERE lower(email) = lower($1)',
+    [EMAIL_FINANCEIRO],
+  )
+  const existente = achada.rows[0]?.id
+  if (existente) return { id: existente, email: EMAIL_FINANCEIRO }
+
+  const papel = await pool.query<{ id: string }>(
+    `INSERT INTO org_roles (slug, name, description, kind)
+     VALUES ('financeiro-dev', 'Financeiro', 'Lança, quita e concilia. Montado por checkbox.', 'custom')
+     ON CONFLICT (slug) DO UPDATE SET active = true
+     RETURNING id`,
+  )
+  const papelId = obrigatorio(papel.rows[0]?.id, 'org_role financeiro')
+  for (const permissao of [
+    'financeiro:editar',
+    'financeiro:quitar',
+    'financeiro:quitacao-a-menor',
+    // Ler parceiro é o que a tela de lançamento faz no combo de contraparte —
+    // e ela também PRECISA cadastrar quando o cliente é novo.
+    'parceiros:editar',
+  ]) {
+    await pool.query(
+      `INSERT INTO org_role_permissions (role_id, permission) VALUES ($1, $2)
+       ON CONFLICT (role_id, permission) DO NOTHING`,
+      [papelId, permissao],
+    )
+  }
+
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO employees (email, name, password_hash, must_change_password)
+     VALUES ($1, $2, $3, false) RETURNING id`,
+    [EMAIL_FINANCEIRO, 'Financeiro', await protegerSenha(SENHA)],
+  )
+  const id = obrigatorio(rows[0]?.id, 'employee financeiro')
+
+  for (const emp of empresas) {
+    await comEmpresa(pool, emp.id, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO employee_company (tenant_id, employee_id, role_id) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING`,
+        [emp.id, id, papelId],
+      )
+    })
+  }
+  return { id, email: EMAIL_FINANCEIRO }
 }
 
 async function vincular(pool: Pool, empresaId: string, colaboradorId: string): Promise<void> {
@@ -666,6 +747,7 @@ if (process.argv[1] === import.meta.filename) {
         '✓ banco de desenvolvimento semeado',
         `  empresas:    ${s.empresas.map((e) => `${e.code} (${e.nome})`).join(' · ')}`,
         `  colaborador: ${s.colaborador.email} / ${s.colaborador.senha}`,
+        `  financeiro:  ${s.financeiro.email} / ${s.financeiro.senha} (papel Financeiro)`,
         `  produtos:    ${s.produtos} × 2 variantes · parceiros: ${s.parceiros}`,
         // Impresso porque combo vazio no par local parece defeito de tela, e a
         // primeira pergunta de quem o vê tem de ter resposta AQUI.

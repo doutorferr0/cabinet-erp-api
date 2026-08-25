@@ -68,6 +68,7 @@ import { rotasDeEntrega } from '../src/modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../src/modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
+import { rotasDeFinanceiro } from '../src/modules/financeiro/rotas.ts'
 import { rotasDeObras } from '../src/modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../src/modules/orcamento/rotas.ts'
 import { rotasDePagamento } from '../src/modules/pagamento/rotas.ts'
@@ -81,6 +82,7 @@ import { rotasDeRelatorios } from '../src/modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../src/modules/saude/rotas.ts'
 import { rotasDeServicos } from '../src/modules/servicos/rotas.ts'
 import { rotasDeTarefas } from '../src/modules/tarefas/rotas.ts'
+import { rotasDeTesouraria } from '../src/modules/tesouraria/rotas.ts'
 import { rotasDeVendas } from '../src/modules/vendas/rotas.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
 
@@ -263,6 +265,8 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDeCompras(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
+      ...rotasDeFinanceiro(),
+      ...rotasDeTesouraria(),
     }),
   )
 }

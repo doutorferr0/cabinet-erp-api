@@ -168,6 +168,37 @@ export const TIPO = {
    * duvidar da quantidade.
    */
   entregaDeOutroPedido: 'urn:cabinet:erro:entrega-de-outro-pedido',
+  /**
+   * As CINCO do financeiro (`web#340`), e cada uma existe porque a tela faz
+   * coisa DIFERENTE com ela.
+   *
+   * `periodo-fechado` é a que a api#112 pediu por escrito e que ficou presa em
+   * `URN_PERIODO_FECHADO` da PR #126 esperando o contrato declará-la — a
+   * migração para cá é o que aquele ticket previu, palavra por palavra. Ela sai
+   * em TODA escrita de tesouraria cuja data caia no que já foi conferido: baixa,
+   * movimento manual e as duas pontas da transferência. Sem ela o fechamento
+   * seria carimbo decorativo.
+   *
+   * `titulo-com-baixa` recusa reescrever ou cancelar documento cujo dinheiro já
+   * andou; a saída da tela é estornar, e estorno não existe neste contrato.
+   * `parcela-ja-quitada` e `valor-acima-do-saldo` são as duas metades do mesmo
+   * `UPDATE` condicional da baixa, e separá-las é o que permite a tela dizer
+   * "esta já foi paga" em vez de "confira o valor".
+   * `movimento-ja-conciliado` distingue a segunda conferência da primeira: quase
+   * sempre é a tela desatualizada de OUTRA pessoa, e responder 200 esconderia
+   * que dois operadores conferiam o mesmo extrato.
+   *
+   * **`valor-acima-do-saldo` não tem alçada que libere, e a assimetria com
+   * `financeiro:quitacao-a-menor` é a decisão:** pagar MENOS é escolha comercial
+   * (o desconto que se negocia no balcão), e por isso é 403 de quem pede; pagar
+   * MAIS do que se deve não é escolha de ninguém — é erro de digitação ou baixa
+   * duplicada, e nenhum papel deve poder confirmá-lo.
+   */
+  periodoFechado: 'urn:cabinet:erro:periodo-fechado',
+  tituloComBaixa: 'urn:cabinet:erro:titulo-com-baixa',
+  parcelaJaQuitada: 'urn:cabinet:erro:parcela-ja-quitada',
+  valorAcimaDoSaldo: 'urn:cabinet:erro:valor-acima-do-saldo',
+  movimentoJaConciliado: 'urn:cabinet:erro:movimento-ja-conciliado',
   naoEncontrado: 'urn:cabinet:erro:nao-encontrado',
   senhaAtualInvalida: 'urn:cabinet:erro:senha-atual-invalida',
   senhaFraca: 'urn:cabinet:erro:senha-fraca',
@@ -226,6 +257,11 @@ export const TITULO_POR_TIPO: Record<Exclude<TipoDeProblema, typeof TIPO.generic
   [TIPO.entregaFechada]: 'Entrega fechada',
   [TIPO.entregaVazia]: 'Entrega vazia',
   [TIPO.entregaDeOutroPedido]: 'Entrega de outro pedido',
+  [TIPO.periodoFechado]: 'Período fechado',
+  [TIPO.tituloComBaixa]: 'Título com baixa',
+  [TIPO.parcelaJaQuitada]: 'Parcela já quitada',
+  [TIPO.valorAcimaDoSaldo]: 'Valor acima do saldo',
+  [TIPO.movimentoJaConciliado]: 'Movimento já conciliado',
   [TIPO.naoEncontrado]: 'Não encontrado',
   [TIPO.senhaAtualInvalida]: 'Senha atual não confere',
   [TIPO.senhaFraca]: 'Senha fraca',

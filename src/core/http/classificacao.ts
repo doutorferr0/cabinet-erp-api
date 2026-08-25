@@ -173,6 +173,37 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // derivada.
   ['/api/picking-queue', 'pedidos:editar'],
 
+  // --- o FINANCEIRO (web#340/api#112), e são DUAS colunas de propósito -------
+  //
+  // Lançar (`financeiro:editar`) e pagar (`financeiro:quitar`) são famílias
+  // separadas porque são trabalhos separados — a segregação que o contrato
+  // declara operação por operação. Quem cadastra a conta a pagar não devia ser
+  // quem manda o dinheiro embora: juntas na mesma pessoa, as duas fecham o ciclo
+  // sem ninguém conferindo no meio.
+  //
+  // **`/api/financial-installments` fica com `financeiro:quitar` e não com
+  // `financeiro:editar`, e a razão é que a única ESCRITA sob este prefixo é a
+  // baixa** (`/{id}/settlements`) — a parcela em si nasce e morre com o título,
+  // pelo `PUT` que substitui o documento inteiro. A LISTA continua aberta a quem
+  // tem vínculo, aqui como em todo o resto: esta coluna só governa escrita.
+  ['/api/financial-titles', 'financeiro:editar'],
+  ['/api/financial-installments', 'financeiro:quitar'],
+  ['/api/financial-settlements', 'financeiro:quitar'],
+  ['/api/cash-movements', 'financeiro:editar'],
+  ['/api/cash-transfers', 'financeiro:editar'],
+  // As TRÊS listas de apoio do módulo — o combo de destino do lançamento, da
+  // transferência e da baixa. **Nascem FECHADAS, e é a regra do bloco de baixo
+  // aplicada a elas**: hoje só têm GET, e o cadastro (banco, agência, conta,
+  // caixa, espécie) é o trilho `Tabelas → Financeiro`, que ainda não decidiu
+  // quem escreve. Declarar `financeiro:editar` aqui seria escolher por aquele
+  // trilho — o palpite que a api#176 já pagou uma vez.
+  //
+  // Fechada não fecha nada hoje: as três operações são leitura, e leitura nunca
+  // passa por esta coluna. Quem publicar a escrita abre a linha de propósito.
+  ['/api/bank-accounts', PERMISSAO_RESERVADA],
+  ['/api/cash-registers', PERMISSAO_RESERVADA],
+  ['/api/payment-modes', PERMISSAO_RESERVADA],
+
   // --- HERDADAS do `sync:contract`, e de trilhos que não são este ------------
   //
   // O contrato é cópia e não se escolhe aos pedaços: trazer a entrega trouxe

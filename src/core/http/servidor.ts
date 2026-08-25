@@ -31,6 +31,7 @@ import { rotasDeEntrega } from '../../modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../../modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../../modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../../modules/estoque/saldos.ts'
+import { rotasDeFinanceiro } from '../../modules/financeiro/rotas.ts'
 import { rotasDeObras } from '../../modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
 import { rotasDePagamento } from '../../modules/pagamento/rotas.ts'
@@ -44,6 +45,7 @@ import { rotasDeRelatorios } from '../../modules/relatorios/rotas.ts'
 import { rotasDeSaude } from '../../modules/saude/rotas.ts'
 import { rotasDeServicos } from '../../modules/servicos/rotas.ts'
 import { rotasDeTarefas } from '../../modules/tarefas/rotas.ts'
+import { rotasDeTesouraria } from '../../modules/tesouraria/rotas.ts'
 import { rotasDeVendas } from '../../modules/vendas/rotas.ts'
 import { auditoria } from '../auditoria/registro.ts'
 import { ArmazemDeSessaoPostgres, agendarColheitaDeSessoes } from '../auth/armazem-de-sessao.ts'
@@ -227,6 +229,8 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeAtividades(),
     ...rotasDeDashboard(),
     ...rotasDeRelatorios(),
+    ...rotasDeFinanceiro(),
+    ...rotasDeTesouraria(),
   }
 
   await app.register(openapiGlue, {

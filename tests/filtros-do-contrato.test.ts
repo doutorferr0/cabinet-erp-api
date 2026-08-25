@@ -635,7 +635,13 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // `src/modules/entrega/consulta.ts`, que é o trabalho que esta trava
       // existe para forçar — e `tests/ordenaveis-do-contrato.test.ts` guarda a
       // igualdade das duas whitelists contra o contrato, por operação.
-    ).toBe(45)
+      //
+      // 45 -> 51 com a FASE B do G7 (web#340), e as SEIS são deste trilho:
+      // títulos, parcelas, extrato, contas bancárias, caixas e modos de
+      // pagamento. As seis foram conferidas campo a campo contra as constantes
+      // de `financeiro/consulta.ts` e `tesouraria/consulta.ts`, e é
+      // `ordenaveis-do-contrato.test.ts` quem guarda a igualdade por operação.
+    ).toBe(51)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -678,6 +684,9 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetStockValuationReport',
       'GetSupplierMovementReport',
       'ListActivities',
+      'ListBankAccounts',
+      'ListCashMovements',
+      'ListCashRegisters',
       'ListCatalogLookups',
       'ListCommissionClosingEntries',
       'ListCommissionClosings',
@@ -688,6 +697,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListDeliveries',
       'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListFinancialInstallments',
+      'ListFinancialTitles',
       'ListGoodsReceipts',
       'ListOrderParticipants',
       'ListOrderProfessionalHistory',
@@ -695,6 +706,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartnerCommissionTiers',
       'ListPartnerContacts',
       'ListPartners',
+      'ListPaymentModes',
       'ListPaymentTerms',
       'ListPickingQueue',
       'ListPriceIndexes',
@@ -764,7 +776,17 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
         ).toBe(400)
       }
     }
-  }, 180_000)
+    // **O teto sobe com o contrato, e o crescimento é QUADRÁTICO.** A sonda faz
+    // uma requisição por (listagem servida × campo alheio), e as duas metades
+    // crescem juntas: a FASE B do G7 levou 45 listagens para 51 e o universo de
+    // campos junto, o que passou de ~5.000 requisições para ~6.600 e estourou os
+    // 180s numa máquina carregada.
+    //
+    // Subir o teto é a resposta certa aqui e não maquiagem: o que este caso mede
+    // é COBERTURA, e amostrar para caber no tempo trocaria uma guarda exaustiva
+    // por uma que passa sem olhar. Se ele voltar a estourar, o caminho é dividir
+    // a varredura por arquivo — não reduzir o que ela varre.
+  }, 420_000)
 
   it('7. as allowlists não envelhecem caladas', async () => {
     // Duas formas de virarem cobertura de mentira, e as duas são silenciosas.

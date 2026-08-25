@@ -250,6 +250,109 @@ export async function gerarContaAPagarDoRecebimento(
   })
 }
 
+/** Uma parcela DITADA pelo corpo — ordinal, vencimento e valor vêm de fora. */
+export type ParcelaPedida = {
+  readonly sequence: number
+  readonly dueDate: string
+  readonly amountCents: number
+  readonly paymentModeId?: string | null
+  readonly documentNumber?: string | null
+}
+
+/**
+ * O título com as parcelas que o CLIENTE mandou — o caminho de
+ * `POST /api/financial-titles`.
+ *
+ * **Por que não é `criarTitulo` com um parâmetro a mais.** Aquela função PLANEJA
+ * as parcelas a partir da condição de pagamento (`planejarParcelas`), e é isso
+ * que ela sabe fazer: o pedido de venda e o recebimento de mercadoria chegam com
+ * um total e uma condição, e as parcelas são consequência. Aqui é o contrário —
+ * a tela do lançamento manual desenha a grade de vencimentos, e o total é a SOMA
+ * delas. Um `if` no meio da outra função faria as duas ideias competirem pelo
+ * mesmo corpo, e a pergunta "quem manda, a condição ou a grade?" ficaria sem
+ * resposta escrita.
+ *
+ * `payment_term_id` continua sendo gravado quando informado, e isso não é
+ * contradição: ele é a condição que ORIGINOU a grade na tela, guardada como
+ * referência do documento. Quem calcula não é ele.
+ */
+export async function criarTituloComParcelas(
+  cliente: PoolClient,
+  empresaId: string,
+  dados: Omit<DadosDoTitulo, 'totalCents'> & { readonly parcelas: readonly ParcelaPedida[] },
+): Promise<TituloCriado> {
+  const totalCents = dados.parcelas.reduce((soma, p) => soma + p.amountCents, 0)
+  const sequencia =
+    dados.direction === 'payable'
+      ? 'financial_payable_number_seq'
+      : 'financial_receivable_number_seq'
+
+  const { rows } = await cliente.query<{ id: string; number: string }>(
+    `INSERT INTO financial_titles
+       (tenant_id, direction, number, document_number, partner_id, partner_name,
+        document_type_id, chart_account_id, cost_center_id, payment_term_id,
+        source_type, source_id, issued_at, competence_month, total_cents, notes)
+     VALUES ($1, $2, nextval('${sequencia}'), $3, $4, $5,
+             $6, $7, $8, $9,
+             $10, $11, $12, $13, $14, $15)
+     RETURNING id, number`,
+    [
+      empresaId,
+      dados.direction,
+      dados.documentNumber ?? null,
+      dados.partnerId,
+      dados.partnerName,
+      dados.documentTypeId ?? null,
+      dados.chartAccountId ?? null,
+      dados.costCenterId ?? null,
+      dados.paymentTermId ?? null,
+      dados.origem.tipo,
+      dados.origem.tipo === 'manual' ? null : dados.origem.documento,
+      dados.issuedAt,
+      dados.competenceMonth ?? null,
+      totalCents,
+      dados.notes ?? null,
+    ],
+  )
+  const titulo = rows[0]
+  if (titulo === undefined) throw new Error('INSERT do título não devolveu linha')
+
+  const parcelas: ParcelaCriada[] = []
+  for (const parcela of dados.parcelas) {
+    const inserida = await cliente.query<{ id: string }>(
+      `INSERT INTO financial_installments
+         (tenant_id, title_id, sequence, due_date, amount_cents, payment_mode_id, document_number)
+       VALUES ($1, $2, $3, $4::date, $5, $6, $7)
+       RETURNING id`,
+      [
+        empresaId,
+        titulo.id,
+        parcela.sequence,
+        parcela.dueDate,
+        parcela.amountCents,
+        parcela.paymentModeId ?? dados.paymentModeId ?? null,
+        parcela.documentNumber ?? null,
+      ],
+    )
+    const id = inserida.rows[0]?.id
+    if (id === undefined) throw new Error('INSERT da parcela não devolveu linha')
+    parcelas.push({
+      id,
+      sequence: parcela.sequence,
+      dueDate: parcela.dueDate,
+      amountCents: parcela.amountCents,
+    })
+  }
+
+  return {
+    id: titulo.id,
+    number: String(titulo.number),
+    direction: dados.direction,
+    totalCents,
+    parcelas,
+  }
+}
+
 /** O lançamento avulso: sem documento atrás, e é o operador quem sabe. */
 export async function lancarTituloManual(
   cliente: PoolClient,

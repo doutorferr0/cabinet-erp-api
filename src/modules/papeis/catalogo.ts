@@ -99,6 +99,21 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Alterar o valor do produto na venda',
     descricao: 'Vender por preço diferente do de tabela da empresa. Fica registrado.',
   },
+  'financeiro:editar': {
+    label: 'Lançar no financeiro',
+    descricao:
+      'Contas a pagar e a receber, movimento de caixa e banco, transferência entre contas e conciliação.',
+  },
+  'financeiro:quitar': {
+    label: 'Quitar contas',
+    descricao:
+      'Dar baixa em parcela, avulsa ou em lote. Separada de lançar: quem cadastra a conta não precisa ser quem paga.',
+  },
+  'financeiro:quitacao-a-menor': {
+    label: 'Quitar por valor menor que o vencimento',
+    descricao:
+      'Abater menos que o saldo da parcela e encerrar a diferença. Sem ela, a baixa a menor é recusada.',
+  },
   'colaboradores:gerenciar': {
     label: 'Gerenciar colaboradores e papéis',
     descricao: 'Quem dá acesso a quem — inclui criar e alterar papéis.',

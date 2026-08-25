@@ -109,9 +109,21 @@ type Excecao = {
 }
 
 /**
- * As sete linhas de `SisPermissaoEspecial` (259 concessões na base do legado).
+ * As linhas de `SisPermissaoEspecial` (259 concessões na base do legado).
  *
- * Duas entregues, cinco esperando caminho. A ordem é a do legado.
+ * **Eram SETE, e são OITO desde a fase B do G7** — e a diferença não é uma linha
+ * nova do legado, é o escopo deste inventário abrindo. As sete primeiras são as
+ * exceções da VENDA, mapeadas pelo trilho que as encontrou; a oitava é a nº 45,
+ * do FINANCEIRO (`PERMITIR QUITAÇÃO COM VALOR A MENOS QUE O VALOR DO
+ * VENCIMENTO`), e ela entrou aqui porque a guarda do fim deste bloco a exigiu:
+ * fina no catálogo que este inventário desconhecesse reprova nomeando.
+ *
+ * Foi a guarda funcionando como desenhada — "toda regra furada tem origem; se a
+ * origem não é `SisPermissaoEspecial`, diga qual é, aqui". Neste caso a origem
+ * ERA, e o que faltava era a linha.
+ *
+ * Três entregues, cinco esperando caminho. A ordem é a do legado, com o
+ * financeiro no fim por ter chegado depois.
  */
 const EXCECOES: readonly Excecao[] = [
   {
@@ -176,6 +188,18 @@ const EXCECOES: readonly Excecao[] = [
     motivo:
       'Nao ha rota que quite titulo a partir do documento de venda. As migracoes de tesouraria e titulos (0065, 0070, 0071) criaram a fundacao, mas o atalho "quitar pela venda" e outro caminho, e ele nao esta publicado.',
   },
+  {
+    legado: 'permitir quitacao com valor a menos que o valor do vencimento (nº 45)',
+    estado: 'entregue',
+    permissao: 'financeiro:quitacao-a-menor',
+    // A sonda aponta o CAMPO que a exceção fura, como as duas da venda: o valor
+    // abatido na baixa. Enquanto ele existir no contrato, a exceção tem o que
+    // recusar — e no dia em que sumir, este caso fica vermelho pedindo a
+    // decisão em vez de deixar a permissão virar fantasia de catálogo.
+    sonda: { escopo: /^Settlement/, campo: /^amountCents$/ },
+    motivo:
+      'Entregue na fase B do G7 (api#112): `exigirAlcadaParaQuitarAMenor` recusa com 403 `urn:cabinet:erro:papel-insuficiente` e audita como `override` quem tem o poder. E a PRIMEIRA fina que nao e de venda. Coberta por `tests/permissoes-especiais.test.ts`.',
+  },
 ]
 
 // --- a varredura -------------------------------------------------------------
@@ -226,11 +250,14 @@ function sondar(excecao: Excecao): string[] {
 
 // --- 0. o inventário se sustenta ---------------------------------------------
 
-describe('0. o inventário cobre as sete de `SisPermissaoEspecial`', () => {
-  it('são sete linhas, e nenhuma permissão se repete', () => {
-    expect(EXCECOES).toHaveLength(7)
+describe('0. o inventário cobre as oito de `SisPermissaoEspecial`', () => {
+  it('são oito linhas, e nenhuma permissão se repete', () => {
+    // 7 -> 8 na fase B do G7: a nº 45 (`financeiro:quitacao-a-menor`) é a
+    // primeira exceção do legado que não é de venda, e entrou porque a guarda
+    // do bloco 1 a exigiu. Ver o cabeçalho de `EXCECOES`.
+    expect(EXCECOES).toHaveLength(8)
     const nomes = EXCECOES.map((e) => e.permissao)
-    expect(new Set(nomes).size).toBe(7)
+    expect(new Set(nomes).size).toBe(8)
   })
 
   it('toda exceção carrega motivo de verdade, e não enfeite', () => {
@@ -250,8 +277,9 @@ describe('0. o inventário cobre as sete de `SisPermissaoEspecial`', () => {
 describe('1. o que o inventário chama de `entregue`, o catálogo confirma', () => {
   const entregues = EXCECOES.filter((e) => e.estado === 'entregue')
 
-  it('são exatamente as duas da fase 1', () => {
+  it('são as duas da fase 1 mais a do financeiro', () => {
     expect(entregues.map((e) => e.permissao).sort()).toEqual([
+      'financeiro:quitacao-a-menor',
       'venda:alterar-valor',
       'venda:desconto-acima-do-teto',
     ])

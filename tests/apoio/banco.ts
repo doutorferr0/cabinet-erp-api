@@ -113,6 +113,10 @@ export type FinanceiroSemeado = {
   /** Conta analítica, filha da raiz — é a que recebe lançamento. */
   conta: string
   centroDeCusto: string
+  /** Conta bancária ATIVA da empresa — o destino de toda baixa e transferência. */
+  contaBancaria: string
+  /** Caixa ATIVO da empresa. Existe para a transferência ter as duas espécies. */
+  caixa: string
   /** Condição 30/60/90, três linhas de 1/3 cada. */
   condicao: string
   /** Um título a receber de R$ 1.000,00, já com as 3 parcelas. */
@@ -464,6 +468,8 @@ const SEM_FINANCEIRO: FinanceiroSemeado = {
   contaPai: '',
   conta: '',
   centroDeCusto: '',
+  contaBancaria: '',
+  caixa: '',
   condicao: '',
   titulo: '',
   parcelas: [],
@@ -533,6 +539,43 @@ async function semearFinanceiro(
       'cost_center',
     )
 
+    // **A conta bancária e o caixa, e eles não são enfeite de cenário.** Desde a
+    // api#112 fase B o destino é OBRIGATÓRIO na baixa: ela grava o
+    // `cash_movement` na mesma transação, e sem uma conta viva não há baixa
+    // nenhuma a medir. As duas espécies porque a transferência tem quatro
+    // direções, e só com banco E caixa dá para exercitar mais de uma.
+    //
+    // `banks` e `bank_branches` são da ORGANIZAÇÃO (sem `tenant_id`), então o
+    // código leva o sufixo para não colidir entre execuções — e são criadas uma
+    // vez por empresa de propósito: duas agências do mesmo banco é o caso real, e
+    // deixa o `JOIN` da listagem com mais de uma linha para ordenar.
+    const banco = await um(
+      `INSERT INTO banks (code, name) VALUES ($1, 'Banco de Teste') RETURNING id`,
+      // `banks.code` é `varchar(8)` e o UNIQUE é GLOBAL (a tabela é da
+      // organização, sem `tenant_id`): o id da empresa é o que distingue as duas
+      // sementes, e o sufixo sozinho colidiria entre elas.
+      [empresa.slice(0, 8)],
+      'bank',
+    )
+    const agencia = await um(
+      `INSERT INTO bank_branches (bank_id, number, name)
+       VALUES ($1, $2, 'Agência Central') RETURNING id`,
+      [banco, empresa.slice(0, 10)],
+      'bank_branch',
+    )
+    const contaBancaria = await um(
+      `INSERT INTO bank_accounts (tenant_id, branch_id, number, digit, name)
+       VALUES ($1, $2, $3, '0', 'Conta Movimento') RETURNING id`,
+      [empresa, agencia, empresa.slice(0, 20)],
+      'bank_account',
+    )
+    const caixa = await um(
+      `INSERT INTO cash_registers (tenant_id, code, name)
+       VALUES ($1, $2, 'Caixa Loja') RETURNING id`,
+      [empresa, `CX-${sufixo}`],
+      'cash_register',
+    )
+
     // 30/60/90 em três terços. Os percentuais somam exatamente 1000000 — e a
     // soma dos valores NÃO fecha por divisão, que é o caso interessante: o resto
     // vai na última parcela.
@@ -595,6 +638,8 @@ async function semearFinanceiro(
       contaPai,
       conta,
       centroDeCusto,
+      contaBancaria,
+      caixa,
       condicao,
       titulo,
       parcelas: parcelas.map((linha) => linha.id),

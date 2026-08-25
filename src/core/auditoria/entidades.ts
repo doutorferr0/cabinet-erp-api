@@ -119,8 +119,48 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/partners/:partnerId/contacts', 'partner_contacts'],
   ['/api/products/:productId/variants', 'product_variants'],
   ['/api/variants/:variantId/stock-movements', 'stock_movements'],
+  // As TRÊS do financeiro que precisam de linha própria, e cada uma pelo motivo
+  // que este arquivo existe para tratar:
+  //
+  //   `/settlements` mora na família da PARCELA e escreve em
+  //   `financial_settlements` — herdando, o rastro da baixa diria
+  //   `financial_installments`, que é a linha que ela AMORTIZA, não a que ela
+  //   cria. E o verbo derivado (`create`) está certo aqui, ao contrário do
+  //   `/cancel` logo abaixo.
+  //
+  //   `/cancel` derivaria `create` do método POST — o mesmo defeito que
+  //   `POST /api/quotes/{id}/cancel` já paga com `auditar(req, …)` no handler.
+  //   A TABELA está certa por herança; o verbo é que mente, e quem o corrige é o
+  //   handler.
+  //
+  //   `/reconcile` é `UPDATE` em `cash_movements` e a herança daria a tabela
+  //   certa — a linha existe porque caminho com trecho fixo depois do parâmetro
+  //   exige linha PRÓPRIA neste repositório. Herdar do pai em silêncio é
+  //   indistinguível de esquecer, e foi assim que uma conversão passou verde
+  //   gravando na tabela errada.
+  ['/api/financial-installments/:id/settlements', 'financial_settlements'],
+  // `/batch` é caminho de AÇÃO, e a guarda exige linha própria por isso — mesmo
+  // que a herança desse a mesma tabela. Um dia em que o lote passasse a gravar
+  // noutro lugar, a linha herdada continuaria calada.
+  ['/api/financial-settlements/batch', 'financial_settlements'],
+  ['/api/financial-titles/:id/cancel', 'financial_titles'],
+  ['/api/cash-movements/:id/reconcile', 'cash_movements'],
 
   // --- as famílias, uma linha cada -------------------------------------------
+  ['/api/bank-accounts', 'bank_accounts'],
+  ['/api/cash-movements', 'cash_movements'],
+  ['/api/cash-registers', 'cash_registers'],
+  ['/api/cash-transfers', 'cash_transfers'],
+  // O LOTE grava N linhas de `financial_settlements`, e o rastro é UM. É o
+  // desenho da auditoria deste repositório: o `payload` carrega operação,
+  // método, caminho, status e IDENTIFICADORES — não conteúdo —, e o
+  // identificador de um lote é o `batchId`, que amarra as N. Uma linha por baixa
+  // exigiria o handler emitir rastro à mão, que é a segunda autoridade que o
+  // CLAUDE.md proíbe.
+  ['/api/financial-settlements', 'financial_settlements'],
+  ['/api/financial-installments', 'financial_installments'],
+  ['/api/financial-titles', 'financial_titles'],
+  ['/api/payment-modes', 'payment_modes'],
   ['/api/activities', 'activities'],
   ['/api/catalog-lookups', 'catalog_lookups'],
   ['/api/crm/lost-reasons', 'crm_lost_reasons'],
