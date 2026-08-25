@@ -88,6 +88,10 @@ const ROTULO: Record<Permissao, Rotulo> = {
     label: 'Configurar impressos',
     descricao: 'O título do orçamento, as cláusulas comerciais e as medidas de etiqueta.',
   },
+  'orcamento:imprimir': {
+    label: 'Imprimir orçamento',
+    descricao: 'Gerar o PDF que vai assinado para o cliente. É ação, não leitura.',
+  },
   'lookups:gerenciar': {
     label: 'Gerenciar listas de apoio',
     descricao: 'Os combos das telas. O nome errado reaparece em todas as empresas.',

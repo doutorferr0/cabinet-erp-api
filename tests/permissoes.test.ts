@@ -24,11 +24,14 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   PERMISSAO_RESERVADA,
   PERMISSOES,
+  PERMISSOES_DE_ACAO,
   PERMISSOES_FINAS,
   type Permissao,
   type Poder,
@@ -72,11 +75,46 @@ function permissoesSemDono(
 describe('0. o catálogo e a matriz se cobrem', () => {
   it('toda permissão do catálogo é exigida por alguma família de caminho', () => {
     expect(
-      permissoesSemDono(PERMISSOES, MATRIZ, PERMISSOES_FINAS),
+      permissoesSemDono(PERMISSOES, MATRIZ, [
+        ...PERMISSOES_FINAS,
+        ...PERMISSOES_DE_ACAO.map((a) => a.permissao),
+      ]),
       'Permissão declarada no catálogo que nenhum caminho exige. Ela aparece como checkbox na ' +
         'tela de papéis e desmarcá-la não muda nada — quem a desmarcou fica achando que fechou ' +
         'alguma coisa. Permissão nasce JUNTO do código que a exige: ou entra a linha na matriz ' +
         'de `classificacao.ts`, ou a permissão sai do catálogo.',
+    ).toEqual([])
+  })
+
+  it('toda permissão de AÇÃO tem bateria que mede a recusa', () => {
+    // A folga dada acima tem preço, e é este caso. Sem ele, acrescentar um nome
+    // a `PERMISSOES_DE_ACAO` bastaria para tirar a permissão da régua do
+    // catálogo sem escrever enforcement nenhum — o mesmo buraco que
+    // `PERMISSOES_FINAS` teve de tapar com `tests/permissoes-especiais.test.ts`.
+    //
+    // A conferência é sobre o ARQUIVO porque a bateria de cada uma vive no
+    // módulo dela: impressão mede em `tests/impressao.test.ts`, junto do PDF
+    // que a rota devolve, e não faria sentido reimplementar a sonda aqui.
+    const semMedicao: string[] = []
+    for (const acao of PERMISSOES_DE_ACAO) {
+      const caminho = path.resolve(import.meta.dirname, '..', acao.bateria)
+      if (!existsSync(caminho)) {
+        semMedicao.push(`${acao.permissao}: a bateria ${acao.bateria} não existe`)
+        continue
+      }
+      const conteudo = readFileSync(caminho, 'utf8')
+      if (!conteudo.includes(acao.permissao)) {
+        semMedicao.push(`${acao.permissao}: ${acao.bateria} não cita a permissão`)
+      }
+      if (!conteudo.includes('403')) {
+        semMedicao.push(`${acao.permissao}: ${acao.bateria} não afirma 403 em lugar nenhum`)
+      }
+    }
+    expect(
+      semMedicao,
+      'Permissão de AÇÃO sem cenário que meça a recusa. Ou a bateria declarada em ' +
+        '`PERMISSOES_DE_ACAO` mede o 403, ou a permissão sai da lista e volta para a régua ' +
+        'por caminho.',
     ).toEqual([])
   })
 

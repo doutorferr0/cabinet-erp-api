@@ -32,6 +32,7 @@ import { rotasDeEntrega } from '../../modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../../modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../../modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../../modules/estoque/saldos.ts'
+import { rotasDeImpressao } from '../../modules/impressao/rotas.ts'
 import { rotasDeObras } from '../../modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../../modules/orcamento/rotas.ts'
 import { rotasDePagamento } from '../../modules/pagamento/rotas.ts'
@@ -49,6 +50,7 @@ import { rotasDeVendas } from '../../modules/vendas/rotas.ts'
 import { auditoria } from '../auditoria/registro.ts'
 import { ArmazemDeSessaoPostgres, agendarColheitaDeSessoes } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
+import { pararMotor } from '../impressao/motor.ts'
 import { borda } from './borda.ts'
 import { corpoDoProblema, ErroHttp, naoImplementado } from './problema.ts'
 import './tipos.ts'
@@ -190,8 +192,12 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     intervaloMs: opcoes.intervaloDaColheitaMs,
     aoFalhar: (erro) => app.log.error({ err: erro }, 'varredura de sessões vencidas falhou'),
   })
-  app.addHook('onClose', () => {
+  app.addHook('onClose', async () => {
     colheita.parar()
+    // O Chromium do motor de impressão é UM processo, reusado entre requests
+    // (`src/core/impressao/motor.ts`). Sem fechá-lo aqui, o processo do Node não
+    // sai — e em teste isso vira suíte que termina e não devolve o terminal.
+    await pararMotor()
   })
 
   // A auditoria só decora o request e captura o id da resposta; quem escreve é a
@@ -215,6 +221,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeParceiros(),
     ...rotasDeObras(),
     ...rotasDePagamento(),
+    ...rotasDeImpressao(),
     ...rotasDeOrcamento(),
     ...rotasDeTarefas(),
     ...rotasDeCrm(),

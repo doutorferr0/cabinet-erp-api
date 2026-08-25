@@ -119,7 +119,20 @@ export async function gravarRastros(
   // registrar tentativa recusada aqui encheria o log append-only de coisas que
   // não aconteceram — quem quiser tentativas tem o log de acesso, que expira.
   if (status >= 400) return 0
-  if (SO_LEITURA.has(req.method)) return 0
+  // Leitura não gera rastro DERIVADO — quem tem vínculo lê, e ler não muda nada.
+  // Mas leitura com rastro EXPLÍCITO grava, e a distinção é a decisão do user de
+  // 2026-08-24 (ADR-014 §6.2): **imprimir não é ler.**
+  //
+  // No legado, `SisPermissao` tem cinco ações e `Consultar` e `Imprimir` são
+  // duas delas, separadas, em 875 linhas de permissão real. Ver na tela é olhar;
+  // imprimir produz o papel que sai da empresa e vai assinado para a mão do
+  // cliente, e "quem imprimiu a via, e quando" é pergunta de negócio.
+  //
+  // A condição é sobre o rastro, não sobre o caminho: quem quiser que um GET
+  // deixe rastro chama `auditar(req, ...)` no handler, como
+  // `PrintQuote` faz. Nenhuma outra leitura muda de comportamento, porque
+  // nenhuma outra chama.
+  if (SO_LEITURA.has(req.method) && (req.rastros?.length ?? 0) === 0) return 0
 
   const empresa = req.empresaAtiva
   const ator = req.session?.employeeId
