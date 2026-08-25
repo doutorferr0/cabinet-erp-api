@@ -225,6 +225,16 @@ test('GUARDA VERMELHA: a conferência do profissional cobra a coluna IE/RG', () 
   )
 })
 
+test('a queixa é UMA por coluna, mesmo quando ela tem dois papéis', () => {
+  // `For_Nome` é tratada à parte (segunda fonte de `legal_name`) E mapeada para
+  // `trade_name`. Duas linhas sobre o mesmo campo ausente fazem quem lê procurar
+  // dois problemas onde há um.
+  const colunas = lerFornecedores().colunas.filter((c) => c !== 'For_Nome')
+  const problemas = conferirDump(colunas, PERFIL_FORNECEDOR)
+  assert.equal(problemas.length, 1)
+  assert.match(problemas[0]?.queixa ?? '', /à parte e mapeada para `trade_name`/)
+})
+
 test('coluna A MAIS não reprova — vira DESCONHECIDA no relatório', () => {
   const { cabecalho, linhas } = amostra(AMOSTRA_FORNECEDOR)
   const caminho = arquivo(

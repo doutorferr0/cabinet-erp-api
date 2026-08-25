@@ -188,15 +188,20 @@ export function conferirDump(colunas: readonly string[], perfil: PerfilDeMapa): 
     ...(perfil.colunaIeRg ? [perfil.colunaIeRg] : []),
     ...(perfil.conferenciaDeAtivo ? [perfil.conferenciaDeAtivo.coluna] : []),
   ]
-  for (const coluna of aParte) {
-    if (!presentes.has(coluna)) {
-      problemas.push({ coluna, queixa: 'o ETL trata esta coluna à parte e o dump não a tem' })
-    }
+  // Uma queixa por COLUNA, com os papéis dela juntos. Uma coluna pode ter os
+  // dois: `For_Nome` é tratada à parte (segunda fonte de `legal_name`) E mapeada
+  // para `trade_name`. Duas linhas sobre o mesmo campo ausente fazem o leitor
+  // procurar dois problemas onde há um.
+  const papeis = new Map<string, string[]>()
+  const anotar = (coluna: string, papel: string) => {
+    if (presentes.has(coluna)) return
+    papeis.set(coluna, [...(papeis.get(coluna) ?? []), papel])
   }
-  for (const [coluna, campo] of perfil.mapa) {
-    if (!presentes.has(coluna)) {
-      problemas.push({ coluna, queixa: `mapeada para \`${campo.destino}\`, e o dump não a tem` })
-    }
+  for (const coluna of aParte) anotar(coluna, 'o ETL a trata à parte')
+  for (const [coluna, campo] of perfil.mapa) anotar(coluna, `mapeada para \`${campo.destino}\``)
+
+  for (const [coluna, quais] of papeis) {
+    problemas.push({ coluna, queixa: `${quais.join(' e ')}, e o dump não a tem` })
   }
   return problemas
 }
