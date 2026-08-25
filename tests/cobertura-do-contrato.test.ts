@@ -59,6 +59,7 @@ import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { rotasDeAtividades } from '../src/modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../src/modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../src/modules/catalogo/rotas.ts'
+import { rotasDeCompras } from '../src/modules/compras/rotas.ts'
 import { rotasDeOportunidades } from '../src/modules/crm/oportunidades.ts'
 import { rotasDePerdas } from '../src/modules/crm/perdas.ts'
 import { rotasDeCrm } from '../src/modules/crm/rotas.ts'
@@ -86,8 +87,10 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
 /**
  * As operações que este servidor AINDA NÃO implementa, de propósito e com dono.
  *
- * A lista contém apenas dívidas nomeadas de serviço, ciclo do documento e
- * compras. Ela deve **encolher, nunca crescer em silêncio**. Nome só entra aqui
+ * A lista contém apenas dívidas nomeadas — hoje as de recebimento, comissões e
+ * perfil de custo, herdadas pelo `sync:contract` da FASE A do G4. **As 14 de
+ * COMPRAS saíram na api#162**, que lhes deu handler.
+ * Ela deve **encolher, nunca crescer em silêncio**. Nome só entra aqui
  * com o porquê e o número da issue no commit que o acrescenta — a lista existe
  * para tornar a dívida NOMEADA, não para calar a guarda.
  *
@@ -101,22 +104,6 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * nesta varredura. Operação publicada e sem handler é sempre dívida.
  */
 const AINDA_SEM_HANDLER: readonly string[] = [
-  // COMPRAS, publicadas pela web#316. A fundação de dados da api#129 está nesta
-  // branch; os handlers são a etapa seguinte e permanecem 501, nomeados aqui.
-  'ListPurchaseRequests',
-  'CreatePurchaseRequest',
-  'GetPurchaseRequest',
-  'UpdatePurchaseRequest',
-  'CancelPurchaseRequest',
-  'ListPurchaseOrders',
-  'CreatePurchaseOrder',
-  'GetPurchaseOrder',
-  'UpdatePurchaseOrder',
-  'SendPurchaseOrder',
-  'ReschedulePurchaseOrder',
-  'CancelPurchaseOrder',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
   // COMISSÕES (web#337) e PERFIL DE CUSTO (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4. O contrato é cópia e não se escolhe aos
   // pedaços: trazer a entrega trouxe as duas famílias junto. Nenhuma tem
@@ -273,6 +260,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePlanner(),
       ...rotasDeVendas(),
       ...rotasDeEntrega(),
+      ...rotasDeCompras(),
       ...rotasDeAtividades(),
       ...rotasDeDashboard(),
     }),

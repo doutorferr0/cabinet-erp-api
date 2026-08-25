@@ -350,18 +350,16 @@ async function sondar(listagem: Listagem, consulta: string) {
  *
  * Quem tem handler continua sendo cobrado por tudo. Esta lista é a mesma dívida
  * que `cobertura-do-contrato.test.ts` e `inventario-de-501.test.ts` já nomeiam,
- * com o mesmo dono: o trilho de COMPRAS (web#316), sem issue aberta no api ainda.
+ * com os mesmos donos: comissões (web#337), perfil de custo (web#335) e
+ * recebimento (web#343). **As quatro listagens de COMPRAS estavam aqui e saíram
+ * na api#162** — ganharam handler e `MapaDeCampos`, e passaram a ser cobradas
+ * como qualquer outra.
  * **As três de SERVIÇO estavam aqui e saíram** — a api#101 lhes deu handler, e o
  * caso 7 é quem cobrou a remoção da linha.
  *
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
-  // COMPRAS (web#316/api#129): fundação presente, handlers ainda em 501.
-  'ListPurchaseRequests',
-  'ListPurchaseOrders',
-  'GetPurchaseArrivalForecast',
-  'GetPurchaseStockReplenishment',
   // Comissões (web#337) e perfil de custo (web#335), herdadas pelo
   // `sync:contract` da FASE A do G4: sem módulo no api, todas em 501. A
   // sonda não distingue "recusou certo" de "não existe" num 501, e é por
@@ -667,6 +665,10 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetCommissionEarnings',
       'GetProductsSoldReport',
       'GetProfessionalRankingReport',
+      // COMPRAS (G2), publicadas pela `web#316`. Ganharam handler na api#162 e
+      // saíram de `SEM_HANDLER_AINDA`; continuam aqui porque continuam
+      // DECLARANDO whitelist de `sortBy` — esta lista conta quem declara, não
+      // quem falta.
       'GetPurchaseArrivalForecast',
       'GetPurchaseStockReplenishment',
       'GetQuoteVsStockReport',
