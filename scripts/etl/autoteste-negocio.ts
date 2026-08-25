@@ -406,7 +406,22 @@ test('o vínculo vence o documento no desempate', () => {
   const sql = gerarSqlDeClientes(parceiros, CABECALHO)
   const bloco = sql.slice(sql.indexOf('-- Cli_Codigo 1 '), sql.indexOf('-- Cli_Codigo 2 '))
   assert.ok(bloco.indexOf('partner_tenant pt') < bloco.indexOf('FROM partners p'))
-  assert.match(bloco, /ORDER BY ordem\n {2}LIMIT 1/)
+  // `, id` entrou com a fase 4: sem critério de desempate estável, duas linhas
+  // de mesmo `code` fariam a escolha mudar entre execuções.
+  assert.match(bloco, /ORDER BY ordem, id\n {2}LIMIT 1/)
+})
+
+test('a primeira porta exige o PAPEL — `code` é um espaço de nomes só', () => {
+  // Acrescentado pela fase 4. O legado tem três numerações independentes
+  // (`Cli_Codigo`, `For_codigo`, `Ind_codigo`) e `partner_tenant.code` é UMA
+  // coluna: sem este recorte, a segunda execução do cliente casava com o vínculo
+  // de um FORNECEDOR de mesmo número e lhe dava `is_customer`. Medido contra
+  // Postgres real — ver o cabeçalho de `sql-clientes.ts`.
+  const { parceiros } = traduzirAmostra()
+  const sql = gerarSqlDeClientes(parceiros, CABECALHO)
+  assert.match(sql, /JOIN partners pp ON pp\.id = pt\.partner_id/)
+  assert.match(sql, /AND pp\.is_customer/)
+  assert.ok(!sql.includes('AND pp.is_supplier'), 'a carga de cliente não fala de fornecedor')
 })
 
 test('aspa simples no nome é dobrada, não removida', () => {

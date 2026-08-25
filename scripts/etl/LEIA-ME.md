@@ -37,10 +37,26 @@ node scripts/etl/precos.ts --empresa VERTZ --aplicar
 node scripts/etl/autoteste-precos.ts                    # a bateria da fase 3
 ```
 
-Ela depende do cadastro de FORNECEDOR, que ainda não existe: `for_codigo` é
+Ela depende do cadastro de FORNECEDOR, que a **fase 4** trouxe: `for_codigo` é
 procurado em `partner_tenant.code` com `partners.is_supplier`, e o que não for achado
 não entra e sai NOMEADO na conferência. Rodar de novo depois do cadastro é seguro — o
 ETL é aditivo.
+
+**Fase 4 — FORNECEDOR e PROFISSIONAL.** 868 fornecedores e 1.316 profissionais
+externos, dos dois dumps de negócio que o usuário exporta e que **não entram em
+repositório nenhum**. Mais a segunda passada que liga o cliente ao profissional
+que o indicou.
+
+```
+node scripts/etl/parceiros.ts --tipo fornecedor   --dump fornecedores.csv  --empresa VERTZ --relatorio
+node scripts/etl/parceiros.ts --tipo profissional --dump profissionais.csv --empresa VERTZ --aplicar
+node scripts/etl/especificador.ts --dump clientes.csv --empresa VERTZ --aplicar
+node scripts/etl/autoteste-parceiros.ts              # a bateria da fase 4
+```
+
+A ORDEM recomendada é cliente → fornecedor → profissional → especificador. Qualquer
+ordem funciona (as duas portas de procura reconhecem quem já entrou), mas ela decide
+qual cadastro fica quando o mesmo documento aparece duas vezes: o primeiro vence.
 
 ## O que a fase 3 produz
 
@@ -462,3 +478,254 @@ banco semeado: três execuções seguidas, 10 parceiros e 10 vínculos estáveis
 `md5` do conjunto idêntico nas três. Depois, com um parceiro renomeado,
 desativado e com e-mail trocado "pela tela", mais um papel de fornecedor posto à
 mão, a quarta execução preservou as quatro coisas e não duplicou ninguém.
+
+---
+
+# Fase 4 — FORNECEDOR e PROFISSIONAL
+
+Cliente faz o Cabinet ter para QUEM vender. Fornecedor faz ter O QUE vender, e
+profissional faz ter QUEM indique. São os outros dois papéis dos três que o
+contrato publica (`/api/partners`, filtro `role`), e os três moram nas MESMAS
+duas tabelas: `partners` no ORG, `partner_tenant` na empresa.
+
+É disso que sai o ganho de carregar os três juntos, e não um por vez: a
+Iluminatti tem o mesmo CNPJ em `Clientes` e em `fornecedor`, e no Cabinet ela é
+UM cadastro com duas flags — que é exatamente o padrão Party/Role do OFBiz que o
+`NOTICE` cita para `partners`.
+
+## Só `bdprincipal`. `bdprodutos` é staging descartável
+
+Decidido em 2026-08-10, e a fase 4 obedece na letra: as duas consultas de
+exportação leem `bdprincipal` e mais nada. `bdprodutos` tem uma
+`ProdutosFornecedores` própria com 3.415 linhas contra as 108.604 do mestre —
+ler de lá traria um recorte parcial com cara de cadastro.
+
+## O que a fase 4 produz
+
+| | lido | destino | papel aceso |
+|---|---:|---|---|
+| `fornecedor` | 868 | `partners` + `partner_tenant` | `is_supplier` |
+| `Indicacoes` + `Indicacoes_Detalhe` | 1.316 | `partners` + `partner_tenant` | `is_professional` |
+| `Clientes.Ind_codigo` | — | `partners.specifier_id` | — |
+
+## O ACHADO QUE MUDOU A CARGA: `code` é um espaço de nomes SÓ
+
+O legado tem **três numerações independentes** — `Cli_Codigo`, `For_codigo` e
+`Ind_codigo`. O cliente 1, o fornecedor 1 e o profissional 1 são três pessoas
+diferentes. `partner_tenant.code` é UMA coluna por empresa, então as três
+disputam o mesmo espaço.
+
+A primeira versão desta fase procurava o parceiro só por `pt.code`, e a medição
+contra Postgres real com as 59 migrações mostrou o estrago: carregar fornecedor e
+depois profissional fez **os 13 profissionais da amostra serem absorvidos pelos
+fornecedores de mesmo número**. `partners` não cresceu uma linha, treze
+fornecedores ganharam `is_professional` sem serem profissionais, e o relatório
+dizia "13 aplicados". Não é exceção — é o caso normal, porque as duas numerações
+começam em 1.
+
+**O conserto é a primeira porta exigir o PAPEL**, não inventar um prefixo
+(`FOR-1`, `PRO-1`): o operador nunca digitou prefixo nenhum, e a fase 2 já grava
+`Cli_Codigo` cru. É seguro porque `ix_partner_tenant_code` é NÃO-ÚNICO de
+propósito, `code` só serve de filtro e busca
+(`src/modules/parceiros/consulta.ts`) e a listagem já recorta por `role`. Dois
+parceiros com `code = '1'`, um fornecedor e um profissional, é exatamente o que a
+operação quer dizer quando fala "fornecedor 1" e "profissional 1".
+
+**A segunda porta continua larga:** documento é identidade e não tem papel. É ela
+que junta a Iluminatti cliente com a Iluminatti fornecedora.
+
+### O mesmo defeito existia na fase 2, e só a fase 4 o tornou alcançável
+
+`sql-clientes.ts` ganhou `AND pp.is_customer` e o desempate `ORDER BY ordem, id`
+pelo mesmo motivo. Enquanto só havia cliente carregado, não havia outro papel com
+que colidir; com fornecedor e profissional no banco, a **segunda** execução do
+cliente dava `is_customer` a fornecedores de mesmo número. Medido: dois, na
+amostra de nove. Nada dava erro, `partners` não crescia, e a listagem de clientes
+passava a mostrar gente que nunca comprou.
+
+## O PROFISSIONAL são duas tabelas, e a de baixo tem o documento
+
+`FrmIndicacoes` é o "Cadastro de Profissional Externo". `Indicacoes` (40 colunas,
+1.316 linhas) é o cabeçalho; **`Indicacoes_Detalhe` (53 colunas, 1.344) é quem
+guarda `IndDet_CNPJCPF`, `IndDet_TipoPessoa`, `IndDet_RGInscricao`,
+`IndDet_RazaSocial`, o registro no conselho (`IndDet_crea`,
+`IndDet_NumRegistro`, `OrgReg_Codigo`), o site, a observação, as redes e a data
+de nascimento em formato utilizável.**
+
+Isso **corrige a medição da api#181 §4**, que leu só o cabeçalho e concluiu que
+"profissional não tem documento, e isso quebra a segunda porta de procura". A
+segunda porta funciona: o profissional que também é cliente é reaproveitado pelo
+documento, como qualquer parceiro. Quem não tiver documento entra sem ele —
+`uq_partners_document` é PARCIAL (`WHERE document IS NOT NULL`), então esses não
+colidem entre si — e o relatório conta quantos são.
+
+O detalhe também resolve a segunda armadilha da §4: `Ind_Dtnacimento` é
+`nvarchar(5)` e não cabe uma data, mas `IndDet_Dtnacimento` é `varchar(10)` e
+cabe `dd/mm/aaaa`. A coluna de 5 caracteres vai para o INVENTÁRIO com os valores
+distintos tabulados, porque "não cabe uma data" não diz o que ela guarda.
+
+**Uma linha por profissional, e a que sobra é medida.** São 1.344 detalhes para
+1.316 cabeçalhos. A consulta usa `OUTER APPLY ... TOP 1 ORDER BY IndDet_codigo`
+(a ficha mais antiga) e traz `IndDet_quantos` junto: o dump é uma linha por
+`Ind_codigo` por construção, a guarda de âncora repetida continua valendo
+inteira, e o relatório ainda diz quantos tinham mais de uma. `OUTER APPLY` e não
+`CROSS APPLY`: o profissional sem detalhe tem de sair assim mesmo.
+
+**Sete colunas são renomeadas na consulta** — `Ind_codigo`, os quatro `usr_*`,
+`fun_codigo` e `Emp_codigo` existem NAS DUAS tabelas, e nome repetido no
+cabeçalho faz o leitor recusar o dump inteiro (acesso por nome devolveria sempre
+a última, calado). O prefixo `IndDet_` desempata, e as sete continuam saindo:
+sumir com elas mediria o inventário a menos.
+
+## O MAPEAMENTO DE CAMPO, e onde ele está documentado
+
+Como DADO, em `perfil-fornecedor.ts` e `perfil-profissional.ts` — uma tabela que
+se lê, não um `switch` que se percorre. É a mesma forma de `mapa-rbac.ts`,
+`mapa-clientes.ts` e `mapa-precos.ts`, e ela existe para responder a pergunta que
+um `if` não responde: *quantas das 58 colunas do fornecedor o Cabinet ainda não
+guarda?* O complemento da tabela é o INVENTÁRIO, e o inventário é metade do valor
+do ETL.
+
+**Não há entrada nova no `NOTICE` nem em `migrations/`, e isso é a regra
+funcionando, não uma omissão.** O `NOTICE` guarda a PROCEDÊNCIA DE MODELAGEM: de
+onde a estrutura de uma tabela veio, com a licença que exige a atribuição. A fase
+4 não cria tabela nenhuma — ela carrega `partners` e `partner_tenant`, que já têm
+a linha delas no `NOTICE` (OFBiz, padrão Party/Role) desde a `0004`. Repetir a
+atribuição aqui não acrescentaria atribuição; acrescentaria uma segunda cópia
+para envelhecer. Pelo mesmo motivo nenhum `NNNN` de migração foi reservado.
+
+### Fornecedor — as decisões que um leitor razoável esperaria ao contrário
+
+**`For_Razao` é a razão social e `For_Nome` é o fantasia.** A tela do Cabinet pede
+Razão Social como obrigatória. `legal_name` é `NOT NULL`, e um fornecedor com
+razão em branco e nome preenchido é um fornecedor real: a queda para `For_Nome` é
+CONTADA e NOMEADA no relatório. As duas vazias, a linha é rejeitada com o motivo.
+
+**`For_fone2` NÃO entra.** O Cabinet tem quatro telefones com natureza declarada —
+celular, comercial, residencial, fax — e o legado tem "Fone 1" e "Fone 2", duas
+linhas sem natureza nenhuma. `For_fone1` vira `business_phone` porque fornecedor é
+empresa. Para o segundo não há campo honesto: `mobilePhone` diz "Celular" no
+contrato, e gravar uma linha fixa ali mostraria dado errado com cara de dado
+certo — a mesma razão pela qual a fase 2 se recusa a pôr RG em "Inscrição
+Estadual". `partner_contacts` (0025) é o lugar dele, e é outra fase.
+
+**`For_ForneceTipoProduto` não acende `sells_resale`/`sells_materials`.** A `0052`
+criou as duas flags dizendo que "o legado tem exatamente estas duas, marcáveis
+JUNTAS", e a tela as mostra como "Fornece produto para revenda" e "Materiais". No
+`fornecedor` do Softlux o que existe é UMA coluna `int`, sem tabela de apoio na
+extração e sem FK — `bdprincipal-fks.csv` não tem uma linha saindo de
+`fornecedor`, e não há tabela `TipoProduto`. Decidir que `1` é revenda e `2` é
+material seria inventar o vocabulário em 868 cadastros. Ela vai para o
+INVENTÁRIO, e as duas flags ficam no `DEFAULT false`.
+
+**Dinheiro não passa por float, nem aqui nem na consulta.**
+`for_faturamento_minimo` é `float` no SQL Server e `minimum_billing_cents` é
+`bigint` em centavos. A conversão é aritmética de INTEIRO sobre os dígitos da
+string (`centavos`, da fase 3), e o parser **recusa o ponto**: `1.234,56` poderia
+ser milhar brasileiro e `1.234` decimal americano, leituras que diferem por um
+fator de MIL. Por isso a consulta converte o `float` para a vírgula na ORIGEM —
+o mesmo lugar onde o `REPLACE` do texto livre mora, e pelo mesmo motivo.
+
+**Seis campos entram no banco e nenhuma tela os mostra ainda.** `website`,
+`short_name`, `special_name`, `payout_bank_name`, `delivery_days` e
+`minimum_billing_cents` existem nas migrações `0037`/`0052` e **não estão no
+`PartnerDto`**. Carregá-los é o certo: a coluna existe, o dado existe, e
+descartá-lo agora obrigaria a reimportar o dump quando o contrato os publicar. O
+inverso — inventar o caminho de leitura — é que seria proibido, e esta fase não
+toca em `contracts/`.
+
+### Profissional — as decisões
+
+**`Ind_Nome` é o nome; `IndDet_RazaSocial` vira `trade_name`.** O legado inteiro
+referencia o profissional por `Ind_codigo` e IMPRIME `Ind_Nome` — é ele que sai na
+ficha, no orçamento e no relatório de RT. Quando o profissional é pessoa jurídica
+a leitura estrita seria a inversa, e não invertemos: a inversão trocaria, em toda
+tela, o nome que a operação usa há onze anos por um que ela nunca viu. Nada se
+perde — as duas colunas entram, e `person_type` diz qual é qual.
+
+**Duas colunas de registro para um campo, e a ordem é a preferência.**
+`registration` é o "Registro Profissional — CREA, CAU ou CFT" do contrato, e o
+legado tem `IndDet_crea` (10) e `IndDet_NumRegistro` (20). As duas entram no mapa,
+nesta ordem, e **a última preenchida vence** — `IndDet_NumRegistro` é a mais nova
+e a mais larga, e `IndDet_crea` cobre o cadastro antigo que só a tem. É
+comportamento DECLARADO, com caso na bateria que o prende. O ÓRGÃO
+(`OrgReg_Codigo` → `OrgaoRegistro`, 3 linhas) não entra: `registration` é texto de
+40, e compor `"CAU 12345"` inventaria um formato que nenhuma tela pediu.
+
+**`Ind_situacao` manda; `Ind_Ativo` confere.** O cabeçalho tem DOIS campos de
+estado. A carga usa `Ind_situacao`, que tem a forma e a convenção das outras duas
+tabelas (`A` = ativo); a outra entra como conferência, e a discordância é contada
+e nomeada. Grafia fora do vocabulário **não** vira divergência — trataria toda
+linha ativa como discordante e encheria o relatório de ruído. Quem a mede é o
+inventário.
+
+## A segunda passada: `Ind_codigo` → `partners.specifier_id`
+
+A fase 2 declarou esta dívida e disse por que não a pagava — `specifier_id` é uuid
+de OUTRO parceiro, e o profissional não existia. Agora existe.
+
+Não é coluna do mapa, e não poderia ser: `Ind_codigo` é `10`, e `specifier_id`
+quer o uuid que o banco sorteou para o profissional `10`. Só o banco sabe fazer
+essa conta, e só depois de ele ter entrado.
+
+É **um** `UPDATE`, com os pares numa `VALUES`, e quatro guardas no `WHERE`:
+
+| guarda | o que impede |
+|---|---|
+| `cliente.specifier_id IS NULL` | a idempotência E o aditivo: o que o operador corrigiu pela tela sobrevive |
+| `profissional.is_professional` | o `code` é um espaço de nomes só — sem ela, um CLIENTE viraria especificador de outro |
+| `profissional.id <> cliente.id` | a FK aponta para a própria tabela e ACEITA auto-referência |
+| os dois `JOIN` de vínculo | quem não tem vínculo nesta empresa não entra na conta, e sai no relatório |
+
+`Ind_codigo = 0` é "sem indicação" — o Delphi grava zero onde o Cabinet gravaria
+nulo. Tratá-lo como código faria milhares de clientes procurarem um profissional
+que não existe.
+
+## Como o usuário fornece os dois dumps
+
+A receita é a da fase 2, com a consulta de cada um em
+`scripts/etl/amostra/consulta-fornecedores.sql` e
+`scripts/etl/amostra/consulta-profissionais.sql` — as opções do SSMS, o `REPLACE`
+do texto livre e o `ORDER BY` estão no cabeçalho de cada arquivo. Os dumps saem
+**fora do repositório**, chegam por `--dump` (ou `CABINET_DUMP_FORNECEDOR` /
+`CABINET_DUMP_PROFISSIONAL`, uma variável por tipo de propósito) e não há
+descoberta automática: um arquivo com dado pessoal não se adivinha.
+
+Leia o `--relatorio` ANTES do `--aplicar`. É ali que aparecem as linhas
+rejeitadas com o motivo, os documentos repetidos, os valores que não couberam e o
+INVENTÁRIO — as perguntas que só o dado responde.
+
+## A bateria da fase 4
+
+`node scripts/etl/autoteste-parceiros.ts` — 68 casos em `node:test`, sem banco.
+
+O que ela existe para provar é que as guardas **sabem ficar vermelhas**. Medido,
+sabotando uma de cada vez:
+
+| guarda sabotada | casos que caem |
+|---|---:|
+| `conferirDump` (mapa × dump) | 3 |
+| o teto de cada coluna | 2 |
+| a forma da âncora | 1 |
+| a contagem de campos | 2 |
+| a posição da âncora | 1 |
+| a ordem `crea` × `NumRegistro` | 1 |
+| o `UPDATE` de papel (monotônico, uma coluna) | 2 |
+
+Dois casos herdados da revisão adversária da fase 2 continuam aqui, com a fonte
+nova: `partners.active` NUNCA é escrito, e o uuid da empresa NUNCA entra no
+`.sql`.
+
+## O que a fase 4 NÃO faz
+
+- **Não cria empresa.** `--empresa` é o `code` de um `tenants` que já existe.
+- **Não traz produto, variante, preço de tabela, venda nem estoque.** O índice de
+  preço da fase 3 depende do fornecedor, e agora tem de onde tirá-lo — mas a
+  carga do preço continua sendo a fase 3.
+- **Não resolve `CatProfExt_Codigo` nem `Ind_profissao`.** Os dois virariam
+  `category_id`, e `CategoriaProfissionaisExterno` veio com 0 linhas na extração;
+  `Profissão` tem 149 linhas e nenhuma FK que a ligue à coluna.
+- **Não traz a empresa compradora do fornecedor.** A `0037` a modelou como tabela
+  própria COM VIGÊNCIA, e o legado não tem a data de início.
+- **Não desfaz.** Aditivo em todos os sentidos: não reescreve parceiro que existe,
+  não remove nada, não desativa quem sumiu do dump.
