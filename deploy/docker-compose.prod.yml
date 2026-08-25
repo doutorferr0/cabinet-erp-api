@@ -111,6 +111,26 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # O RUNNER da fila (`pg-boss`). Processo SEPARADO da `api`, e não um pedaço
+  # dela: job pesado dentro do processo que atende request rouba event loop e
+  # conexão de quem está esperando resposta, e escalar a `api` passaria a subir
+  # uma cópia do agendador por instância — que é o que a fila existe para evitar.
+  #
+  # Mesma imagem e MESMA credencial de runtime da `api`: o trabalho de domínio do
+  # job passa pelo mesmo RLS que um request. Quem precisa de mais poder é a
+  # conexão da FILA, e ela o obtém assumindo `cabinet_app` por dentro
+  # (`src/core/fila/fila.ts`) — não por uma segunda senha no `.env`.
+  fila:
+    image: cabinet-erp-api:prod
+    command: ['node', 'src/jobs/runner.ts']
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://cabinet_runtime:${CABINET_RUNTIME_PASSWORD:?}@postgres:5432/cabinet
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
   # Backup sob demanda: roda e sai, o mesmo formato do `migrate`. Vive num
   # profile para não subir junto com o `up` — quem agenda é o `backup-cron`.
   #   docker compose -f docker-compose.prod.yml run --rm backup

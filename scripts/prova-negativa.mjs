@@ -72,10 +72,28 @@ import { join } from 'node:path'
  * exposto — sem política, as cláusulas comerciais da vizinha e o título do
  * impresso dela são leitura livre, e esse conteúdo sai em papel que vai para a
  * mão de um cliente.
+ *
+ * **Medido em 25/08/2026, com a `0092` (política de giro, G12 item 8), sobre a
+ * `2ee954b`: 76 → 79 e 103 → 106.** TRÊS casos novos, TRÊS pontos em CADA modo, e
+ * a composição foi CONFERIDA no relatório JSON do modo `rls-off` — os 79 são os 76
+ * de antes mais, nominalmente, os três do bloco `3d`: leitura da política da
+ * vizinha, INSERT em nome dela, UPDATE que alcançaria a dela.
+ *
+ * A simetria tem a mesma leitura de sempre: `inventory_turnover_policy` é FOLHA
+ * (aponta só para `tenants`, que não é tabela por empresa), então não há FK
+ * composta recusando nada quando a política sai — os três casos dependem só do
+ * recorte, e as duas sabotagens os derrubam igual.
+ *
+ * **O que esta tabela acrescenta ao retrato do que fica exposto é o AUTOR da
+ * escrita.** Nas anteriores, o vazamento exigia alguém fazendo um request. Aqui a
+ * linha governa um JOB que roda de madrugada sem ninguém olhando: sem política,
+ * configurar o giro da empresa vizinha faria a rotina dela reescrever todo
+ * `min_stock` sob uma regra que ninguém de lá escolheu — e o estrago apareceria
+ * como alerta de ruptura errado, dias depois, sem rastro de quem pediu.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 76 },
-  { modo: 'sem-force', piso: 103 },
+  { modo: 'rls-off', piso: 79 },
+  { modo: 'sem-force', piso: 106 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

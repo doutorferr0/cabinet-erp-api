@@ -32,7 +32,7 @@ rascunho.
 Node 24 LTS · pnpm · TS `strict` · **Fastify v5** · `fastify-openapi-glue` +
 `openapi-typescript` · **Drizzle** + driver `pg` · **migrations SQL cruas** ·
 `@fastify/cookie` + `@fastify/session` + `argon2` · **Vitest + `@testcontainers/postgresql`**
-· Biome. Depois: pg-boss (filas), Playwright (PDF).
+· Biome · **pg-boss** (filas, desde 25/08/2026). Depois: Playwright (PDF).
 
 **PROIBIDO:** Prisma (RLS não-nativa) · NestJS · **JWT** (auth é cookie/session, ADR-010) ·
 rota fora do contrato · float para dinheiro.
@@ -164,6 +164,8 @@ pnpm dev                # servidor em :3000
 pnpm db:up / db:down    # postgres:17 em localhost:5433 (dev; os testes sobem o próprio)
 pnpm migrate            # aplica migrations/ com a URL do DONO
 pnpm db:runtime         # cria o papel de LOGIN a partir da própria DATABASE_URL
+pnpm fila               # runner: fica de pé trabalhando a fila e o cron do catálogo
+pnpm job:giro           # rodada AVULSA do recálculo de mínimo por giro, sem fila
 pnpm check              # biome check --write
 pnpm check:ci           # biome ci (é o que o CI roda — --write não aplica fix "unsafe")
 pnpm check-types        # tsc -b --force
@@ -179,6 +181,17 @@ extensão `.ts`**, e sintaxe não-apagável (enum, namespace, parameter property
 **Armadilha medida:** `pnpm migrate` sozinho deixa o banco de dev sem papel de LOGIN (a
 migração cria `cabinet_app`, que é NOLOGIN). O servidor sobe, responde `/health`, e devolve
 500 na primeira consulta com `password authentication failed`. Use `pnpm setup:dev`.
+
+**Trabalho fora do request = linha em `src/jobs/catalogo.ts`** (`0091`). O runner (`pnpm fila`,
+`src/jobs/runner.ts`) percorre o catálogo e daí saem fila, trabalhador e cron — não existe passo
+de "registrar o job". Três coisas que o desenho decide e não se descobrem lendo o `pg-boss`:
+a fila mora no schema **`pgboss`**, fora do `public`, porque toda guarda de catálogo deste repo
+filtra por `nspname = 'public'`; o schema nasce em `scripts/preparar-banco.sql` **e** em
+`deploy/preparar-banco.sh` (schema é objeto do BANCO — o dono do schema recebe `permission denied
+for database` ao tentar criar um), e a migração só CONCEDE; e a conexão da fila assume
+`cabinet_app` (`options: '-c role=…'`) para poder criar partição ali dentro e para os objetos
+pertencerem ao GRUPO, enquanto o trabalho de domínio segue noutro pool, como `cabinet_runtime` e
+sob RLS. **Nome de fila não aceita `:`** — o `pg-boss` recusa na partida.
 
 **Rota nova = handler novo no mapa de `src/core/http/servidor.ts`.** O glue registra TODA
 operação do contrato; a que não tem handler responde **501**. Não existe passo de "declarar a

@@ -34,3 +34,19 @@ GRANT CREATE, USAGE ON SCHEMA public TO cabinet_owner;
 -- (`0004_parceiros.sql`) FALHA ALTO se este passo não tiver rodado — o corpo de
 -- `sem_acento()` é validado na criação.
 CREATE EXTENSION IF NOT EXISTS unaccent;
+
+-- O SCHEMA DA FILA (`pg-boss`), e ele está aqui pelo mesmo motivo que a extensão
+-- acima: schema é objeto do BANCO, e criá-lo exige privilégio que o dono do schema
+-- `public` não tem. Medido: `CREATE SCHEMA` como `cabinet_owner` responde
+-- `permission denied for database cabinet`. Dar-lhe `CREATE ON DATABASE` para que
+-- coubesse numa migração seria alargar privilégio por conveniência — a mesma
+-- decisão que a nota do `unaccent` registra.
+--
+-- Aqui só nasce o CONTINENTE. Quem pode entrar e criar dentro dele é a
+-- `migrations/0091_fila_de_jobs.sql`, porque o papel que recebe o acesso
+-- (`cabinet_app`) só existe a partir da `0002` — este arquivo roda antes dela.
+--
+-- `WITH GRANT OPTION` é o que permite à `0091` conceder adiante: sem ele o dono do
+-- schema entraria aqui e não conseguiria abrir a porta para mais ninguém.
+CREATE SCHEMA IF NOT EXISTS pgboss;
+GRANT ALL ON SCHEMA pgboss TO cabinet_owner WITH GRANT OPTION;

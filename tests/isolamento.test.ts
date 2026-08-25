@@ -2936,6 +2936,84 @@ describe('3c. o perfil de custo é da empresa, nos quatro eixos', () => {
   }
 })
 
+describe('3d. a política de giro é da empresa, e só dela', () => {
+  async function politicaDeTeste(empresa: string, cobertura: number): Promise<void> {
+    await comEmpresa(banco.dono, empresa, async (cliente) => {
+      await cliente.query(
+        `INSERT INTO inventory_turnover_policy (tenant_id, lookback_days, coverage_days)
+         VALUES ($1, 30, $2)
+         ON CONFLICT (tenant_id) DO UPDATE SET coverage_days = EXCLUDED.coverage_days`,
+        [empresa, cobertura],
+      )
+    })
+  }
+
+  it('cada empresa lê a SUA política, e a da vizinha não existe daqui', async () => {
+    const { abacaxi, uva } = banco.cenario
+    await politicaDeTeste(abacaxi, 30)
+    await politicaDeTeste(uva, 60)
+
+    const ler = async (empresa: string) =>
+      await comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const { rows } = await cliente.query<{ coverage_days: number }>(
+          'SELECT coverage_days FROM inventory_turnover_policy',
+        )
+        return { linhas: rows.length, cobertura: rows[0]?.coverage_days }
+      })
+
+    // Singleton por empresa: UMA linha visível de cada lado, nunca as duas.
+    expect(await ler(abacaxi)).toEqual({ linhas: 1, cobertura: 30 })
+    expect(await ler(uva)).toEqual({ linhas: 1, cobertura: 60 })
+  })
+
+  it('INSERT de política em nome da OUTRA empresa é recusado', async () => {
+    // Sem o `WITH CHECK`, a abacaxi configuraria o giro da uva — e o JOB da uva
+    // passaria a reescrever os mínimos dela sob uma regra que ninguém de lá
+    // escolheu. É a diferença que a fila torna concreta: a escrita não vem mais
+    // de um request que alguém fez, vem de uma rotina que roda de madrugada.
+    const { abacaxi, uva } = banco.cenario
+    await comEmpresa(banco.dono, uva, async (cliente) => {
+      await cliente.query('DELETE FROM inventory_turnover_policy')
+    })
+
+    const erro = await capturar(() =>
+      comEmpresa(banco.runtime, abacaxi, (cliente) =>
+        cliente.query(
+          `INSERT INTO inventory_turnover_policy (tenant_id, lookback_days, coverage_days)
+           VALUES ($1, 30, 30)`,
+          [uva],
+        ),
+      ),
+    )
+    expect(erro.message.toLowerCase()).toContain('row-level security')
+  })
+
+  it('o UPDATE da política não alcança a da outra empresa', async () => {
+    // `USING` do UPDATE. Alcançar aqui deixaria a abacaxi zerar o mínimo de toda
+    // a uva na rodada seguinte do job — apagando alerta de ruptura sem que
+    // ninguém de lá tivesse mexido em nada.
+    const { abacaxi, uva } = banco.cenario
+    await politicaDeTeste(uva, 60)
+
+    const alcancados = await comEmpresa(banco.runtime, abacaxi, async (cliente) => {
+      const r = await cliente.query(
+        'UPDATE inventory_turnover_policy SET coverage_days = 1 WHERE tenant_id = $1',
+        [uva],
+      )
+      return r.rowCount
+    })
+    expect(alcancados).toBe(0)
+
+    const intacta = await comEmpresa(banco.runtime, uva, async (cliente) => {
+      const { rows } = await cliente.query<{ coverage_days: number }>(
+        'SELECT coverage_days FROM inventory_turnover_policy',
+      )
+      return rows[0]?.coverage_days
+    })
+    expect(intacta).toBe(60)
+  })
+})
+
 // --- 4. a aplicação não desliga nem burla a política --------------------------
 
 describe('3c. o que sai IMPRESSO de uma empresa não sai na folha da outra', () => {
