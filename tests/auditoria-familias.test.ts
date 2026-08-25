@@ -26,11 +26,17 @@
  *
  * `familiasDeMutacao` varre o contrato. Toda família com caminho de mutação ou
  * tem caso aqui, ou responde **501** — e quem decide qual das duas é a SONDA, no
- * ar, contra o servidor de verdade. Não há allowlist a manter: no dia em que
- * compras ganhar handler, a sonda para de ver 501, a guarda fica vermelha e diz
- * o nome da família que falta. Declaração de ausência ("compras ainda não é
- * servida") não tem quem a invalide — foi assim que a sonda de 501 ficou cega
- * por três famílias, e é o modo de falha que este arquivo recusa de propósito.
+ * ar, contra o servidor de verdade. Não há allowlist a manter. Declaração de
+ * ausência ("compras ainda não é servida") não tem quem a invalide — foi assim
+ * que a sonda de 501 ficou cega por três famílias, e é o modo de falha que este
+ * arquivo recusa de propósito.
+ *
+ * **E isso não é teoria: a guarda cobrou no primeiro CI.** A api#192 ligou os 14
+ * handlers de compras enquanto esta bateria rodava. `/api/purchase-orders` e
+ * `/api/purchase-requests` deixaram de responder 501, a guarda ficou vermelha
+ * dizendo o nome das duas, e os casos delas entraram no mesmo commit. Uma
+ * allowlist teria continuado verde — a lista diria "compras é 501" e ninguém
+ * teria motivo para reler.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -212,6 +218,76 @@ const CASOS: readonly Caso[] = [
         description: 'Produto auditado',
         active: true,
       }),
+  },
+  // COMPRAS entrou pela api#192 enquanto esta bateria rodava, e a guarda abaixo
+  // acusou as duas famílias no primeiro CI — que é exatamente o dia em que ela
+  // tinha de acusar. Os dois casos são o preço da acusação, pagos no MESMO
+  // commit que a viu.
+  {
+    familia: '/api/purchase-requests',
+    tabela: 'purchase_requests',
+    acao: 'create',
+    preparar: () => criarFornecedor(),
+    escrever: (fornecedor) =>
+      post('/api/purchase-requests', {
+        issuedAt: '2026-08-24',
+        items: [
+          {
+            lineNumber: 1,
+            variantId: banco.cenario.varianteAbacaxi,
+            description: 'Reposição auditada',
+            quantity: 4,
+            destination: 'stock',
+            supplierId: fornecedor,
+          },
+        ],
+      }),
+  },
+  {
+    familia: '/api/purchase-orders',
+    tabela: 'purchase_orders',
+    acao: 'create',
+    // A ordem agrupa linha de um PEDIDO de compra, então o preparo é a cadeia
+    // inteira: fornecedor, pedido, e só então a ordem. Os dois primeiros gravam
+    // rastro próprio — por isso ficam fora da janela medida.
+    preparar: async () => {
+      const fornecedor = await criarFornecedor()
+      const r = await post('/api/purchase-requests', {
+        issuedAt: '2026-08-24',
+        items: [
+          {
+            lineNumber: 1,
+            variantId: banco.cenario.varianteAbacaxi,
+            description: 'Reposição da ordem auditada',
+            quantity: 4,
+            destination: 'stock',
+            supplierId: fornecedor,
+          },
+        ],
+      })
+      expect(r.statusCode, r.body).toBe(201)
+      return `${fornecedor}|${(r.json() as { id: string }).id}`
+    },
+    escrever: (preparado) => {
+      const [fornecedor, pedido] = preparado.split('|')
+      return post('/api/purchase-orders', {
+        supplierId: fornecedor,
+        buyingTenantId: banco.cenario.abacaxi,
+        orderedAt: '2026-08-24',
+        expectedAt: '2026-09-23',
+        discountPercent: 0,
+        surchargeCents: 0,
+        items: [
+          {
+            lineNumber: 1,
+            sourceRequestId: pedido,
+            sourceLineNumber: 1,
+            quantity: 2,
+            unitCostCents: 45_000,
+          },
+        ],
+      })
+    },
   },
   {
     familia: '/api/quotes',
@@ -440,8 +516,11 @@ describe('2. a cobertura não envelhece calada', () => {
     )
     expect(nomes).toContain('/api/products')
     // E o outro lado: família em 501 não pode virar acusação, senão a guarda
-    // cobraria caso de escrita para rota que não existe.
-    expect(nomes, 'família em 501 não é dívida de auditoria').not.toContain('/api/purchase-orders')
+    // cobraria caso de escrita para rota que não existe. `goods-receipts` é uma
+    // das que estão em 501 hoje — no dia em que ganhar handler, este caso
+    // reprova junto com o de cima, e a resposta aos dois é a mesma: uma linha
+    // em `CASOS`.
+    expect(nomes, 'família em 501 não é dívida de auditoria').not.toContain('/api/goods-receipts')
   })
 
   it('todo caso aponta família que o contrato realmente publica', () => {
@@ -474,7 +553,14 @@ async function familiasServidasSemProva(comCaso: ReadonlySet<string>): Promise<s
   for (const familia of familiasDeMutacao()) {
     if (comCaso.has(familia.familia)) continue
     const r = await app.inject({ method: 'POST', url: familia.sonda, headers: { cookie } })
-    if (r.statusCode !== 501) servidas.push(`${familia.familia} (${r.statusCode})`)
+    if (r.statusCode === 501) continue
+    // O `type` do problem+json entra na acusação porque o STATUS sozinho não
+    // distingue os dois motivos possíveis de não ser 501 — a família ganhou
+    // handler (a dívida que se quer cobrar) ou a sonda morreu antes de chegar
+    // nele (a guarda medindo a si mesma). A URN diz qual dos dois é, sem
+    // ninguém ter de reproduzir o caso.
+    const urn = (r.json() as { type?: string } | null)?.type ?? '(sem type)'
+    servidas.push(`${familia.familia} (${r.statusCode} ${urn})`)
   }
   return servidas
 }
@@ -583,6 +669,22 @@ function corpoDeDocumento(): Record<string, unknown> {
       },
     ],
   }
+}
+
+/**
+ * Um fornecedor com prazo de entrega, pela porta do banco.
+ *
+ * Compras exige `delivery_days` para calcular a previsão de chegada, e o
+ * caminho HTTP do parceiro não é o assunto deste caso — semear aqui deixa a
+ * janela medida com a escrita de compras e nada mais.
+ */
+async function criarFornecedor(): Promise<string> {
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO partners (legal_name, is_supplier, delivery_days)
+     VALUES ($1, true, 30) RETURNING id`,
+    [`FORNECEDOR AUDITADO ${seq++}`],
+  )
+  return rows[0]?.id as string
 }
 
 async function criarPedido(): Promise<string> {
