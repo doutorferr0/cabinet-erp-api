@@ -42,7 +42,8 @@
     "fastify": "^5.11.3",
     "fastify-openapi-glue": "^4.11.4",
     "fastify-plugin": "^6.0.0",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "playwright-core": "^1.62.1"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.3.5",

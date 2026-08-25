@@ -113,12 +113,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
   // CÓPIA e não se escolhe aos pedaços, e sincronizá-lo para destravar o
   // `check:contract` trouxe a família inteira. Nenhuma tem módulo nem tabela no
   // api, e as oito respondem 501. Dono: o trilho que as publicou no front.
-  PrintQuote:
-    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
-  GetPrintSettings:
-    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
-  UpdatePrintSettings:
-    'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
   ListLabelLayouts:
     'herdada do sync:contract que destravou o check:contract; impressao e etiquetas nao tem modulo nem tabela no api. Dono: o trilho que as publicou no front.',
   CreateLabelLayout:

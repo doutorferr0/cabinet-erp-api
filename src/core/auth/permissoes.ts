@@ -209,6 +209,21 @@ export const PERMISSOES = [
   // abaixo, e `src/modules/orcamento/especiais.ts`, que é quem as confere.
   'venda:desconto-acima-do-teto',
   'venda:alterar-valor',
+  // IMPRIMIR o orçamento (api#163 fase B). Também não é exigida por CAMINHO, e
+  // por um motivo diferente do das duas de cima: a matriz governa ESCRITA, e
+  // imprimir é `GET`. Pôr `orcamento:imprimir` na linha de `/api/quotes`
+  // fecharia a família inteira para quem não a tem — o contrário do que ela
+  // significa.
+  //
+  // **É a primeira LEITURA filtrada por papel neste repo, e a exceção é
+  // deliberada.** O `CLAUDE.md` fixa que quem tem vínculo lê tudo da empresa; o
+  // legado discorda em um ponto e só nele: `SisPermissao` tem cinco ações, e
+  // `Consultar` e `Imprimir` são DUAS, separadas, em 875 linhas de permissão
+  // real. Ver na tela é olhar; imprimir produz o papel que sai da empresa e vai
+  // assinado para a mão do cliente.
+  //
+  // Quem confere é `src/modules/impressao/rotas.ts`, com `req.poder`.
+  'orcamento:imprimir',
   // --- quem dá acesso a quem ---
   'colaboradores:gerenciar',
   // --- o que ninguém além do papel de sistema alcança (ver abaixo) ---
@@ -243,6 +258,46 @@ export type Permissao = (typeof PERMISSOES)[number]
 export const PERMISSOES_FINAS: readonly Permissao[] = [
   'venda:desconto-acima-do-teto',
   'venda:alterar-valor',
+]
+
+/**
+ * As permissões de AÇÃO — a TERCEIRA categoria, e ela nasceu na api#163.
+ *
+ * Não são de acesso (a matriz por família decide essas) e não são finas (aquelas
+ * dependem do CORPO, e o mecanismo delas é `override` no `audit_log`). Estas são
+ * exigidas por um CAMINHO — e mesmo assim não cabem na matriz, por um motivo
+ * mecânico: **a matriz só é consultada em ESCRITA**, e a borda nem olha o papel
+ * num `GET` (`src/core/http/borda.ts`, o `!SO_LEITURA.has(req.method)`).
+ *
+ * `orcamento:imprimir` é a primeira. Pôr a linha em `/api/quotes` fecharia a
+ * família inteira para quem não a tem — o contrário do que ela significa —, e
+ * pôr em `/api/quotes/{id}/print` não faria efeito nenhum, porque o método é
+ * `GET`. Então a conferência é do handler, com `req.poder`.
+ *
+ * **A origem é `SisPermissao`, não `SisPermissaoEspecial`.** As finas vêm das
+ * 259 exceções do legado; esta vem das CINCO AÇÕES que o legado tem por tela
+ * (`Alterar`, `Excluir`, `Consultar`, **`Imprimir`**, `Inserir`), em 875 linhas
+ * de permissão real. É a única das cinco que este repo ainda não modelava,
+ * porque era a única que não é escrita nem leitura comum.
+ *
+ * **Cada entrada declara ONDE está medida**, e o caso em `tests/permissoes.test.ts`
+ * confere que a bateria existe, cita a permissão e tem asserção de 403. Sem
+ * isso, acrescentar um nome aqui bastaria para tirar a permissão da régua do
+ * catálogo sem escrever enforcement nenhum — que é exatamente o buraco que
+ * `PERMISSOES_FINAS` já teve de tapar com `tests/permissoes-especiais.test.ts`.
+ */
+export const PERMISSOES_DE_ACAO: ReadonlyArray<{
+  permissao: Permissao
+  /** O caminho e o método que a exigem, para leitura humana. */
+  onde: string
+  /** A bateria que mede a recusa. Conferida por caso, não por convenção. */
+  bateria: string
+}> = [
+  {
+    permissao: 'orcamento:imprimir',
+    onde: 'GET /api/quotes/{id}/print',
+    bateria: 'tests/impressao.test.ts',
+  },
 ]
 
 /**

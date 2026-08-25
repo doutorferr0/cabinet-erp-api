@@ -69,6 +69,7 @@ import { rotasDeEntrega } from '../src/modules/entrega/rotas.ts'
 import { rotasDeDepositos } from '../src/modules/estoque/depositos.ts'
 import { rotasDeEstoque } from '../src/modules/estoque/rotas.ts'
 import { rotasDeSaldos } from '../src/modules/estoque/saldos.ts'
+import { rotasDeImpressao } from '../src/modules/impressao/rotas.ts'
 import { rotasDeObras } from '../src/modules/obras/rotas.ts'
 import { rotasDeOrcamento } from '../src/modules/orcamento/rotas.ts'
 import { rotasDePagamento } from '../src/modules/pagamento/rotas.ts'
@@ -109,9 +110,6 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   // CÓPIA e não se escolhe aos pedaços, e sincronizá-lo para destravar o
   // `check:contract` trouxe a família inteira. Nenhuma tem módulo nem tabela no
   // api, e as oito respondem 501. Dono: o trilho que as publicou no front.
-  'PrintQuote',
-  'GetPrintSettings',
-  'UpdatePrintSettings',
   'ListLabelLayouts',
   'CreateLabelLayout',
   'GetLabelLayout',
@@ -251,6 +249,7 @@ function mapaDeHandlers(pool: Pool): Set<string> {
       ...rotasDePerfisDeCusto(),
       ...rotasDeParceiros(),
       ...rotasDeObras(),
+      ...rotasDeImpressao(),
       ...rotasDeOrcamento(),
       ...rotasDeTarefas(),
       ...rotasDeCrm(),
