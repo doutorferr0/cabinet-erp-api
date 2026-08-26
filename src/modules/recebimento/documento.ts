@@ -5,11 +5,19 @@
  * três estados, a linha conferida e a leitura que traz cabeçalho e grade juntos,
  * que é como toda decisão sobre o documento precisa vê-lo.
  *
- * **Ainda não existe rota.** `GoodsReceipt` não está no
- * `contracts/openapi-v1.json`, e o contrato é quem declara rota: a FASE A do G3
- * é PR no `cabinet-erp-web` e ela mesma espera a fase A do G2 (a ordem de
- * compra). O que entra agora é a regra — que é o que o contrato NÃO bloqueia —,
- * pelo mesmo precedente da `0034` (serviço) e da `0031` (permissões fase 1).
+ * **Ainda não existe rota, e a razão MUDOU — conferido em 2026-08-25.** Quando
+ * este arquivo nasceu, `GoodsReceipt` não estava no `contracts/openapi-v1.json`
+ * e a regra entrou na frente pelo precedente da `0034` (serviço) e da `0031`
+ * (permissões fase 1). **Aquilo caducou:** a FASE A do G3 mergeou no
+ * `cabinet-erp-web` e o contrato — a cópia daqui inclusive — publica as SEIS
+ * operações do recebimento: `GET`/`POST /api/goods-receipts`, `GET`/`PUT
+ * /api/goods-receipts/{id}`, `POST .../check` e `POST .../post`.
+ *
+ * O que falta agora é só o registro: nenhuma dessas chaves está no mapa de
+ * manipuladores de `src/core/http/servidor.ts`, e `rotasDeRecebimento` sequer
+ * existe. Enquanto isso durar, as seis respondem **501** — que é o combinado, e
+ * é o que as separa de um 404. Este módulo é a metade que já está pronta: os
+ * três estados, a divergência de linha e o lançamento no estoque.
  *
  * Consequência disso, e vale registrar porque parece esquecimento: **o evento em
  * `audit_log` ainda não é gravável daqui.** O rastro é escrito num ponto único,
