@@ -25,11 +25,26 @@ const MARGEM = { topo: '26mm', base: '14mm', esquerda: '8mm', direita: '8mm' }
 const DADOS: DadosDoPedido = {
   titulo: 'EQUIPAMENTOS PARA A PROPOSTA DE PROJETO Nº',
   clausulas: [
-    { line_number: 1, text: 'Garantia de 12 meses contra defeito de fabricação, a contar da data de emissão deste documento.' },
-    { line_number: 2, text: 'Prazo de troca: 10 dias corridos, com o produto em embalagem original e sem uso.' },
-    { line_number: 3, text: 'O pedido fica guardado por 40 dias corridos. Após esse prazo, a empresa não se responsabiliza pela reserva das peças.' },
-    { line_number: 4, text: 'Retirada em loja de segunda a sexta, das 8h às 18h, mediante apresentação deste documento.' },
-    { line_number: 5, text: 'Tela tensionada exige medição in loco. Divergência de medida apurada na instalação é refaturada.' },
+    {
+      line_number: 1,
+      text: 'Garantia de 12 meses contra defeito de fabricação, a contar da data de emissão deste documento.',
+    },
+    {
+      line_number: 2,
+      text: 'Prazo de troca: 10 dias corridos, com o produto em embalagem original e sem uso.',
+    },
+    {
+      line_number: 3,
+      text: 'O pedido fica guardado por 40 dias corridos. Após esse prazo, a empresa não se responsabiliza pela reserva das peças.',
+    },
+    {
+      line_number: 4,
+      text: 'Retirada em loja de segunda a sexta, das 8h às 18h, mediante apresentação deste documento.',
+    },
+    {
+      line_number: 5,
+      text: 'Tela tensionada exige medição in loco. Divergência de medida apurada na instalação é refaturada.',
+    },
   ],
   timbre: {
     legal_name: 'EMPRESA DE AMOSTRA COMERCIO LTDA',

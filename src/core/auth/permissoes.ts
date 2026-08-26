@@ -312,7 +312,7 @@ export const PERMISSOES_DE_ACAO: ReadonlyArray<{
   {
     permissao: 'pedidos:imprimir',
     onde: 'GET /api/orders/{id}/print',
-    bateria: 'tests/impressao.test.ts',
+    bateria: 'tests/impressao-pedido.test.ts',
   },
 ]
 

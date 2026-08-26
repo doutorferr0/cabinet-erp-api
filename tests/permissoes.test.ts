@@ -322,6 +322,21 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   // edita orçamento não precisa disso, e `tenants` não tem RLS para segurar
   // engano.
   '/api/company-letterhead',
+  // HERDADAS pelo `sync:contract` desta MESMA PR, de dois trilhos alheios:
+  // ciclo de credencial/suporte (`web#366`) e financeiro/caixa (G7). Nascem
+  // FECHADAS em `sistema:administrar` — sem módulo e sem handler no api, todas
+  // em 501 —, e a linha existe para dar DONO à dívida, não para decidir política
+  // que não é deste trilho. Escolher aqui uma ação existente seria, por um
+  // trilho de impressão, decidir quem mexe no caixa dos outros.
+  '/api/platform/support-grants',
+  '/api/financial-titles',
+  '/api/financial-installments',
+  '/api/financial-settlements',
+  '/api/cash-movements',
+  '/api/cash-transfers',
+  '/api/bank-accounts',
+  '/api/cash-registers',
+  '/api/payment-modes',
   '/api/employees/:id/commission-tiers',
   '/api/orders/:id/participants',
   '/api/partners/:id/commission-tiers',

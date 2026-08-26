@@ -189,6 +189,20 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   // `ListPriceIndexes` SAIU desta lista neste PR: o modulo `precos` chegou, e a
   // dividade dela foi paga. A guarda logo abaixo cobra que a allowlist encolha —
   // nome ja servido que fica aqui e cobertura de mentira.
+  //
+  // HERDADAS do `sync:contract` da FASE C do G10 (api#163). Dois trilhos:
+  // suporte da plataforma (`web#366`) e financeiro/caixa (G7, `web#340`/
+  // `web#358`). São as OITO listagens das 25 operações que vieram junto — sem
+  // módulo no api e sem `PlanoDeLista`, todas em 501. Dono: o trilho de acesso
+  // e a issue #110/#112.
+  'ListSupportGrants',
+  'ListSupportGrantAudit',
+  'ListFinancialTitles',
+  'ListFinancialInstallments',
+  'ListCashMovements',
+  'ListBankAccounts',
+  'ListCashRegisters',
+  'ListPaymentModes',
 ]
 
 /**

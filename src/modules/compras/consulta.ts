@@ -465,6 +465,24 @@ function itemDaOrdemParaDto(linha: LinhaDoItemDaOrdem): Record<string, unknown> 
     size: linha.size,
     unit: linha.unit,
     quantity: Number(linha.quantity),
+    // `quantityReceived` chegou OBRIGATÓRIO pelo `sync:contract` da fase C do
+    // G10 (api#163) e derrubava `POST /api/purchase-orders` com 500 — campo novo
+    // obrigatório mata a rota velha, e esta é a segunda desta PR (a outra foi
+    // `/health`).
+    //
+    // **É ZERO por ARITMÉTICA, não por marcador de pendência**, e a diferença
+    // importa. O contrato define o campo como *"a soma dos recebimentos LANÇADOS
+    // que a apontam (`GoodsReceiptItemDto.purchaseOrderId` + `purchaseOrderLine`)"*.
+    // Medido nesta base: `goods_receipts` e `goods_receipt_items` EXISTEM, mas
+    // **nenhuma das duas tem coluna de ordem de compra** — o par que o contrato
+    // nomeia não tem nada por baixo. E as seis operações de recebimento
+    // respondem 501, nomeadas em `AINDA_SEM_HANDLER`: não há como lançar um
+    // recebimento. Somar sobre um conjunto vazio dá zero, e é o que sai.
+    //
+    // Quem ligar o recebimento troca esta linha por um `SUM` — e a hora de
+    // notar é essa, não a de uma tela mostrando "0 recebido" para uma ordem que
+    // chegou inteira. Dono: o trilho de recebimento (`web#343`).
+    quantityReceived: 0,
     unitCostCents: Number(linha.unit_cost_cents),
     totalCents: Number(linha.total_cents),
     destination: linha.destination,

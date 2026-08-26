@@ -183,8 +183,19 @@ async function criarCondicao(nome: string): Promise<{ id: string }> {
 async function rastrosDe(linha: string): Promise<{ action: string; table_name: string }[]> {
   return await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     const { rows } = await cliente.query<{ action: string; table_name: string }>(
-      'SELECT action, table_name FROM audit_log WHERE row_id = $1 ORDER BY created_at',
+      'SELECT action, table_name FROM audit_log WHERE row_id = $1 ORDER BY at',
       [linha],
+    )
+    return rows
+  })
+}
+
+/** Os rastros de uma TABELA — para o singleton, que não tem `row_id`. */
+async function rastrosDaTabela(tabela: string): Promise<{ action: string; tenant_id: string }[]> {
+  return await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
+    const { rows } = await cliente.query<{ action: string; tenant_id: string }>(
+      'SELECT action, tenant_id FROM audit_log WHERE table_name = $1 ORDER BY at',
+      [tabela],
     )
     return rows
   })
@@ -498,11 +509,23 @@ describe('5. o timbre tem rota, e é ela que destrava a impressão', () => {
   })
 
   it('escrever timbre GRAVA em `audit_log`, na tabela `tenants`', async () => {
+    // **A busca é por `table_name`, e `row_id` sai NULO — de propósito.** O
+    // `row_id` derivado vem do `id` da RESPOSTA ou do último parâmetro do
+    // caminho, e um singleton da empresa ativa não tem nenhum dos dois: mesmo
+    // caso de `/api/print-settings`. Aqui isso não é perda, é redundância
+    // evitada — **a linha que mudou É o tenant**, e `tenant_id` já responde
+    // "qual". Foi medido: a primeira versão deste caso procurava por
+    // `row_id = <empresa>` e achava zero.
+    const antes = await rastrosDaTabela('tenants')
     await gravarTimbre(TIMBRE)
-    const linhas = await rastrosDe(banco.cenario.abacaxi)
-    expect(linhas.length).toBeGreaterThan(0)
-    expect(linhas.at(-1)?.table_name).toBe('tenants')
-    expect(linhas.at(-1)?.action).toBe('update')
+    const depois = await rastrosDaTabela('tenants')
+
+    expect(depois.length).toBe(antes.length + 1)
+    expect(depois.at(-1)?.action).toBe('update')
+    // O rastro é da empresa ATIVA. Numa tabela global sem RLS, é o `audit_log`
+    // que responde "quem mexeu na razão social de QUEM" — não há política de
+    // banco recortando isto.
+    expect(depois.at(-1)?.tenant_id).toBe(banco.cenario.abacaxi)
   })
 
   it('empresa SEM timbre não imprime — e este 404 estava MORTO até agora', async () => {

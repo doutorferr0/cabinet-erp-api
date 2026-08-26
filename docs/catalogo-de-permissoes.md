@@ -21,7 +21,7 @@
 | Onde o legado guardava a permissão | mesma fonte, linha 111 | `sisopcoesespecial` + `sispermissaoespecial` + `sisusuarios` |
 | Onde o legado guardava o PAPEL | mesma fonte, linha 144 | `sisgrupo_usuario` — grupo de usuário, o papel montado |
 | Formulários DFM no binário | `docs/legado/exe/mapa-telas.md` | **713** |
-| Ações no catálogo do Cabinet | `src/core/auth/permissoes.ts` | **21** |
+| Ações no catálogo do Cabinet | `src/core/auth/permissoes.ts` | **22** |
 | Famílias com escrita no contrato | `contracts/openapi-v1.json`, 90 caminhos / 124 operações | **20** |
 
 O número de ações **é conferido pela guarda** (§6): quando uma issue dona acrescenta a sua, esta

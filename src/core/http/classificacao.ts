@@ -324,6 +324,33 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
+  // ═══ HERDADAS pelo `sync:contract` desta PR — 25 operações de DOIS trilhos ═══
+  //
+  // O contrato é CÓPIA e não se escolhe aos pedaços: sincronizá-lo para publicar
+  // as três rotas do G10 trouxe a família inteira das outras duas. Nenhuma tem
+  // módulo, tabela nem handler no api, e todas respondem 501.
+  //
+  // **As dezesseis nascem FECHADAS, e a linha não decide política.** Sem ela o
+  // efeito seria idêntico — caminho sem linha cai em `PERMISSAO_RESERVADA` pelo
+  // ramo logo abaixo. O que a linha acrescenta é o DONO: escolher aqui uma das
+  // ações existentes seria, por um trilho de impressão, decidir quem mexe no
+  // caixa dos outros. Quem implementar troca a linha, e trocar é uma linha.
+  //
+  // CICLO DE CREDENCIAL / suporte da plataforma (`web#366`).
+  ['/api/platform/support-grants', PERMISSAO_RESERVADA],
+  // FINANCEIRO e CAIXA (G7, `web#340`/`web#358`). Título, parcela, baixa,
+  // movimento de caixa, transferência — e os três cadastros de apoio
+  // (`bank-accounts`, `cash-registers`, `payment-modes`), que só publicam GET
+  // hoje mas entram com a linha para não caírem no fechamento por omissão no dia
+  // em que ganharem escrita. Mesmo argumento de `/api/purchases`, acima.
+  ['/api/financial-titles', PERMISSAO_RESERVADA],
+  ['/api/financial-installments', PERMISSAO_RESERVADA],
+  ['/api/financial-settlements', PERMISSAO_RESERVADA],
+  ['/api/cash-movements', PERMISSAO_RESERVADA],
+  ['/api/cash-transfers', PERMISSAO_RESERVADA],
+  ['/api/bank-accounts', PERMISSAO_RESERVADA],
+  ['/api/cash-registers', PERMISSAO_RESERVADA],
+  ['/api/payment-modes', PERMISSAO_RESERVADA],
 ]
 
 export function classificar(caminho: string): Exigencia {
