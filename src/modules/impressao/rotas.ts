@@ -40,17 +40,29 @@
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
-import { poderPermite } from '../../core/auth/permissoes.ts'
+import { type Permissao, type Poder, poderPermite } from '../../core/auth/permissoes.ts'
 import { naoEncontrado, proibido, semEmpresaAtiva } from '../../core/http/problema.ts'
+import { cabecalho, rodape, type Timbre } from '../../core/impressao/documento.ts'
 import { gerarPdf } from '../../core/impressao/motor.ts'
 import {
-  cabecalho,
+  baseDoOrcamento,
   type DadosDoImpresso,
   montarOrcamento,
-  rodape,
 } from '../../core/impressao/orcamento.ts'
+import { baseDoPedido, type DadosDoPedido, montarPedido } from '../../core/impressao/pedido.ts'
 import { ambientesDe, itensDe, porId } from '../orcamento/consulta.ts'
-import { clienteDoDocumento, configuracaoDoImpresso, timbreDaEmpresa } from './consulta.ts'
+import { planoDe } from '../pagamento/documento.ts'
+import {
+  ambientesDe as ambientesDoPedido,
+  itensDe as itensDoPedido,
+  porId as pedidoPorId,
+} from '../vendas/consulta.ts'
+import {
+  clienteDoDocumento,
+  configuracaoDoImpresso,
+  gravarTimbre,
+  timbreDaEmpresa,
+} from './consulta.ts'
 
 /**
  * A margem do topo é MAIOR que a das laterais, e não é estética.
@@ -72,6 +84,103 @@ function agoraEmTexto(): string {
   )
 }
 
+/**
+ * O TIMBRE da empresa ativa, ou 404 — e a guarda que estava MORTA.
+ *
+ * A #202 conferia `timbre === null`, e essa condição **nunca é verdadeira**:
+ * `timbreDaEmpresa` faz `SELECT ... FROM tenants WHERE id = $1` com o id da
+ * SESSÃO, e a linha da empresa ativa sempre existe. As treze colunas é que vêm
+ * nulas — a `0068` as criou anuláveis, e até a `web#373` não havia rota nenhuma
+ * que as escrevesse. O resultado medido: empresa sem timbre imprimia, com o
+ * cabeçalho caído no nome FANTASIA (`legal_name ?? name`) e sem endereço, CNPJ,
+ * Inscrição Estadual nem contato — exatamente o documento que o comentário
+ * daquela função dizia estar impedindo.
+ *
+ * A condição correta é sobre o CONTEÚDO, e o campo é `legal_name`: o `§E` põe a
+ * razão social no alto de TODA página, e é o único elemento do cabeçalho cuja
+ * ausência não tem substituto plausível. CNPJ e IE em branco saem tortos; razão
+ * social em branco sai como se o papel não fosse de ninguém.
+ *
+ * **Isto só pôde ser endurecido agora**: o 404 antes seria beco sem saída, porque
+ * não havia como cadastrar o timbre. Com `UpdateCompanyLetterhead` publicada, a
+ * recusa aponta para a tela que a resolve — que é a diferença entre uma guarda e
+ * uma parede.
+ */
+async function timbreObrigatorio(cliente: PoolClient, empresa: string): Promise<Timbre> {
+  const timbre = await timbreDaEmpresa(cliente, empresa)
+  if (timbre === null || (timbre.legal_name ?? '').trim() === '') {
+    throw naoEncontrado('A empresa ativa não tem timbre cadastrado.')
+  }
+  return timbre
+}
+
+/**
+ * A permissão de AÇÃO, conferida antes de qualquer consulta de negócio.
+ *
+ * Quem não pode imprimir não deve nem fazer o servidor montar o documento — e
+ * `req.poder` já foi resolvido pela borda dentro da transação recortada, que é o
+ * único lugar onde o papel é confiável.
+ */
+function exigirImpressao(
+  poder: Poder | null | undefined,
+  permissao: Permissao,
+  oQue: string,
+): void {
+  const p = poder ?? null
+  if (p === null || !poderPermite(p, permissao)) {
+    throw proibido(
+      `O papel do vínculo não alcança a impressão de ${oQue}.`,
+      'urn:cabinet:erro:papel-insuficiente',
+    )
+  }
+}
+
+/** `PartnerAddress` do contrato, reusado pelo timbre. */
+type EnderecoDoCorpo = {
+  zipCode: string | null
+  street: string | null
+  number: string | null
+  complement: string | null
+  district: string | null
+  city: string | null
+  state: string | null
+}
+
+/**
+ * O timbre como `CompanyLetterheadDto`.
+ *
+ * **O endereço sai como objeto ou como `null`, e não como sete nulos.** O
+ * contrato reusa `PartnerAddress`, cuja description já diz que endereço PARCIAL
+ * é o caso normal — então "vazio" aqui é *nenhuma* das sete partes preenchida, e
+ * não "faltou o CEP". Sete nulos dentro de um objeto fariam a tela desenhar um
+ * bloco de endereço que não existe.
+ *
+ * `logoUrl` não sai: o contrato não a publica, e o render se recusa a lê-la
+ * (SSRF, ADR §4-B). O serializador do Fastify apagaria o campo em silêncio de
+ * qualquer forma — omiti-lo aqui é dizer a mesma coisa onde ela se lê.
+ */
+function dtoDoTimbre(t: Timbre): Record<string, unknown> {
+  const partes = {
+    zipCode: t.address_zip_code,
+    street: t.address_street,
+    number: t.address_number,
+    complement: t.address_complement,
+    district: t.address_district,
+    city: t.address_city,
+    state: t.address_state,
+  }
+  const temEndereco = Object.values(partes).some((p) => p !== null && p !== '')
+  return {
+    name: t.name,
+    cnpj: t.cnpj,
+    legalName: t.legal_name,
+    stateRegistration: t.state_registration,
+    address: temEndereco ? partes : null,
+    phone: t.phone,
+    email: t.email,
+  }
+}
+
 export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
   return {
     PrintQuote: async (req, reply) => {
@@ -84,15 +193,7 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
       if (req.db === undefined || req.empresaAtiva === null) throw semEmpresaAtiva()
       const cliente = req.db as PoolClient
 
-      // A permissão FINA, conferida antes de qualquer consulta de negócio: quem
-      // não pode imprimir não deve nem fazer o servidor montar o documento.
-      const poder = req.poder ?? null
-      if (poder === null || !poderPermite(poder, 'orcamento:imprimir')) {
-        throw proibido(
-          'O papel do vínculo não alcança a impressão de orçamento.',
-          'urn:cabinet:erro:papel-insuficiente',
-        )
-      }
+      exigirImpressao(req.poder, 'orcamento:imprimir', 'orçamento')
 
       const documento = await porId(cliente, id)
       if (documento === undefined) throw naoEncontrado('Orçamento não encontrado.')
@@ -100,18 +201,10 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
       const [ambientes, itens, timbre, parceiro, config] = await Promise.all([
         ambientesDe(cliente, id),
         itensDe(cliente, id),
-        timbreDaEmpresa(cliente, req.empresaAtiva),
+        timbreObrigatorio(cliente, req.empresaAtiva),
         clienteDoDocumento(cliente, documento.customer_id),
         configuracaoDoImpresso(cliente),
       ])
-
-      // Empresa sem timbre não imprime: o `§E` põe razão social, CNPJ e IE no
-      // cabeçalho de TODA página, e um documento com o cabeçalho em branco é o
-      // tipo de coisa que só se descobre depois de entregue ao cliente. A `0068`
-      // criou as colunas; preenchê-las é da tela de empresa.
-      if (timbre === null) {
-        throw naoEncontrado('A empresa ativa não tem timbre cadastrado.')
-      }
 
       const dados: DadosDoImpresso = {
         titulo: config.titulo,
@@ -147,10 +240,11 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
         emitidoEm: agoraEmTexto(),
       }
 
+      const paraOTimbre = baseDoOrcamento(dados)
       const pdf = await gerarPdf({
         html: montarOrcamento(dados),
-        cabecalho: cabecalho(dados),
-        rodape: rodape(dados),
+        cabecalho: cabecalho(paraOTimbre),
+        rodape: rodape(paraOTimbre),
         margem: MARGEM,
       })
 
@@ -162,6 +256,98 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
       return reply
         .type('application/pdf')
         .header('content-disposition', `inline; filename="orcamento-${documento.number}.pdf"`)
+        .send(pdf)
+    },
+
+    /**
+     * O PEDIDO impresso — o mesmo papel, com o cabeçalho e o fechamento trocados.
+     *
+     * A simetria com `PrintQuote` é deliberada e não é preguiça: no legado
+     * orçamento e pedido são o MESMO formulário (`RltOrcPed*`, 20 variantes), e
+     * `OrderDetailDto` cobre todo o corpo que o orçamento imprime. O que este
+     * handler faz de diferente cabe em três linhas — outra permissão, outro
+     * conjunto de consultas, e o plano de pagamento — e é por isso que
+     * `documento.ts` existe.
+     *
+     * **As cláusulas saem de `print_clauses` com `document = 'QUOTE'`**, via o
+     * mesmo `configuracaoDoImpresso`. A `0083` só tem esse valor, e inventar um
+     * `'ORDER'` aqui criaria uma segunda lista vazia que toda empresa teria de
+     * preencher de novo para imprimir o mesmo texto — a `UpdatePrintSettings`
+     * grava um conjunto só. Quando o produto quiser cláusulas distintas por
+     * documento, isso é coluna e rota, não um literal solto num handler.
+     */
+    PrintOrder: async (req, reply) => {
+      const { id } = req.params as { id: string }
+
+      if (req.db === undefined || req.empresaAtiva === null) throw semEmpresaAtiva()
+      const cliente = req.db as PoolClient
+
+      exigirImpressao(req.poder, 'pedidos:imprimir', 'pedido')
+
+      const documento = await pedidoPorId(cliente, id)
+      if (documento === undefined) throw naoEncontrado('Pedido não encontrado.')
+
+      const [ambientes, itens, timbre, parceiro, config, parcelas] = await Promise.all([
+        ambientesDoPedido(cliente, id),
+        itensDoPedido(cliente, id),
+        timbreObrigatorio(cliente, req.empresaAtiva),
+        clienteDoDocumento(cliente, documento.customer_id),
+        configuracaoDoImpresso(cliente),
+        planoDe(cliente, 'order', id),
+      ])
+
+      const dados: DadosDoPedido = {
+        titulo: config.titulo,
+        clausulas: config.clausulas,
+        timbre,
+        cliente: parceiro,
+        condicao: documento.payment_term_name,
+        parcelas: parcelas.map((p) => ({
+          number: p.number,
+          dueDate: p.due_date,
+          amountCents: p.amount_cents,
+        })),
+        documento: {
+          number: documento.number,
+          series: documento.series,
+          issuedAt: documento.issued_at ?? '',
+          salespersonName: documento.salesperson_name,
+          professionalName: documento.professional_name,
+          totalCents: documento.total_cents,
+          environments: ambientes.map((a) => ({
+            code: a.code,
+            name: a.name,
+            order: a.sort_order,
+          })),
+          items: itens.map((i) => ({
+            lineNumber: i.line_number,
+            environmentCode: i.environment_code,
+            description: i.description,
+            finish: i.finish,
+            unit: i.unit,
+            quantity: i.quantity,
+            unitPriceCents: i.unit_price_cents,
+            totalCents: i.total_cents,
+            supplierCode: i.supplier_code,
+            variantId: i.variant_id,
+          })),
+        },
+        emitidoEm: agoraEmTexto(),
+      }
+
+      const paraOTimbre = baseDoPedido(dados)
+      const pdf = await gerarPdf({
+        html: montarPedido(dados),
+        cabecalho: cabecalho(paraOTimbre),
+        rodape: rodape(paraOTimbre),
+        margem: MARGEM,
+      })
+
+      auditar(req, { tabela: 'orders', linhaId: id, acao: 'print' })
+
+      return reply
+        .type('application/pdf')
+        .header('content-disposition', `inline; filename="pedido-${documento.number}.pdf"`)
         .send(pdf)
     },
 
@@ -204,6 +390,77 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
         quoteTitle: config.titulo,
         clauses: config.clausulas.map((c) => ({ order: c.line_number, text: c.text })),
       })
+    },
+
+    /**
+     * O TIMBRE da empresa ativa — a leitura.
+     *
+     * **200 com campos nulos, nunca 404.** Empresa sem timbre é o estado inicial
+     * de toda empresa nova, e esta é a rota da tela que existe para resolvê-lo:
+     * devolver erro faria a tela tratar como falha o caso que ela foi feita para
+     * atender. Quem responde 404 é a IMPRESSÃO (`timbreObrigatorio`), e é lá que
+     * a ausência é fatal.
+     */
+    GetCompanyLetterhead: async (req, reply) => {
+      if (req.db === undefined || req.empresaAtiva === null) throw semEmpresaAtiva()
+      const timbre = await timbreDaEmpresa(req.db as PoolClient, req.empresaAtiva)
+      if (timbre === null) throw semEmpresaAtiva()
+      return reply.send(dtoDoTimbre(timbre))
+    },
+
+    /**
+     * O TIMBRE da empresa ativa — a escrita, e a razão de o 404 da impressão
+     * poder existir.
+     *
+     * Até esta operação, as treze colunas da `0068` só podiam ser preenchidas por
+     * SQL: `VinculoDeEmpresa` publica quatro campos e as únicas rotas de empresa
+     * do contrato são `GET /auth/tenants` e `PUT /auth/active-tenant`.
+     *
+     * **`name` não entra**, e não por esquecimento: no legado `EMPRESA` é o nome
+     * FANTASIA e `razao` é o registrado, e o cabeçalho do `§E` carimba o
+     * registrado. `name` é o rótulo do seletor de empresa — gravá-lo aqui
+     * renomearia a empresa na navegação de quem só corrigia um CEP.
+     *
+     * O papel exigido é `impressao:configurar`, pela matriz, com
+     * `/api/company-letterhead` declarado em `classificacao.ts`. É a MESMA ação
+     * de `/api/print-settings` porque o poder é o mesmo: decidir como a empresa
+     * aparece no papel que sai porta afora.
+     */
+    UpdateCompanyLetterhead: async (req, reply) => {
+      if (req.db === undefined || req.empresaAtiva === null) throw semEmpresaAtiva()
+      const cliente = req.db as PoolClient
+      const corpo = req.body as {
+        cnpj: string | null
+        legalName: string | null
+        stateRegistration: string | null
+        address: EnderecoDoCorpo | null
+        phone: string | null
+        email: string | null
+      }
+      const e = corpo.address
+
+      await gravarTimbre(cliente, req.empresaAtiva, {
+        cnpj: corpo.cnpj,
+        legal_name: corpo.legalName,
+        state_registration: corpo.stateRegistration,
+        // `address: null` apaga as SETE partes, e é o que o contrato promete —
+        // o objeto viaja inteiro, como em `PartnerWriteRequest`.
+        address_zip_code: e?.zipCode ?? null,
+        address_street: e?.street ?? null,
+        address_number: e?.number ?? null,
+        address_complement: e?.complement ?? null,
+        address_district: e?.district ?? null,
+        address_city: e?.city ?? null,
+        address_state: e?.state ?? null,
+        phone: corpo.phone,
+        email: corpo.email,
+      })
+
+      // Relê em vez de devolver o corpo: `name` é do banco, e a releitura é o que
+      // prova que a linha gravada é a da empresa ativa.
+      const timbre = await timbreDaEmpresa(cliente, req.empresaAtiva)
+      if (timbre === null) throw semEmpresaAtiva()
+      return reply.send(dtoDoTimbre(timbre))
     },
   }
 }

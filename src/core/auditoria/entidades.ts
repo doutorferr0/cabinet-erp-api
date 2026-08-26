@@ -64,6 +64,12 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // fazer um GET passar por aqui exigiria a exceção que é da fase B.
   ['/api/print-settings', 'print_settings'],
   ['/api/label-layouts', 'label_layouts'],
+  // O TIMBRE (`web#373`). A tabela é `tenants`, e o rastro dela importa mais que
+  // o das duas de cima: `tenants` é GLOBAL e não tem RLS, então o `audit_log` é
+  // o ÚNICO registro de quem mexeu na razão social e no CNPJ que saem carimbados
+  // no papel do cliente. `payload` leva operação e identificadores, nunca
+  // conteúdo — a tabela é append-only por `GRANT`.
+  ['/api/company-letterhead', 'tenants'],
   ['/api/quotes/:id/cancel', 'quotes'],
   ['/api/orders/:id/cancel', 'orders'],
   ['/api/activities/:id/done', 'activities'],

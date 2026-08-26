@@ -134,6 +134,20 @@ Não é exigida por família de caminho: a matriz governa escrita, e pôr a aç�
 `/api/quotes` fecharia a família inteira para quem não a tem. Quem a confere é
 `src/modules/impressao/rotas.ts`, e ela viaja em `PERMISSOES_DE_ACAO`.
 
+**`pedidos:imprimir` entrou na fase C (`GET /api/orders/{id}/print`), e é permissão SEPARADA — não
+uma segunda leitura da primeira.** Duas razões, e as duas são medidas: no legado `SisPermissao` é por
+FORMULÁRIO, e orçamento e pedido são telas distintas com linhas distintas; e o pedido impresso
+carrega a CONDIÇÃO DE PAGAMENTO com as parcelas, que o orçamento não traz — quem pode ver a proposta
+não necessariamente pode levar para fora o papel que diz quanto o cliente ainda deve. **Nenhum
+template de fábrica concede as duas**: papel montado por checkbox pode contê-las, `owner`/`admin`
+as alcançam por serem papel de sistema, e é só.
+
+**`impressao:configurar` ganhou uma terceira família, `/api/company-letterhead`** — o timbre. Mesma
+ação porque é o mesmo poder: decidir como a empresa aparece no papel que sai porta afora. Aqui isso
+é literal, e é a **primeira escrita deste repo numa tabela GLOBAL sem RLS**: `tenants` não tem
+política nenhuma, então a linha da matriz e o `WHERE id = req.empresaAtiva` do módulo são as duas
+únicas coisas entre um `PUT` e o timbre da vizinha. Nas outras famílias o banco seria a terceira.
+
 ## 3b. O catálogo de hoje — cada ação e o que a exige
 
 Derivada de `PERMISSOES` e `MATRIZ`, e **conferida contra elas por igualdade** (§6): família que
@@ -154,13 +168,14 @@ entrar ou sair da matriz sem passar por aqui reprova. A coluna diz por onde a bo
 | `depositos:gerenciar` | `/api/stock-locations` |
 | `lookups:gerenciar` | `/api/catalog-lookups` |
 | `pagamento:gerenciar` | `/api/payment-terms` · `/api/installment-policy` |
-| `impressao:configurar` | `/api/label-layouts` · `/api/print-settings` |
+| `impressao:configurar` | `/api/label-layouts` · `/api/print-settings` · `/api/company-letterhead` |
 | `venda:liberar-entrega` | `/api/orders/:id/items/:lineNumber/release` |
 | `precos:gerenciar` | `/api/cost-profiles` · `/api/price-indexes` · `/api/table-prices` |
 | `compras:editar` | `/api/purchase-orders` · `/api/purchase-requests` · `/api/purchases` |
 | `venda:desconto-acima-do-teto` | não é por caminho |
 | `venda:alterar-valor` | não é por caminho |
 | `orcamento:imprimir` | não é por caminho |
+| `pedidos:imprimir` | não é por caminho |
 | `colaboradores:gerenciar` | `/api/employees` · `/api/roles` |
 | `sistema:administrar` | `/api/employees/:id/commission-tiers` · `/api/orders/:id/participants` · `/api/labels` · `/api/commissions` · `/api/technical-reserves` · `/api/goods-receipts` · `/api/partners/:id/commission-tiers` · `/api/reports` · `/api/permissions` · `/api/projects` · `/api/dashboard` |
 

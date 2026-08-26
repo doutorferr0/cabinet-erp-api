@@ -311,6 +311,17 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/label-layouts',
   '/api/labels',
   '/api/print-settings',
+  // O TIMBRE (`web#373`, api#163 fase C). Exige `impressao:configurar`, que
+  // nenhum template de fábrica concede — a mesma das duas de cima, e a linha
+  // acima já não descreve estas três: a `0083`/`0084` deram tabela às outras e
+  // esta tem handler. O que continua valendo é o fechamento: só `Proprietário`
+  // e `Administrador` alcançam por `grants_all`, e o resto se monta no checkbox.
+  //
+  // Fechada é a resposta CERTA aqui, e não herança: o timbre é razão social,
+  // CNPJ e Inscrição Estadual carimbados em todo papel que sai da empresa. Quem
+  // edita orçamento não precisa disso, e `tenants` não tem RLS para segurar
+  // engano.
+  '/api/company-letterhead',
   '/api/employees/:id/commission-tiers',
   '/api/orders/:id/participants',
   '/api/partners/:id/commission-tiers',

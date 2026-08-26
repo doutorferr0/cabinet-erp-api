@@ -17,7 +17,7 @@
  */
 
 import type { PoolClient } from 'pg'
-import type { Cliente, Timbre } from '../../core/impressao/orcamento.ts'
+import type { Cliente, Timbre } from '../../core/impressao/documento.ts'
 
 /**
  * O título padrão do impresso, quando a empresa não configurou.
@@ -132,4 +132,64 @@ export async function clienteDoDocumento(
     [parceiro],
   )
   return rows[0] ?? null
+}
+
+/** O que `UpdateCompanyLetterhead` grava. `null` APAGA — `PUT` é integral. */
+export type TimbreParaGravar = {
+  cnpj: string | null
+  legal_name: string | null
+  state_registration: string | null
+  address_zip_code: string | null
+  address_street: string | null
+  address_number: string | null
+  address_complement: string | null
+  address_district: string | null
+  address_city: string | null
+  address_state: string | null
+  phone: string | null
+  email: string | null
+}
+
+/**
+ * Grava o timbre da empresa ATIVA.
+ *
+ * **O `WHERE id = $1` não é filtro de conveniência: ele é o recorte inteiro.**
+ * `tenants` é tabela GLOBAL e não tem política de RLS nenhuma — é o achado que a
+ * `0068` deixou escrito e que o 4º caso de `tests/timbre.test.ts` AFIRMA para
+ * que a ausência não seja lida como proteção. Na LEITURA isso já valia; na
+ * ESCRITA ele passa a ser a única coisa entre um `UPDATE` e o timbre da vizinha,
+ * e por isso o id vem de `req.empresaAtiva` e nunca do corpo nem do caminho.
+ *
+ * `logo_url` não é tocada: a operação não a publica, e um `UPDATE` que a zerasse
+ * "por integralidade do PUT" apagaria um caminho que alguém pôs por SQL para um
+ * campo que o contrato nem oferece.
+ */
+export async function gravarTimbre(
+  cliente: PoolClient,
+  empresa: string,
+  t: TimbreParaGravar,
+): Promise<void> {
+  await cliente.query(
+    `UPDATE tenants
+        SET cnpj = $2, legal_name = $3, state_registration = $4,
+            address_zip_code = $5, address_street = $6, address_number = $7,
+            address_complement = $8, address_district = $9, address_city = $10,
+            address_state = $11, phone = $12, email = $13, updated_at = now()
+      WHERE id = $1`,
+    [
+      empresa,
+      t.cnpj,
+      t.legal_name,
+      t.state_registration,
+      t.address_zip_code,
+      t.address_street,
+      t.address_number,
+      t.address_complement,
+      t.address_district,
+      t.address_city,
+      t.address_state,
+      t.phone,
+      t.email,
+    ],
+  )
 }

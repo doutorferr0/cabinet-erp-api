@@ -224,6 +224,17 @@ export const PERMISSOES = [
   //
   // Quem confere é `src/modules/impressao/rotas.ts`, com `req.poder`.
   'orcamento:imprimir',
+  // IMPRIMIR o pedido (api#163 fase C). **Permissão SEPARADA e não a mesma de
+  // orçamento**, e o legado é quem manda: `SisPermissao` é por FORMULÁRIO, e
+  // orçamento e pedido são telas distintas com linhas distintas. Além disso o
+  // pedido impresso carrega a CONDIÇÃO DE PAGAMENTO e as parcelas, que o
+  // orçamento não traz — quem pode ver a proposta não necessariamente pode levar
+  // para fora o papel que diz quanto o cliente ainda deve.
+  //
+  // Vale para ela tudo o que vale para a de cima: não é exigida por CAMINHO
+  // (imprimir é `GET`, e a matriz governa escrita), está em `PERMISSOES_DE_ACAO`,
+  // e nenhum template de fábrica a concede.
+  'pedidos:imprimir',
   // --- quem dá acesso a quem ---
   'colaboradores:gerenciar',
   // --- o que ninguém além do papel de sistema alcança (ver abaixo) ---
@@ -296,6 +307,11 @@ export const PERMISSOES_DE_ACAO: ReadonlyArray<{
   {
     permissao: 'orcamento:imprimir',
     onde: 'GET /api/quotes/{id}/print',
+    bateria: 'tests/impressao.test.ts',
+  },
+  {
+    permissao: 'pedidos:imprimir',
+    onde: 'GET /api/orders/{id}/print',
     bateria: 'tests/impressao.test.ts',
   },
 ]

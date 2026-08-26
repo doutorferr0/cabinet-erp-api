@@ -215,6 +215,16 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // que o cliente assina, e a medida do rolo de etiqueta.
   ['/api/label-layouts', 'impressao:configurar'],
   ['/api/print-settings', 'impressao:configurar'],
+  // O TIMBRE (`web#373`). Mesma ação que as duas de cima, e pelo mesmo motivo:
+  // decidir como a empresa aparece no papel que sai porta afora. Aqui isso é
+  // literal — razão social, CNPJ e Inscrição Estadual no alto de toda página.
+  //
+  // **É a primeira escrita deste repo numa tabela GLOBAL sem RLS.** `tenants`
+  // não tem política nenhuma (a `0068` deixou o achado escrito), então esta
+  // linha da matriz e o `WHERE id = req.empresaAtiva` de `gravarTimbre` são as
+  // duas únicas coisas entre um `PUT` e o timbre da vizinha. Nas outras famílias
+  // o banco seria a terceira; nesta, não é.
+  ['/api/company-letterhead', 'impressao:configurar'],
   // `/api/labels` CONTINUA fechada, e não por falta de dono: a única operação
   // dela é `GET .../print`. Esta coluna governa ESCRITA, e a borda nem consulta
   // o papel num GET — mesmo desenho de `/api/reports`. Não é aqui que a
