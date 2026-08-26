@@ -189,6 +189,22 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   // `ListPriceIndexes` SAIU desta lista neste PR: o modulo `precos` chegou, e a
   // dividade dela foi paga. A guarda logo abaixo cobra que a allowlist encolha —
   // nome ja servido que fica aqui e cobertura de mentira.
+
+  // AS OITO ABAIXO entraram pelo `sync:contract` de 26/08, e pela mesma razao
+  // de sempre: o contrato e COPIA e nao se escolhe aos pedacos. Duas familias,
+  // nenhuma com modulo nem tabela no api — todas em 501, dono no trilho do
+  // front.
+  //
+  // TESOURARIA (G7 fase A, web#340) — seis listagens do dinheiro.
+  'ListFinancialTitles',
+  'ListFinancialInstallments',
+  'ListCashMovements',
+  'ListBankAccounts',
+  'ListCashRegisters',
+  'ListPaymentModes',
+  // SUPORTE-DA-PLATAFORMA (web#369) — o break-glass e a auditoria dele.
+  'ListSupportGrants',
+  'ListSupportGrantAudit',
 ]
 
 /**

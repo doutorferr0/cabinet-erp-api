@@ -75,6 +75,29 @@ const AINDA_NAO_EMITIDAS: readonly string[] = [
   // `src/modules/comissoes/rotas.ts`. Declarar título de erro que ninguém lança
   // é o que esta guarda existe para impedir — o inverso também vale, e é por
   // isso que sair daqui e entrar em `TIPO` é o MESMO commit.
+  //
+  // AS ONZE ABAIXO ENTRARAM PELO `sync:contract` de 26/08, e nenhuma é escolha
+  // deste repo: o front publicou as três famílias e a cópia daqui só as
+  // conheceu agora. Estão aqui, e não em `TIPO`, porque a guarda mede o que o
+  // servidor EMITE — e nenhuma tem handler ainda. Cada uma sai desta lista no
+  // mesmo commit que lançar a recusa de verdade.
+
+  // TESOURARIA (G7 fase A, web#340) — as cinco recusas do dinheiro.
+  'urn:cabinet:erro:periodo-fechado',
+  'urn:cabinet:erro:titulo-com-baixa',
+  'urn:cabinet:erro:parcela-ja-quitada',
+  'urn:cabinet:erro:valor-acima-do-saldo',
+  'urn:cabinet:erro:movimento-ja-conciliado',
+
+  // CICLO DA CREDENCIAL (web#366) — o link do e-mail e o que o recusa.
+  'urn:cabinet:erro:token-invalido',
+  'urn:cabinet:erro:token-expirado',
+  'urn:cabinet:erro:email-nao-enviado',
+
+  // SUPORTE-DA-PLATAFORMA (web#369) — o break-glass e as três recusas dele.
+  'urn:cabinet:erro:sem-concessao-de-suporte',
+  'urn:cabinet:erro:suporte-ja-em-organizacao',
+  'urn:cabinet:erro:concessao-encerrada',
 ]
 
 type Tabela = {
