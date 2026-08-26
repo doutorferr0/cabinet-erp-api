@@ -825,6 +825,39 @@ export const print_settings = pgTable(
   ],
 )
 
+export const inventory_turnover_policy = pgTable(
+  'inventory_turnover_policy',
+  {
+    tenant_id: uuid().primaryKey().notNull(),
+    lookback_days: integer().notNull(),
+    coverage_days: integer().notNull(),
+    min_floor: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    enabled: boolean().default(true).notNull(),
+    last_run_at: timestamp({ withTimezone: true, mode: 'string' }),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'inventory_turnover_policy_tenant_id_fkey',
+    }),
+    pgPolicy('inventory_turnover_policy_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('inventory_turnover_policy_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('inventory_turnover_policy_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('inventory_turnover_policy_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_inventory_turnover_policy_janela', sql`lookback_days >= 1`),
+    check('ck_inventory_turnover_policy_cobertura', sql`coverage_days >= 1`),
+    check('ck_inventory_turnover_policy_piso', sql`min_floor >= (0)::numeric`),
+  ],
+)
+
 export const org_role_permissions = pgTable(
   'org_role_permissions',
   {
@@ -3173,26 +3206,33 @@ export const stock_movements = pgTable(
     source_id: uuid(),
   },
   (table) => [
+    index('ix_stock_movements_giro').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.source_type.asc().nullsLast().op('timestamptz_ops'),
+      table.occurred_at.asc().nullsLast().op('uuid_ops'),
+      table.variant_id.asc().nullsLast().op('text_ops'),
+    ),
     index('ix_stock_movements_local').using(
       'btree',
       table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
       table.location_id.asc().nullsLast().op('uuid_ops'),
-      table.variant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.variant_id.asc().nullsLast().op('uuid_ops'),
       table.occurred_at.asc().nullsLast().op('timestamptz_ops'),
     ),
     index('ix_stock_movements_origem')
       .using(
         'btree',
-        table.tenant_id.asc().nullsLast().op('text_ops'),
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
         table.source_type.asc().nullsLast().op('uuid_ops'),
         table.source_id.asc().nullsLast().op('uuid_ops'),
       )
       .where(sql`(source_id IS NOT NULL)`),
     index('ix_stock_movements_variante').using(
       'btree',
-      table.tenant_id.asc().nullsLast().op('timestamptz_ops'),
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
       table.variant_id.asc().nullsLast().op('uuid_ops'),
-      table.occurred_at.asc().nullsLast().op('uuid_ops'),
+      table.occurred_at.asc().nullsLast().op('timestamptz_ops'),
     ),
     foreignKey({
       columns: [table.tenant_id],

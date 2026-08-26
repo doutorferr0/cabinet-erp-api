@@ -30,4 +30,12 @@ psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" <<-SQL
 
   -- Objeto do BANCO, exige superusuário — único lugar onde ele aparece.
   CREATE EXTENSION IF NOT EXISTS unaccent;
+
+  -- O schema da FILA (pg-boss), pelo mesmo motivo da extensão: schema é objeto
+  -- do BANCO, e cabinet_owner não tem CREATE sobre ele (medido: "permission
+  -- denied for database"). Aqui nasce só o continente; quem concede o acesso é
+  -- migrations/0091_fila_de_jobs.sql, porque cabinet_app só existe a partir da
+  -- 0002. WITH GRANT OPTION é o que permite à 0091 conceder adiante.
+  CREATE SCHEMA IF NOT EXISTS pgboss;
+  GRANT ALL ON SCHEMA pgboss TO cabinet_owner WITH GRANT OPTION;
 SQL

@@ -1,0 +1,80 @@
+-- A FILA ganha acesso ao schema dela — e o papel da APLICAÇÃO é quem o recebe.
+--
+-- Até aqui o backend não tinha onde pendurar trabalho que roda fora do request.
+-- `pg-boss` estava no `CLAUDE.md` como "depois" e a issue `api#115` §4 registrou a
+-- consequência: o recálculo de mínimo por giro (item 8 do G12) não tinha runner, e
+-- a saída seria transformá-lo em rota disparada à mão. Esta migração é a metade de
+-- banco do runner.
+--
+-- ## O QUE ESTA MIGRAÇÃO FAZ — e as DUAS coisas que ela não faz
+--
+-- Ela concede. Não cria o schema, e não cria as tabelas.
+--
+-- **Não cria o schema** porque não pode: schema é objeto do BANCO, e o papel de
+-- migração é dono do SCHEMA `public`, não do banco. Medido — `CREATE SCHEMA` como
+-- `cabinet_owner` responde `permission denied for database cabinet`. É a mesma
+-- fronteira que põe a extensão `unaccent` em `scripts/preparar-banco.sql`, e é
+-- por lá que `pgboss` nasce. O que sobra para cá é justamente o que lá não cabia:
+-- o `GRANT` ao `cabinet_app`, que só passa a existir na `0002`.
+--
+-- **Não cria as tabelas**, e isso é escolha e não impedimento. A regra da casa é
+-- que o schema mora em `migrations/`, versionado e conferido por sha256. Ela vale
+-- para o schema do DOMÍNIO, que é nosso: nós o desenhamos, nós o migramos, e um
+-- `ALTER` fora do arquivo é dívida invisível. As tabelas de uma FILA não são
+-- nossas — são estrutura interna de uma biblioteca que versiona e migra a si
+-- mesma (`pgboss.version`, hoje na versão 37) e cujo formato muda entre versões
+-- dela.
+--
+-- Copiar aqui o DDL que `getConstructionPlans()` emite (414 linhas, hoje) daria o
+-- pior dos dois mundos: o arquivo congelaria a foto de UMA versão do `pg-boss`, e o
+-- dia em que a dependência subisse, o banco teria o schema velho com a biblioteca
+-- nova — divergência que nenhuma guarda daqui enxerga, porque `drizzle-kit pull` lê
+-- só o `public` e as varreduras de catálogo dos testes também. Deixar a biblioteca
+-- migrar o que é dela é o que mantém as duas metades na mesma versão.
+--
+-- **O que é NOSSO nesta história é a fronteira**, e é ela que está escrita abaixo.
+--
+-- ## POR QUE `cabinet_app` E NÃO O DONO DO SCHEMA
+--
+-- Aqui está o ponto que decidiu o desenho inteiro. As funções que o `pg-boss` usa
+-- em operação normal — `pgboss.create_queue`, `pgboss.delete_queue` — executam DDL
+-- (`CREATE TABLE … PARTITION OF`) e **não são `SECURITY DEFINER`**: elas rodam com
+-- os privilégios de quem chama. Fila nova, partição nova, manutenção que recicla
+-- partição velha: tudo isso é `CREATE`/`DROP TABLE` pedido pelo processo que
+-- trabalha a fila.
+--
+-- Isso deixa exatamente três saídas, e duas são ruins:
+--
+-- 1. **O runner conecta como dono do schema.** Resolve o DDL e abre o que a
+--    armadilha nº1 do `CLAUDE.md` fecha: um processo de longa duração, que escreve
+--    dado de domínio, com poder de `ALTER TABLE` sobre `public` — logo, de desligar
+--    a própria política de RLS. Recusada.
+-- 2. **O runner conecta como runtime e a fila nunca faz DDL.** Exigiria criar toda
+--    fila por migração e desligar a manutenção (`supervise: false`). O preço é
+--    silencioso: sem manutenção, `pgboss.job` cresce para sempre. Recusada.
+-- 3. **O DDL é permitido, mas SÓ dentro deste schema.** É esta.
+--
+-- `cabinet_runtime` é membro de `cabinet_app` (ver `src/core/db/runtime.ts`), e a
+-- conexão da fila entra assumindo esse papel (`options: '-c role=cabinet_app'`,
+-- em `src/core/fila/fila.ts`). Duas coisas saem daí: o runner cria e apaga o que
+-- precisar aqui dentro, e **todo objeto da fila pertence ao papel de GRUPO**, não
+-- ao login que subiu primeiro — sem isso, a primeira instância viraria dona das
+-- tabelas e a segunda não conseguiria reciclar partição alheia.
+--
+-- E continua sem poder nenhum sobre `public`, onde ele não é dono de tabela alguma
+-- e responde à política como qualquer request. O teste `não é dono de nenhuma
+-- tabela do schema` (`tests/isolamento.test.ts`, grupo 4) mede exatamente isso, e
+-- mede filtrando por `nspname = 'public'`: a garantia que ele protege não é
+-- enfraquecida por esta migração, é DELIMITADA por ela.
+--
+-- ## O QUE ISTO NÃO É
+--
+-- Não é uma segunda porta para o dado de domínio. O `pg-boss` guarda payload de
+-- job, e o payload dos jobs desta casa carrega IDENTIFICADOR — nunca conteúdo de
+-- linha. Quem lê e escreve domínio é o handler do job, num pool SEPARADO, com a
+-- identidade de runtime, dentro de `comEmpresa` e sob a mesma política de todo o
+-- resto. A fila diz QUANDO; ela não sabe O QUÊ.
+
+-- `USAGE` para atravessar o schema; `CREATE` para as partições que
+-- `pgboss.create_queue` cria em runtime.
+GRANT USAGE, CREATE ON SCHEMA pgboss TO cabinet_app;

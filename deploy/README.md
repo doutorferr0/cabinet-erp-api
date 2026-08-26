@@ -548,6 +548,30 @@ docker compose -f docker-compose.prod.yml exec postgres psql -U postgres -d cabi
 SQL
 ```
 
+## Schema da fila num banco já em pé
+
+Mesma armadilha do papel de backup, e ela é **bloqueante**: `preparar-banco.sh`
+roda uma vez, na criação do volume. Num Postgres que já existia antes desta
+mudança o schema `pgboss` não está lá, e a migração `0091` — que só CONCEDE
+acesso a ele — falha com `schema "pgboss" does not exist`. Como o `migrate` é
+`depends_on` da `api`, o deploy inteiro para nesse ponto.
+
+O schema não pode nascer na migração: criar schema exige privilégio sobre o
+BANCO, e `cabinet_owner` recebe `permission denied for database cabinet` (medido).
+Por isso ele mora no passo de superusuário — e num banco já em pé, o passo de
+superusuário é este, **rodado ANTES do próximo `docker compose up`**:
+
+```sh
+docker compose -f docker-compose.prod.yml exec postgres psql -U postgres -d cabinet <<SQL
+  CREATE SCHEMA IF NOT EXISTS pgboss;
+  GRANT ALL ON SCHEMA pgboss TO cabinet_owner WITH GRANT OPTION;
+SQL
+```
+
+As TABELAS da fila não entram aqui: quem as cria é o próprio `pg-boss`, na
+primeira subida do serviço `fila`, dentro do schema acima. Ver
+`migrations/0091_fila_de_jobs.sql` para a divisão inteira.
+
 ---
 
 ## Avisos medidos/pendentes

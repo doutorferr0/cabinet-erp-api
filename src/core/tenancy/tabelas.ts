@@ -96,6 +96,18 @@ export const TABELAS_POR_EMPRESA = [
   // integridade referencial ignora política sempre.
   'payment_term_group_adjustments',
   'installment_policy',
+  // A SEGUNDA singleton por empresa (`0092`), e ela copia a forma da primeira de
+  // propósito — PK só `tenant_id`, mesma razão. **A assimetria é o padrão
+  // ausente:** `installment_policy` tem um de fábrica, porque quem não configurou
+  // ainda precisa parcelar; a do giro não tem, porque quem não configurou tem
+  // `min_stock` DIGITADO À MÃO, e recalcular sobre ele seria apagar trabalho de
+  // gente. Aqui, linha ausente é opção — não lacuna.
+  //
+  // É também a primeira tabela por empresa escrita por um JOB e não por um
+  // request (`src/jobs/recalcular-giro.ts`). O recorte não muda por causa disso, e
+  // esse é o ponto: o runner conecta com o papel de runtime e passa por
+  // `comEmpresa` como qualquer handler.
+  'inventory_turnover_policy',
   'quote_installments',
   'order_installments',
   // Participação e comissão (0044). **`commission_tiers` é o percentual da
