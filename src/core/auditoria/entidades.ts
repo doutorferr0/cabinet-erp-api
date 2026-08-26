@@ -46,6 +46,11 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // cobra a declaração, e é ela que faria um futuro reset que passasse a mexer
   // em outra tabela ser decidido aqui, não por acidente de prefixo.
   ['/api/employees/:id/reset-password', 'employees'],
+  // O CONVITE (trilho do front, ainda sem handler aqui) recebe a mesma
+  // declaração explícita: ação não herda em silêncio. A credencial mora em
+  // `employees`; se a escrita real for outra quando o handler chegar, o dono
+  // do trilho ajusta ESTA linha — que é o ponto: decisão escrita, não prefixo.
+  ['/api/employees/:id/invite', 'employees'],
 
   // --- as AÇÕES que ficam na própria família ---------------------------------
   //

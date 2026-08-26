@@ -174,6 +174,17 @@ const MAPA_DO_SERVIDOR: Record<string, MapaDeCampos> = {
  * o caso 1 abaixo continua cobrando TODA listagem que não esteja aqui.
  */
 const AINDA_SEM_WHITELIST: readonly string[] = [
+  // FINANCEIRO/CAIXA/PLATAFORMA, herdadas pelo `sync:contract` da api#209:
+  // publicam `sortBy` e não têm módulo no api — todas em 501.
+  'ListBankAccounts',
+  'ListCashMovements',
+  'ListCashRegisters',
+  'ListFinancialInstallments',
+  'ListFinancialTitles',
+  'ListPaymentModes',
+  'ListSupportGrantAudit',
+  'ListSupportGrants',
+
   // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` desta PR — o contrato é
   // CÓPIA e sincronizá-lo para destravar o `check:contract` traz a família
   // inteira. Sem módulo no api, todas em 501. Dono: o trilho do front.

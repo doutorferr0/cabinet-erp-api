@@ -109,6 +109,68 @@ import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/ban
  * operação responde 501 em voz alta em vez de fingir que funciona.
  */
 const PENDENTES: Readonly<Record<string, string>> = {
+  // HERDADAS pelo `sync:contract` da PR da senha inicial (api#209): o front
+  // publicou 27 operações depois da web#359 — financeiro fase A (títulos,
+  // parcelas, baixas, caixa, modos de pagamento), timbre da empresa,
+  // impressão de pedido, support-grants da plataforma e o trilho do CONVITE
+  // (/auth/forgot-password, /auth/set-password, credential-token,
+  // InviteEmployee). O contrato é CÓPIA e não se escolhe aos pedaços. Nenhuma
+  // tem handler no api; donos: os trilhos que as publicaram no front.
+  AuthCredentialToken:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  AuthForgotPassword:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  AuthSetPassword:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  CancelFinancialTitle:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  CreateCashMovement:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  CreateCashTransfer:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  CreateFinancialTitle:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  GetCompanyLetterhead:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  GetFinancialTitle:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  GetSupportGrant:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  InviteEmployee:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListBankAccounts:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListCashMovements:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListCashRegisters:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListFinancialInstallments:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListFinancialTitles:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListPaymentModes:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListSupportGrantAudit:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ListSupportGrants:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  OpenSupportGrant:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  PrintOrder:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  ReconcileCashMovement:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  RevokeSupportGrant:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  SettleBatch:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  SettleInstallment:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  UpdateCompanyLetterhead:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+  UpdateFinancialTitle:
+    'herdada do sync:contract da api#209 (senha inicial): o front publicou o trilho depois da web#359; sem handler no api. Dono: o trilho que a publicou no front.',
+
   // IMPRESSÃO e ETIQUETAS, herdadas pelo `sync:contract` desta PR: o contrato é
   // CÓPIA e não se escolhe aos pedaços, e sincronizá-lo para destravar o
   // `check:contract` trouxe a família inteira. Nenhuma tem módulo nem tabela no

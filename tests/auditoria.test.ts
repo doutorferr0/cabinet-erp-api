@@ -597,6 +597,23 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/goods-receipts/:id',
     '/api/goods-receipts/:id/check',
     '/api/goods-receipts/:id/post',
+    // FINANCEIRO fase A + TIMBRE + SUPPORT-GRANTS, herdados pelo
+    // `sync:contract` da api#209 (senha inicial): `git grep -E
+    // "financial_title|cash_movement|support_grant"` em `src/` e `migrations/`
+    // devolve zero — sem módulo, sem tabela, tudo 501, nomeado em
+    // `AINDA_SEM_HANDLER` com dono. Escolher nome de tabela de trilho alheio
+    // aqui reprovaria na guarda de baixo, com razão.
+    '/api/cash-movements',
+    '/api/cash-movements/:id/reconcile',
+    '/api/cash-transfers',
+    '/api/company-letterhead',
+    '/api/financial-installments/:id/settlements',
+    '/api/financial-settlements/batch',
+    '/api/financial-titles',
+    '/api/financial-titles/:id',
+    '/api/financial-titles/:id/cancel',
+    '/api/platform/support-grants',
+    '/api/platform/support-grants/:id/revoke',
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {
