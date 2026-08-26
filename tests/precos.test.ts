@@ -25,7 +25,6 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import {
   type FatoresDePreco,
   liquidoDeCompraCents,
@@ -43,8 +42,7 @@ let cookie: string
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
   await trocarPara(banco.cenario.abacaxi)

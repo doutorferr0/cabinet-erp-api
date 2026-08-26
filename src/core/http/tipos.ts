@@ -7,7 +7,7 @@
  * de abrir a sua, e o teste de arquitetura reprova isso.
  */
 
-import type { PoolClient } from 'pg'
+import type { Pool, PoolClient } from 'pg'
 import type { Poder } from '../auth/permissoes.ts'
 
 declare module 'fastify' {
@@ -26,6 +26,21 @@ declare module 'fastify' {
      * `undefined` em rota pública e quando não há empresa ativa.
      */
     db?: PoolClient | undefined
+    /**
+     * O pool do banco de CONTROLE — credencial, sessão e registry.
+     *
+     * Presente em todo request, inclusive nos públicos: ele não depende de
+     * empresa nem de organização, é um só na instalação. Existe porque **criar e
+     * alterar pessoa escreve nos dois bancos**: a ficha aqui, a credencial lá
+     * (ver `src/modules/pessoas/rotas.ts`).
+     *
+     * Repare no que ele NÃO é: caminho para um handler alcançar o banco de
+     * PRODUTO de outra organização. O controle não guarda dado de negócio, e
+     * `org_databases` é somente-leitura para o papel de runtime — um handler que
+     * pudesse reescrever o registry poderia reapontar o servidor para o banco de
+     * outro cliente.
+     */
+    controle: Pool
     /** Empresa declarada nesta transação. `null` quando o operador não tem vínculo. */
     empresaAtiva: string | null
     /**

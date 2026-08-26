@@ -25,13 +25,14 @@
     "db:down": "docker compose down -v",
     "seed:dev": "node --env-file-if-exists=.env src/core/db/semear-dev.ts",
     "seed:prod": "node --env-file-if-exists=.env src/core/db/semear-producao.ts",
-    "setup:dev": "pnpm db:up && pnpm migrate && pnpm db:runtime && pnpm seed:dev",
+    "setup:dev": "pnpm db:up && pnpm provision:dev && pnpm db:runtime && pnpm seed:dev",
     "migrate": "node --env-file-if-exists=.env src/core/db/migrar.ts",
     "db:runtime": "node --env-file-if-exists=.env src/core/db/runtime.ts",
     "db:pull": "node scripts/conferir-schema.ts --write",
     "check:schema": "node scripts/conferir-schema.ts",
     "dev": "node --env-file-if-exists=.env --watch src/main.ts",
-    "start": "node src/main.ts"
+    "start": "node src/main.ts",
+    "provision:dev": "node --env-file-if-exists=.env src/core/db/provisionar.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.1.2",

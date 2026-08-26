@@ -34,8 +34,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { classificar } from '../src/core/http/classificacao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
+import {
+  type Banco,
+  hashDaCredencial,
+  type Pessoas,
+  semearPessoaComSenha,
+  semearPessoas,
+  subirBanco,
+} from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 /** 1% na escala de 4 casas do contrato. */
@@ -56,8 +62,7 @@ beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
   empresa = banco.cenario.abacaxi
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   cookie = await entrar(pessoas.operador.email)
@@ -111,13 +116,14 @@ async function entrar(email: string, senha = pessoas.senha): Promise<string> {
 
 /** Uma pessoa nova, vinculada como VENDEDOR — o papel da dívida. */
 async function comoVendedor(): Promise<string> {
-  const { rows } = await banco.dono.query<{ id: string; email: string }>(
-    `INSERT INTO employees (email, name, password_hash)
-     SELECT $1, 'Vendedor da Sonda', password_hash FROM employees WHERE id = $2
-     RETURNING id, email`,
-    [`vendedor-${Date.now()}@cabinet.test`, pessoas.operador.id],
-  )
-  const vendedor = rows[0] as { id: string; email: string }
+  // A MESMA senha do operador: a credencial vive no controle desde a `0088`, e é
+  // de lá que o hash é copiado — copiar de `employees` deixaria de compilar
+  // contra o schema e, pior, deixaria a pessoa sem credencial nenhuma.
+  const vendedor = await semearPessoaComSenha(banco, {
+    email: `vendedor-${Date.now()}@cabinet.test`,
+    nome: 'Vendedor da Sonda',
+    hash: await hashDaCredencial(banco, pessoas.operador.id),
+  })
   await comEmpresa(banco.dono, empresa, async (cliente) => {
     await cliente.query(
       `INSERT INTO employee_company (tenant_id, employee_id, role_id)
@@ -529,15 +535,13 @@ describe('3. a grade de participação e o congelamento', () => {
     // colide — e a ordem das linhas no corpo é do cliente. Dois atendentes, e a
     // troca vem na ordem pior de propósito.
     const pedido = await pedidoComDoisGrupos('2026-04-12')
-    const outro = await comEmpresa(banco.dono, empresa, async (cliente) => {
-      const { rows } = await cliente.query<{ id: string }>(
-        `INSERT INTO employees (email, name, password_hash)
-         SELECT $1, 'Segundo Atendente', password_hash FROM employees WHERE id = $2
-         RETURNING id`,
-        [`atendente-${Date.now()}@cabinet.test`, pessoas.operador.id],
-      )
-      return rows[0]?.id as string
-    })
+    const outro = (
+      await semearPessoaComSenha(banco, {
+        email: `atendente-${Date.now()}@cabinet.test`,
+        nome: 'Segundo Atendente',
+        hash: await hashDaCredencial(banco, pessoas.operador.id),
+      })
+    ).id
 
     const primeira = await porHttp('PUT', `/api/orders/${pedido}/participants`, {
       payload: grade([

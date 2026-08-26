@@ -37,7 +37,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { montarPedido } from '../src/core/impressao/pedido.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
@@ -69,8 +68,7 @@ let cookie: string
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
   await trocarPara(banco.cenario.abacaxi)
@@ -261,10 +259,12 @@ describe('2. `pedidos:imprimir` não é `orcamento:imprimir`', () => {
   it('quem não tem a permissão recebe 403 com `papel-insuficiente`', async () => {
     const doc = await criarPedido()
 
-    await comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
-      cliente.query('UPDATE employees SET must_change_password = false WHERE id = $1', [
-        pessoas.trocaSenha.id,
-      ]),
+    // A pendência de troca é da CREDENCIAL, no banco de controle — `employees`
+    // não a tem mais desde a `0088`. Sem empresa declarada, porque `credentials`
+    // não é tabela por empresa e não há política a satisfazer.
+    await banco.donoDoControle.query(
+      'UPDATE credentials SET must_change_password = false WHERE employee_id = $1',
+      [pessoas.trocaSenha.id],
     )
     const doViewer = await entrar(pessoas.trocaSenha.email)
     await trocarPara(banco.cenario.abacaxi, doViewer)

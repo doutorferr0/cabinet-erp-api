@@ -40,6 +40,7 @@
 import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
+import { atualizarCredencial, criarCredencial } from '../../core/auth/credencial.ts'
 import {
   camposInvalidos,
   conflito,
@@ -126,16 +127,19 @@ const EH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Hash que NENHUMA senha satisfaz.
  *
  * O contrato cria o colaborador sem senha (não há campo para ela em
- * `EmployeeWriteRequest`) e `employees.password_hash` é `NOT NULL`. Inventar uma
- * senha padrão seria abrir uma conta com credencial conhecida; este sentinela não
- * é hash argon2 válido, então `conferirSenha` devolve `false` para qualquer
- * tentativa — a mesma convenção de "senha inutilizável" do Django.
+ * `EmployeeWriteRequest`) e `credentials.password_hash` é `NOT NULL`. Inventar
+ * uma senha padrão seria abrir uma conta com credencial conhecida; este
+ * sentinela não é hash argon2 válido, então `conferirSenha` devolve `false` para
+ * qualquer tentativa — a mesma convenção de "senha inutilizável" do Django.
  *
  * A consequência é honesta e está declarada: **a pessoa é cadastrada e ainda não
  * consegue entrar.** O caminho que lhe dá uma senha (convite ou reset pelo
  * administrador) não existe neste corte do contrato, e fingir que existe seria
  * pior. `must_change_password` fica ligado para que, no dia em que ele existir, a
  * primeira coisa exigida seja trocar a senha.
+ *
+ * Desde a `0088` ele é gravado no banco de CONTROLE, não aqui — a ficha não tem
+ * mais coluna de senha, e essa é a mudança inteira.
  */
 const SENHA_INUTILIZAVEL = '!'
 
@@ -233,31 +237,56 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
 
       conferirCadastro(corpo)
       const email = texto(corpo.email) as string
+      // Caminho rápido, não a decisão. Quem DECIDE unicidade é
+      // `uq_credentials_email_lower`, no controle, porque o e-mail é único na
+      // instalação inteira e este banco só conhece uma organização. Esta consulta
+      // fica porque pega o caso comum sem escrever nada, e responde igual.
+      //
+      // 409 e não 400: o pedido está bem formado e o e-mail é a credencial —
+      // "já cadastrado" é fato sobre o estado do grupo, não erro de digitação.
+      // Sem membro de extensão junto: o contrato só declara `fields` e
+      // `existingPartnerId`, e o serializador apaga em silêncio o que inventar.
       if ((await porEmail(cliente, email)) !== null) {
-        // 409 e não 400: o pedido está bem formado e o e-mail é a credencial —
-        // "já cadastrado" é fato sobre o estado do grupo, não erro de digitação.
-        // Sem membro de extensão junto: o contrato só declara `fields` e
-        // `existingPartnerId`, e o serializador apaga em silêncio o que inventar.
         throw conflito('E-mail já cadastrado no grupo.', TIPO.emailJaCadastrado)
       }
 
+      const ativo = corpo.active ?? true
       const { rows } = await cliente.query<{ id: string }>(
-        `INSERT INTO employees (email, name, password_hash, must_change_password,
-                                document, phone, photo_url, active)
-         VALUES ($1,$2,$3,true,$4,$5,$6,$7) RETURNING id`,
+        `INSERT INTO employees (email, name, document, phone, photo_url, active)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
         [
           email,
           texto(corpo.name),
-          SENHA_INUTILIZAVEL,
           texto(corpo.document),
           texto(corpo.phone),
           texto(corpo.photoUrl),
           // Criar já desativado é estado que a tela não pede, mas o campo é do
           // contrato: `null` no cadastro vira `true`, como em parceiros.
-          corpo.active ?? true,
+          ativo,
         ],
       )
       const id = rows[0]?.id as string
+
+      // **A segunda metade da pessoa, no banco de CONTROLE.** A ficha acima não
+      // tem senha desde a `0088`; quem decide acesso é `credentials`, e é lá que
+      // o e-mail é único na instalação inteira.
+      //
+      // Depois do INSERT da ficha e ANTES do commit da transação do request: a
+      // falha comum — e-mail já usado, aqui ou em outra organização — derruba a
+      // transação e não deixa meia pessoa deste lado. O resíduo possível é o
+      // inverso (credencial gravada, commit falhando depois) e está declarado em
+      // `credencial.ts`: sem ficha, não vira acesso nenhum.
+      const { criada } = await criarCredencial(req.controle, {
+        employeeId: id,
+        organizationId: req.session.organizationId,
+        email,
+        passwordHash: SENHA_INUTILIZAVEL,
+        mustChangePassword: true,
+        active: ativo,
+      })
+      if (!criada) {
+        throw conflito('E-mail já cadastrado no grupo.', TIPO.emailJaCadastrado)
+      }
 
       // O vínculo nasce junto, e o contrato diz por quê: cadastrar alguém que
       // não trabalha em empresa nenhuma é estado que a tela não sabe mostrar.
@@ -294,6 +323,9 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
       await exigirFicha(cliente, id)
       conferirCadastro(corpo)
       const email = texto(corpo.email) as string
+      const ativo = corpo.active ?? false
+      // Caminho rápido dentro desta organização; quem decide é o controle, logo
+      // abaixo do UPDATE — ver o cadastro, mesma razão.
       const dono = await porEmail(cliente, email)
       if (dono !== null && dono.id !== id) {
         throw conflito('E-mail já cadastrado no grupo.', TIPO.emailJaCadastrado)
@@ -319,9 +351,22 @@ export function rotasDePessoas(): Record<string, RouteHandlerMethod> {
           texto(corpo.photoUrl),
           // `?? false` e não `?? true`: no `PUT` a omissão APAGA, e desativar
           // por omissão é a mesma regra que vale para parceiros.
-          corpo.active ?? false,
+          ativo,
         ],
       )
+
+      // **A credencial acompanha, e só no que é ACESSO.** O controle não conhece
+      // nome, telefone nem foto, e não deve: o que atravessa é o e-mail (que É o
+      // login) e a situação (que abre ou fecha a porta). Deixar os dois lados
+      // divergirem daria a pessoa desativada na ficha continuando a entrar.
+      //
+      // `false` aqui é o e-mail novo já pertencendo a outra pessoa da
+      // instalação — inclusive de outra organização, que este banco não enxerga.
+      // Mesmo 409 do cadastro, e a transação do produto desfaz o UPDATE acima.
+      if (!(await atualizarCredencial(req.controle, id, { email, active: ativo }))) {
+        throw conflito('E-mail já cadastrado no grupo.', TIPO.emailJaCadastrado)
+      }
+
       return reply.send(paraDto(await exigirFicha(cliente, id)))
     },
 

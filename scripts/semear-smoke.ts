@@ -50,6 +50,7 @@
  */
 
 import { Pool } from 'pg'
+import { criarCredencial } from '../src/core/auth/credencial.ts'
 import { protegerSenha } from '../src/core/auth/senha.ts'
 import { urlDoBanco } from '../src/core/db/ambiente.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
@@ -146,6 +147,8 @@ export async function empresaVigiada(
 /** Quem já existe sai daqui intocado — nem senha, nem nome. Ver o cabeçalho. */
 export async function colaboradorDaSonda(
   pool: Pool,
+  controle: Pool,
+  organizacaoId: string,
   config: ConfiguracaoDaSonda,
 ): Promise<{ id: string; criado: boolean }> {
   const achado = await pool.query<{ id: string; active: boolean }>(
@@ -163,12 +166,28 @@ export async function colaboradorDaSonda(
   }
 
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash, must_change_password)
-     VALUES ($1, $2, $3, false) RETURNING id`,
-    [config.email, config.nome, await protegerSenha(config.senha)],
+    'INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id',
+    [config.email, config.nome],
   )
   const id = rows[0]?.id
   if (id === undefined) throw new Error('o INSERT do colaborador de sonda não devolveu id')
+
+  // A credencial, no CONTROLE — sem ela a sonda cadastra a pessoa e o login dela
+  // recusa, que é o defeito mais confuso possível numa sonda de smoke.
+  const { criada } = await criarCredencial(controle, {
+    employeeId: id,
+    organizationId: organizacaoId,
+    email: config.email,
+    passwordHash: await protegerSenha(config.senha),
+    mustChangePassword: false,
+    active: true,
+  })
+  if (!criada) {
+    throw new Error(
+      `O e-mail ${config.email} já tem credencial no controle apontando para outra ` +
+        'pessoa — o e-mail é único na instalação inteira.',
+    )
+  }
   return { id, criado: true }
 }
 
@@ -225,9 +244,12 @@ export async function vincularComoViewer(
   })
 }
 
-export async function semearSonda(pool: Pool, config: ConfiguracaoDaSonda) {
+export async function semearSonda(pool: Pool, controle: Pool, config: ConfiguracaoDaSonda) {
   const empresa = await empresaVigiada(pool, config.empresa)
-  const colaborador = await colaboradorDaSonda(pool, config)
+  const { rows } = await pool.query<{ id: string }>('SELECT id FROM organizations')
+  const organizacaoId = rows[0]?.id
+  if (organizacaoId === undefined) throw new Error('este banco de produto não tem organização')
+  const colaborador = await colaboradorDaSonda(pool, controle, organizacaoId, config)
   const vinculoCriado = await vincularComoViewer(pool, empresa.id, colaborador.id)
   return { empresa, colaborador, vinculoCriado }
 }
@@ -235,8 +257,9 @@ export async function semearSonda(pool: Pool, config: ConfiguracaoDaSonda) {
 if (import.meta.filename === process.argv[1]) {
   const config = lerConfiguracao()
   const pool = new Pool({ connectionString: urlDoBanco('migracao') })
+  const controle = new Pool({ connectionString: urlDoBanco('controle-migracao') })
   try {
-    const resumo = await semearSonda(pool, config)
+    const resumo = await semearSonda(pool, controle, config)
     console.log(`empresa vigiada: ${resumo.empresa.code} — ${resumo.empresa.name}`)
     console.log(
       `colaborador ${config.email}: ${resumo.colaborador.criado ? 'criado' : 'já existia (senha intocada)'}`,
@@ -247,5 +270,6 @@ if (import.meta.filename === process.argv[1]) {
     console.log('CABINET_SMOKE_SENHA no segredo do repositório — o script não a mostra depois.')
   } finally {
     await pool.end()
+    await controle.end()
   }
 }

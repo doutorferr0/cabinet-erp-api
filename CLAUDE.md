@@ -44,7 +44,19 @@ dinâmica. Instalar dependência "só pra testar" é como o escopo vaza.
 `pnpm` com `minimumReleaseAge: 10080` (7 dias) — obrigatório, pós-supply-chain. Sem exceção.
 
 ## A GARANTIA DE ISOLAMENTO — o que não pode ser afrouxado
-Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = risco terminal.
+Tudo o mais neste repo é negociável; isto não é. Vazamento entre clientes = risco terminal.
+
+**São DOIS níveis, e eles não se protegem do mesmo jeito.** Confundi-los é o erro caro:
+
+| | nível 1 — ORGANIZAÇÃO (o cliente) | nível 2 — EMPRESA (o CNPJ do grupo) |
+|---|---|---|
+| separados por | **a conexão**: um banco cada | **RLS**: política por `tenant_id` |
+| quem recusa | o Postgres (`CONNECT` por papel) + o roteador | o Postgres (política) |
+| errar no código | **VAZA** — não há política embaixo | não vaza: a política filtra |
+| ponto único | `src/core/tenancy/roteador.ts` | `src/core/tenancy/contexto.ts` |
+
+O nível 1 virou banco dedicado em 2026-08-26 (decisão de 17/18-08). Antes era uma linha
+`organizations` num banco compartilhado, e o comentário da `0003` já registrava a dívida.
 
 1. **Toda tabela nova com `tenant_id` nasce com o pacote completo:** PK composta
    `(tenant_id, id)` · FK **composta** para as outras tabelas por empresa · `ENABLE` +
@@ -56,9 +68,25 @@ Tudo o mais neste repo é negociável; isto não é. Vazamento entre empresas = 
    a lista no catálogo do Postgres — tabela esquecida reprova ali, não em revisão.
 2. **Três identidades, nunca uma.** superusuário só em `scripts/preparar-banco.sql` ·
    `cabinet_owner` (NÃO superusuário) aplica migração · `cabinet_runtime` (membro de
-   `cabinet_app`, `NOBYPASSRLS`, dono de nada) serve request. **Duas URLs** em `.env`.
+   `cabinet_app`, `NOBYPASSRLS`, dono de nada) serve request. **Quatro URLs** em `.env` —
+   o par (migração, runtime) vezes o par (controle, produto).
    A aplicação servindo request com a URL de migração passa em todo teste de comportamento e
    não protege nada — é a armadilha nº1 documentada.
+2b. **NÍVEL 1: papel de Postgres POR ORGANIZAÇÃO, e o registry não guarda senha.** O usuário
+   da organização A não tem `CONNECT` no banco da B — destino trocado vira erro de conexão, e
+   não leitura alheia. `org_databases` guarda host/porta/base/usuário e o **NOME** da variável
+   de ambiente com a senha; um `SELECT` de rotina no registry não pode ser vazamento de
+   credencial. E o roteador CONFERE, ao abrir o pool, que o banco diz ser da organização que
+   ele pediu — a trava que pega o registry apontando para o lugar errado com o usuário certo.
+   **Quem escreve o registry é o provisionamento**, nunca o servidor: o papel de runtime tem
+   `SELECT` e mais nada sobre ele. Provado em `tests/isolamento-de-organizacao.test.ts`, com
+   dois bancos de verdade, e travado em `tests/arquitetura.test.ts`.
+2c. **A CREDENCIAL mora no controle, a FICHA no produto, e o `id` é o mesmo.** `credentials`
+   (e-mail, hash, organização) decide quem entra e para qual banco ir — o login não escolhe
+   organização, então o e-mail é único na INSTALAÇÃO inteira. `employees` perdeu
+   `password_hash`, `must_change_password` e a unicidade do e-mail na `0088`. Criar pessoa
+   escreve nos dois lados no mesmo pedido: ficha primeiro, credencial depois, as duas antes do
+   commit — ver `src/core/auth/credencial.ts`.
 3. **`set_config('app.current_tenant', $1, true)` só em `src/core/tenancy/contexto.ts`.**
    Ponto ÚNICO, dentro de transação, com **parâmetro ligado**. `SET LOCAL` não aceita bind e
    viraria interpolação de string. Emitir o GUC em qualquer outro arquivo é defeito.
@@ -159,11 +187,12 @@ CREATE TABLE partners (
 ## Comandos
 ```
 pnpm install
-pnpm setup:dev          # db:up + migrate + db:runtime + seed:dev — os QUATRO, nesta ordem
+pnpm setup:dev          # db:up + provision:dev + db:runtime + seed:dev — os QUATRO, nesta ordem
+pnpm provision:dev      # migra CONTROLE e produto, e registra a organização em org_databases
 pnpm dev                # servidor em :3000
 pnpm db:up / db:down    # postgres:17 em localhost:5433 (dev; os testes sobem o próprio)
-pnpm migrate            # aplica migrations/ com a URL do DONO
-pnpm db:runtime         # cria o papel de LOGIN a partir da própria DATABASE_URL
+pnpm migrate            # N+1 bancos: migrations-controle/ + migrations/ de CADA organização
+pnpm db:runtime         # cria os DOIS papéis de LOGIN (produto e controle) das próprias URLs
 pnpm check              # biome check --write
 pnpm check:ci           # biome ci (é o que o CI roda — --write não aplica fix "unsafe")
 pnpm check-types        # tsc -b --force
@@ -179,6 +208,17 @@ extensão `.ts`**, e sintaxe não-apagável (enum, namespace, parameter property
 **Armadilha medida:** `pnpm migrate` sozinho deixa o banco de dev sem papel de LOGIN (a
 migração cria `cabinet_app`, que é NOLOGIN). O servidor sobe, responde `/health`, e devolve
 500 na primeira consulta com `password authentication failed`. Use `pnpm setup:dev`.
+
+**Ovo-e-galinha do primeiro dia:** `pnpm migrate` migra o controle e os bancos das
+organizações REGISTRADAS — antes do primeiro registro não há nenhuma, e o banco de produto
+ficaria para trás em silêncio. `pnpm provision:dev` quebra isso uma vez; do segundo dia em
+diante `pnpm migrate` basta.
+
+**Armadilha medida (2026-08-26):** a `0003` insere a organização com id FIXO em todo banco
+migrado. Com um banco por organização, todos responderiam o MESMO uuid quando o roteador
+perguntasse de quem são — e a conferência de destino viraria decoração. A identidade passa a
+ser dada no provisionamento (`adotarOrganizacao`, em `src/core/db/provisionar.ts`), não pela
+migração. O sintoma foi colisão de PK no controle ao registrar a segunda organização.
 
 **Rota nova = handler novo no mapa de `src/core/http/servidor.ts`.** O glue registra TODA
 operação do contrato; a que não tem handler responde **501**. Não existe passo de "declarar a

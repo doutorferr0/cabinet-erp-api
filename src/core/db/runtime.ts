@@ -56,6 +56,16 @@ export async function garantirUsuarioRuntime(
   urlMigracao: string,
   usuario: string,
   senha: string,
+  /**
+   * O papel de GRUPO em que pendurar o usuário. `cabinet_app` é o do banco de
+   * produto; o banco de CONTROLE tem o seu (`cabinet_controle`), com outros
+   * `GRANT`s — ele não tem tabela por empresa nenhuma, e tem a credencial.
+   *
+   * Parâmetro, e não dois arquivos quase iguais: o que muda entre os dois bancos
+   * é uma palavra, e o que NÃO pode mudar — `NOSUPERUSER`, `NOBYPASSRLS`, a
+   * recusa de papel preexistente errado — é o arquivo inteiro.
+   */
+  papelDeGrupo: 'cabinet_app' | 'cabinet_controle' = 'cabinet_app',
 ): Promise<void> {
   // `CREATE ROLE` não aceita parâmetro ligado — nem no nome, nem na senha. Os dois
   // entram na string do comando. Daí a lista branca no nome e o escape na senha.
@@ -82,9 +92,9 @@ export async function garantirUsuarioRuntime(
     }
 
     // Idempotente por construção: `GRANT` de uma associação que já existe é
-    // silencioso no Postgres. O que ele exige é `ADMIN OPTION` sobre
-    // `cabinet_app` — que `cabinet_owner` tem por tê-lo criado na migração.
-    await cliente.query(`GRANT cabinet_app TO ${usuario}`)
+    // silencioso no Postgres. O que ele exige é `ADMIN OPTION` sobre o papel de
+    // grupo — que `cabinet_owner` tem por tê-lo criado na migração.
+    await cliente.query(`GRANT ${papelDeGrupo} TO ${usuario}`)
   } finally {
     await cliente.end()
   }
@@ -134,8 +144,25 @@ function literal(valor: string): string {
 // `down` em `/health/db`. Medido, não previsto.
 if (process.argv[1] === import.meta.filename) {
   const { urlDoBanco } = await import('./ambiente.ts')
-  const alvo = new URL(urlDoBanco('runtime'))
-  const usuario = decodeURIComponent(alvo.username)
-  await garantirUsuarioRuntime(urlDoBanco('migracao'), usuario, decodeURIComponent(alvo.password))
-  console.log(`✓ papel de runtime \`${usuario}\` pronto`)
+
+  // DOIS papéis, um por banco, e nenhum serve para o outro: os `GRANT` são
+  // diferentes (o do produto tem as tabelas por empresa, o do controle tem a
+  // credencial) e, mais importante, `CONNECT` é por banco. Um papel só para os
+  // dois seria uma credencial que alcança o controle E um cliente.
+  const pares = [
+    { papel: 'runtime', migracao: 'migracao', grupo: 'cabinet_app' },
+    { papel: 'controle', migracao: 'controle-migracao', grupo: 'cabinet_controle' },
+  ] as const
+
+  for (const { papel, migracao, grupo } of pares) {
+    const alvo = new URL(urlDoBanco(papel))
+    const usuario = decodeURIComponent(alvo.username)
+    await garantirUsuarioRuntime(
+      urlDoBanco(migracao),
+      usuario,
+      decodeURIComponent(alvo.password),
+      grupo,
+    )
+    console.log(`✓ papel de ${papel} \`${usuario}\` pronto`)
+  }
 }

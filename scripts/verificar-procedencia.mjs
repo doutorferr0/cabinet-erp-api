@@ -17,19 +17,32 @@
  * licença, não capricho de documentação.
  */
 
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-const DIR = 'migrations'
+/**
+ * Os DOIS conjuntos de migração. O de controle entrou junto com o banco de
+ * controle: tabela nova lá é tabela de credencial, sessão ou roteamento — o tipo
+ * de decisão que menos pode nascer sem a procedência escrita ao lado dela.
+ */
+const DIRS = ['migrations', 'migrations-controle']
+// `filter(existsSync)` abaixo: a guarda é rodada também contra repositórios
+// MÍNIMOS, montados por `tests/procedencia.test.ts` para exercitar cada motivo de
+// reprova sem criar migração de mentira aqui. Um deles ter só `migrations/` não é
+// estado a denunciar — denunciar seria trocar a mensagem sobre a procedência por
+// um ENOENT do `node:fs`, que é o que este arquivo existe para não fazer.
 const CAMPOS = ['fonte', 'tomado', 'divergido']
 const CRIA_TABELA = /^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z_][a-z0-9_]*)"?/i
 
 const notice = readFileSync('NOTICE', 'utf8').toLowerCase()
 const falhas = []
 
-for (const arquivo of readdirSync(DIR)
-  .filter((nome) => nome.endsWith('.sql'))
-  .sort()) {
+for (const [DIR, arquivo] of DIRS.filter(existsSync).flatMap((dir) =>
+  readdirSync(dir)
+    .filter((nome) => nome.endsWith('.sql'))
+    .sort()
+    .map((nome) => [dir, nome]),
+)) {
   const linhas = readFileSync(path.join(DIR, arquivo), 'utf8').split('\n')
 
   linhas.forEach((linha, i) => {

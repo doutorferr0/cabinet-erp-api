@@ -50,12 +50,11 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { FastifyInstance } from 'fastify'
-import type { Pool } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { rotasDeAutenticacao } from '../src/core/auth/rotas.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
+import type { Roteador } from '../src/core/tenancy/roteador.ts'
 import { rotasDeAtividades } from '../src/modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../src/modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../src/modules/catalogo/rotas.ts'
@@ -266,17 +265,17 @@ function allowlistJaImplementada(
 /**
  * O mesmo mapa que `construirServidor` monta, a partir das MESMAS funções.
  *
- * O `pool` só é capturado pelos closures — nenhuma função abre conexão para
+ * O `roteador` só é capturado pelos closures — nenhuma função abre conexão para
  * devolver as próprias chaves —, então esta parte roda sem banco. Quem prova
  * que esta cópia não divergiu do `servidor.ts` é a sonda HTTP.
  */
-function mapaDeHandlers(pool: Pool): Set<string> {
+function mapaDeHandlers(roteador: Roteador): Set<string> {
   return new Set(
     Object.keys({
-      ...rotasDeSaude(pool),
+      ...rotasDeSaude(roteador),
       ...rotasDeRelatorios(),
       ...rotasDePagamento(),
-      ...rotasDeAutenticacao(pool),
+      ...rotasDeAutenticacao(roteador),
       ...rotasDeCatalogo(),
       ...rotasDeLookups(),
       ...rotasDeEstoque(),
@@ -317,7 +316,7 @@ beforeAll(async () => {
   operacoes = operacoesDoContrato(readFileSync(CONTRATO, 'utf8'))
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
-  mapa = mapaDeHandlers(banco.runtime)
+  mapa = mapaDeHandlers(banco.roteador)
   // A sonda entra como `owner`, e isso não é conforto: com `admin`, uma escrita
   // em família de papel `owner` (`/api/projects`, `/api/dashboard`) sairia 403 na
   // BORDA, antes do handler, e mascararia exatamente o 501 que se procura.
@@ -328,8 +327,7 @@ beforeAll(async () => {
       [banco.cenario.abacaxi, pessoas.operador.id],
     )
   })
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar()
   const trocou = await app.inject({

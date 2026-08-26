@@ -35,7 +35,7 @@ let empresaReal: string
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   const sufixo = randomUUID().slice(0, 8)
-  const resumo = await semearProducao(banco.dono, {
+  const resumo = await semearProducao(banco.dono, banco.donoDoControle, {
     organizacao: { code: `ORG-${sufixo}`, name: 'Organização real' },
     empresa: {
       code: `AA-${sufixo.slice(0, 4).toUpperCase()}`,

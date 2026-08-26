@@ -35,8 +35,12 @@ import {
 } from '../src/core/http/classificacao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, subirBanco, vincular as vincularNoBanco } from './apoio/banco.ts'
+import {
+  type Banco,
+  semearPessoaComSenha,
+  subirBanco,
+  vincular as vincularNoBanco,
+} from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
@@ -301,21 +305,16 @@ let ambivalente: { email: string }
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   const hash = await protegerSenha(SENHA)
-  const criar = async (rotulo: string): Promise<{ id: string; email: string }> => {
-    const { rows } = await banco.dono.query<{ id: string; email: string }>(
-      `INSERT INTO employees (email, name, password_hash, must_change_password)
-       VALUES ($1, $2, $3, false) RETURNING id, email`,
-      [`${rotulo}-${randomUUID().slice(0, 8)}@cabinet.test`, `Pessoa ${rotulo}`, hash],
-    )
-    const pessoa = rows[0]
-    if (!pessoa) throw new Error(`seed não devolveu ${rotulo}`)
-    return pessoa
-  }
+  const criar = async (rotulo: string): Promise<{ id: string; email: string }> =>
+    semearPessoaComSenha(banco, {
+      email: `${rotulo}-${randomUUID().slice(0, 8)}@cabinet.test`,
+      nome: `Pessoa ${rotulo}`,
+      hash,
+    })
   const vincular = async (empresa: string, employeeId: string, papel: Papel): Promise<void> => {
     await comEmpresa(banco.dono, empresa, async (cliente) => {
       await vincularNoBanco(cliente, empresa, employeeId, papel)
@@ -600,13 +599,11 @@ describe('4a. papel customizado é atribuível pela identidade estável', () => 
     const sufixo = randomUUID().slice(0, 8)
     const email = `financeiro-e2e-${sufixo}@cabinet.test`
     const hash = await protegerSenha(SENHA)
-    const { rows } = await banco.dono.query<{ id: string }>(
-      `INSERT INTO employees (email, name, password_hash, must_change_password)
-       VALUES ($1, $2, $3, false) RETURNING id`,
-      [email, `Financeiro E2E ${sufixo}`, hash],
-    )
-    const employeeId = rows[0]?.id
-    if (!employeeId) throw new Error('pessoa do Financeiro não foi criada')
+    const { id: employeeId } = await semearPessoaComSenha(banco, {
+      email,
+      nome: `Financeiro E2E ${sufixo}`,
+      hash,
+    })
     await comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
       vincularNoBanco(cliente, banco.cenario.abacaxi, employeeId, 'viewer'),
     )

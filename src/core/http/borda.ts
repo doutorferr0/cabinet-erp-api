@@ -48,11 +48,11 @@
 
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
-import type { Pool } from 'pg'
 import { gravarRastros } from '../auditoria/registro.ts'
 import { PERMISSAO_RESERVADA, poderPermite } from '../auth/permissoes.ts'
 import { poderNoVinculo } from '../auth/repositorio.ts'
 import { declararEmpresa } from '../tenancy/contexto.ts'
+import type { Roteador } from '../tenancy/roteador.ts'
 import { classificar, type Exigencia } from './classificacao.ts'
 import { naoAutenticado, papelInsuficiente, proibido, semEmpresaAtiva, TIPO } from './problema.ts'
 import './tipos.ts'
@@ -60,10 +60,16 @@ import './tipos.ts'
 /** Métodos que só leem. Para eles, "sem empresa" é lista vazia, não erro. */
 const SO_LEITURA = new Set(['GET', 'HEAD', 'OPTIONS'])
 
-async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<void> {
-  const { pool } = opcoes
+async function plugin(app: FastifyInstance, opcoes: { roteador: Roteador }): Promise<void> {
+  const { roteador } = opcoes
 
   app.decorateRequest('db', undefined)
+  // Por GETTER, e não por valor: o Fastify 5 recusa decorator de request com
+  // tipo de referência (`FST_ERR_DEC_REFERENCE_TYPE`), justamente para que
+  // ninguém compartilhe estado mutável entre requests sem perceber. Aqui o
+  // compartilhamento é o ponto — o pool do controle é um só na instalação —, e o
+  // getter é como se declara isso de propósito.
+  app.decorateRequest('controle', { getter: () => roteador.controle })
   app.decorateRequest('empresaAtiva', null)
   app.decorateRequest('poder', null)
 
@@ -108,6 +114,14 @@ async function plugin(app: FastifyInstance, opcoes: { pool: Pool }): Promise<voi
       if (SO_LEITURA.has(req.method)) return
       throw semEmpresaAtiva()
     }
+
+    // O BANCO vem da organização da SESSÃO, e de nenhum outro lugar. Não há
+    // caminho por onde o cliente informe organização — nem cabeçalho, nem
+    // parâmetro, nem corpo —, porque um id de organização que o pedido escolhe é
+    // o pedido escolhendo o banco de quem ele quiser ler. O roteador é o único
+    // ponto que abre pool, e ele confere que o banco aberto é mesmo o dessa
+    // organização antes de devolvê-lo.
+    const pool = await roteador.daOrganizacao(req.session.organizationId)
 
     const cliente = await pool.connect()
     try {

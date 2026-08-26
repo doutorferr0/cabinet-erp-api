@@ -32,6 +32,7 @@
  */
 
 import { Pool } from 'pg'
+import { criarCredencial } from '../auth/credencial.ts'
 import { protegerSenha } from '../auth/senha.ts'
 import { comEmpresa } from '../tenancy/contexto.ts'
 import { urlDoBanco } from './ambiente.ts'
@@ -170,11 +171,12 @@ export type ResumoDeProducao = {
 
 export async function semearProducao(
   pool: Pool,
+  controle: Pool,
   config: ConfiguracaoDeProducao,
 ): Promise<ResumoDeProducao> {
   const organizacao = await organizacaoUnica(pool, config.organizacao)
   const empresa = await empresaReal(pool, organizacao.id, config.empresa)
-  const admin = await colaboradorAdmin(pool, config.admin)
+  const admin = await colaboradorAdmin(pool, controle, organizacao.id, config.admin)
   const vinculoCriado = await vincular(pool, empresa.id, admin.id, config.admin.papel)
 
   const amostra = config.amostraFake
@@ -300,6 +302,8 @@ async function empresaReal(
  */
 async function colaboradorAdmin(
   pool: Pool,
+  controle: Pool,
+  organizacaoId: string,
   pedido: ConfiguracaoDeProducao['admin'],
 ): Promise<{ id: string; email: string; criado: boolean }> {
   const achado = await pool.query<{ id: string }>(
@@ -310,11 +314,30 @@ async function colaboradorAdmin(
   if (existente !== undefined) return { id: existente, email: pedido.email, criado: false }
 
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash, must_change_password)
-     VALUES ($1, $2, $3, $4) RETURNING id`,
-    [pedido.email, pedido.nome, await protegerSenha(pedido.senha), pedido.trocarSenha],
+    'INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id',
+    [pedido.email, pedido.nome],
   )
-  return { id: obrigatorio(rows[0]?.id, 'employee'), email: pedido.email, criado: true }
+  const id = obrigatorio(rows[0]?.id, 'employee')
+
+  // A credencial, no CONTROLE. Sem ela a instalação sobe, responde `/health/db`
+  // e não deixa ninguém entrar — que é onde a `#91` parou, agora com um banco a
+  // mais para esquecer.
+  const { criada } = await criarCredencial(controle, {
+    employeeId: id,
+    organizationId: organizacaoId,
+    email: pedido.email,
+    passwordHash: await protegerSenha(pedido.senha),
+    mustChangePassword: pedido.trocarSenha,
+    active: true,
+  })
+  if (!criada) {
+    throw new Error(
+      `O e-mail ${pedido.email} já tem credencial no banco de controle. O e-mail é ` +
+        'único na instalação inteira: ou a pessoa já foi semeada por outra ' +
+        'organização, ou este controle não é o desta instalação.',
+    )
+  }
+  return { id, email: pedido.email, criado: true }
 }
 
 /**
@@ -658,8 +681,9 @@ if (process.argv[1] === import.meta.filename) {
   // socket com o banco de produção.
   const config = lerConfiguracao()
   const pool = new Pool({ connectionString: urlDoBanco('migracao') })
+  const controle = new Pool({ connectionString: urlDoBanco('controle-migracao') })
   try {
-    const r = await semearProducao(pool, config)
+    const r = await semearProducao(pool, controle, config)
     console.log(
       [
         '✓ banco de produção semeado',
@@ -682,5 +706,6 @@ if (process.argv[1] === import.meta.filename) {
     )
   } finally {
     await pool.end()
+    await controle.end()
   }
 }

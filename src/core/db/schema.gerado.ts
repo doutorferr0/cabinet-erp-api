@@ -159,8 +159,6 @@ export const employees = pgTable(
     id: uuid().defaultRandom().primaryKey().notNull(),
     email: varchar({ length: 160 }).notNull(),
     name: varchar({ length: 160 }).notNull(),
-    password_hash: varchar({ length: 255 }).notNull(),
-    must_change_password: boolean().default(false).notNull(),
     active: boolean().default(true).notNull(),
     created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     updated_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
@@ -169,7 +167,7 @@ export const employees = pgTable(
     photo_url: varchar({ length: 500 }),
   },
   (_table) => [
-    uniqueIndex('uq_employees_email_lower').using('btree', sql`lower((email)::text)`),
+    index('ix_employees_email_lower').using('btree', sql`lower((email)::text)`),
     check(
       'ck_employees_document',
       sql`(document IS NULL) OR ((document)::text ~ '^[0-9]{11}$'::text)`,
@@ -186,23 +184,6 @@ export const organizations = pgTable(
     created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   },
   (table) => [unique('organizations_code_key').on(table.code)],
-)
-
-export const sessions = pgTable(
-  'sessions',
-  {
-    sid: text().primaryKey().notNull(),
-    dados: jsonb().notNull(),
-    expira_em: timestamp({ withTimezone: true, mode: 'string' }).notNull(),
-    criada_em: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    tocada_em: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-  },
-  (table) => [
-    index('ix_sessions_expira_em').using(
-      'btree',
-      table.expira_em.asc().nullsLast().op('timestamptz_ops'),
-    ),
-  ],
 )
 
 export const product_variants = pgTable(

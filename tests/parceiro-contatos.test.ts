@@ -28,8 +28,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { protegerSenha } from '../src/core/auth/senha.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
+import {
+  type Banco,
+  type Pessoas,
+  semearPessoaComSenha,
+  semearPessoas,
+  subirBanco,
+  vincular,
+} from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 
@@ -51,8 +57,7 @@ let semVinculo: string
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   cookie = await entrar(pessoas.operador.email, pessoas.senha)
@@ -102,17 +107,11 @@ async function trocarPara(qual: string, empresa: string): Promise<void> {
 /** Uma pessoa nova com o papel pedido, já dentro da empresa ativa. */
 async function comPapel(papel: string): Promise<string> {
   const senha = 'senha-de-teste-123'
-  const { rows } = await banco.dono.query<{ id: string; email: string }>(
-    `INSERT INTO employees (email, name, password_hash, must_change_password)
-     VALUES ($1, $2, $3, false) RETURNING id, email`,
-    [
-      `${papel}-${randomUUID().slice(0, 8)}@cabinet.test`,
-      `Pessoa ${papel}`,
-      await protegerSenha(senha),
-    ],
-  )
-  const nova = rows[0]
-  if (!nova) throw new Error(`seed não devolveu ${papel}`)
+  const nova = await semearPessoaComSenha(banco, {
+    email: `${papel}-${randomUUID().slice(0, 8)}@cabinet.test`,
+    nome: `Pessoa ${papel}`,
+    hash: await protegerSenha(senha),
+  })
   const empresa = banco.cenario.abacaxi
   await comEmpresa(banco.dono, empresa, async (c) => {
     await vincular(c, empresa, nova.id, papel)

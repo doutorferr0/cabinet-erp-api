@@ -35,8 +35,8 @@ describe('semeadura de produção', () => {
       amostraFake: false,
     }
 
-    const primeira = await semearProducao(banco.dono, config)
-    const segunda = await semearProducao(banco.dono, config)
+    const primeira = await semearProducao(banco.dono, banco.donoDoControle, config)
+    const segunda = await semearProducao(banco.dono, banco.donoDoControle, config)
     const rows = await comEmpresa(banco.dono, primeira.empresa.id, async (cliente) => {
       const vinculos = await cliente.query<{ slug: string; n: string }>(
         `SELECT r.slug, count(*)::text AS n

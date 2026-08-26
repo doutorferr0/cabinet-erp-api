@@ -18,7 +18,6 @@ import fastifyCors from '@fastify/cors'
 import fastifySession from '@fastify/session'
 import Fastify, { type FastifyInstance } from 'fastify'
 import openapiGlue from 'fastify-openapi-glue'
-import type { Pool } from 'pg'
 import { rotasDeAtividades } from '../../modules/atividades/rotas.ts'
 import { rotasDeLookups } from '../../modules/catalogo/lookups.ts'
 import { rotasDeCatalogo } from '../../modules/catalogo/rotas.ts'
@@ -51,6 +50,7 @@ import { auditoria } from '../auditoria/registro.ts'
 import { ArmazemDeSessaoPostgres, agendarColheitaDeSessoes } from '../auth/armazem-de-sessao.ts'
 import { rotasDeAutenticacao } from '../auth/rotas.ts'
 import { pararMotor } from '../impressao/motor.ts'
+import type { Roteador } from '../tenancy/roteador.ts'
 import { borda } from './borda.ts'
 import { corpoDoProblema, ErroHttp, naoImplementado } from './problema.ts'
 import './tipos.ts'
@@ -105,7 +105,12 @@ const CABECALHOS_PERMITIDOS = ['content-type']
 const VALIDADE_DO_PREFLIGHT_S = 600
 
 export type OpcoesDoServidor = {
-  pool: Pool
+  /**
+   * O ponto único que transforma organização em conexão. Substituiu o `pool`
+   * solto: com um banco por organização, um pool no construtor seria o servidor
+   * inteiro apontado para um cliente só.
+   */
+  roteador: Roteador
   /** Assina o cookie de sessão. 32 caracteres no mínimo — o plugin recusa menos. */
   segredoDeSessao: string
   producao?: boolean
@@ -118,7 +123,7 @@ export type OpcoesDoServidor = {
 }
 
 export async function construirServidor(opcoes: OpcoesDoServidor): Promise<FastifyInstance> {
-  const { pool, segredoDeSessao, producao = false, registrarLog = false } = opcoes
+  const { roteador, segredoDeSessao, producao = false, registrarLog = false } = opcoes
 
   const app = Fastify({ logger: registrarLog, trustProxy: producao })
 
@@ -170,7 +175,9 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     secret: segredoDeSessao,
     // O cookie é OPACO: carrega o id da sessão e nada mais. Papel, empresa ativa
     // e validade moram no banco, onde podem ser revogados de um lado só.
-    store: new ArmazemDeSessaoPostgres(pool),
+    // A sessão mora no CONTROLE: ela é quem diz qual banco de produto abrir,
+    // então não pode morar dentro de um deles.
+    store: new ArmazemDeSessaoPostgres(roteador.controle),
     saveUninitialized: false,
     rolling: true,
     cookieName: 'cabinet_sessao',
@@ -188,7 +195,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
   // A varredura de sessões vencidas nasce e morre com o servidor. Ela não é
   // request nem rota: é a única rotina do processo, e sem ela a tabela
   // `sessions` só cresce (quem fecha o navegador nunca chama `destroy`).
-  const colheita = agendarColheitaDeSessoes(pool, {
+  const colheita = agendarColheitaDeSessoes(roteador.controle, {
     intervaloMs: opcoes.intervaloDaColheitaMs,
     aoFalhar: (erro) => app.log.error({ err: erro }, 'varredura de sessões vencidas falhou'),
   })
@@ -204,12 +211,12 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
   // borda, no `onSend`, dentro da transação. Registrada antes dela por leitura —
   // decoração antes de quem a usa —, e não por dependência de ordem de hook.
   await app.register(auditoria)
-  await app.register(borda, { pool })
+  await app.register(borda, { roteador })
 
   const manipuladores: Record<string, ReturnType<typeof rotasDeSaude>[string]> = {
-    ...rotasDeSaude(pool),
+    ...rotasDeSaude(roteador),
     ...rotasDePapeis(),
-    ...rotasDeAutenticacao(pool),
+    ...rotasDeAutenticacao(roteador),
     ...rotasDeCatalogo(),
     ...rotasDeLookups(),
     ...rotasDeEstoque(),
