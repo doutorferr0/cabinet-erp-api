@@ -49,10 +49,38 @@ async function entrar(email: string, senha = pessoas.senha): Promise<string> {
 // --- prova de vida -------------------------------------------------------------
 
 describe('saúde', () => {
-  it('/health responde sem sessão', async () => {
+  it('/health responde sem sessão, e carimba a identidade do binário', async () => {
     const r = await app.inject({ method: 'GET', url: '/health' })
     expect(r.statusCode).toBe(200)
-    expect(r.json()).toEqual({ status: 'ok' })
+    // `version` e `commit` chegaram OBRIGATÓRIOS pelo `sync:contract` da fase C
+    // do G10, e derrubavam esta rota com 500. Sem carimbo no ambiente os dois
+    // saem `desconhecido` — LITERAL, nunca vazio nem ausente: o contrato
+    // distingue "imagem mal construída" de "servidor velho", e campo ausente
+    // confundiria os dois.
+    expect(r.json()).toEqual({ status: 'ok', version: 'desconhecido', commit: 'desconhecido' })
+  })
+
+  it('com carimbo no ambiente, `/health` devolve o carimbo', async () => {
+    // O caso que impede o `desconhecido` de virar constante: sem ele, alguém
+    // podendo trocar a leitura do ambiente por um literal não reprovaria nada, e
+    // a rota que existe para dizer QUAL CÓDIGO ESTÁ NO AR passaria a dizer
+    // sempre a mesma coisa.
+    const antes = { v: process.env.APP_VERSION, c: process.env.APP_COMMIT }
+    process.env.APP_VERSION = 'v0.3.1-12-g844b360'
+    process.env.APP_COMMIT = '844b360'
+    try {
+      const r = await app.inject({ method: 'GET', url: '/health' })
+      expect(r.json()).toEqual({
+        status: 'ok',
+        version: 'v0.3.1-12-g844b360',
+        commit: '844b360',
+      })
+    } finally {
+      if (antes.v === undefined) delete process.env.APP_VERSION
+      else process.env.APP_VERSION = antes.v
+      if (antes.c === undefined) delete process.env.APP_COMMIT
+      else process.env.APP_COMMIT = antes.c
+    }
   })
 
   it('/health/db diz que o schema está em dia', async () => {

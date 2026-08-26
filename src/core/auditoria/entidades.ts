@@ -64,6 +64,35 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   // fazer um GET passar por aqui exigiria a exceção que é da fase B.
   ['/api/print-settings', 'print_settings'],
   ['/api/label-layouts', 'label_layouts'],
+  // O TIMBRE (`web#373`). A tabela é `tenants`, e o rastro dela importa mais que
+  // o das duas de cima: `tenants` é GLOBAL e não tem RLS, então o `audit_log` é
+  // o ÚNICO registro de quem mexeu na razão social e no CNPJ que saem carimbados
+  // no papel do cliente. `payload` leva operação e identificadores, nunca
+  // conteúdo — a tabela é append-only por `GRANT`.
+  ['/api/company-letterhead', 'tenants'],
+  // ═══ HERDADAS pelo `sync:contract` da FASE C do G10 (api#163) ═══
+  //
+  // Dois trilhos alheios, e **só entram as que têm TABELA de verdade** — o que
+  // não tem fica em `SEM_HANDLER_E_SEM_TABELA`, na bateria. Nome de tabela
+  // inventado grava rastro que aponta para lugar nenhum, e a guarda "toda tabela
+  // do mapa existe no banco" reprova — com razão.
+  //
+  // FINANCEIRO e CAIXA (G7): a fase A já criou as cinco tabelas; falta o
+  // handler. Declarar agora é de graça e evita o pior caso — o dia em que o
+  // handler chegar e o rastro sair com a tabela marcada por `?`.
+  ['/api/financial-titles/:id/cancel', 'financial_titles'],
+  ['/api/financial-titles', 'financial_titles'],
+  ['/api/financial-installments/:id/settlements', 'financial_settlements'],
+  ['/api/financial-settlements/batch', 'financial_settlements'],
+  ['/api/cash-movements/:id/reconcile', 'cash_movements'],
+  ['/api/cash-movements', 'cash_movements'],
+  ['/api/cash-transfers', 'cash_transfers'],
+  // CICLO DE CREDENCIAL (`web#366`): dois caminhos de AÇÃO sobre `employees`,
+  // que existe. Linha PRÓPRIA e não herança do pai — o caminho tem trecho fixo
+  // depois do parâmetro, e herdar em silêncio é indistinguível de esquecer.
+  // Aqui a tabela é a mesma do pai, e a linha existe para DIZER isso.
+  ['/api/employees/:id/invite', 'employees'],
+  ['/api/employees/:id/reset-password', 'employees'],
   ['/api/quotes/:id/cancel', 'quotes'],
   ['/api/orders/:id/cancel', 'orders'],
   ['/api/activities/:id/done', 'activities'],

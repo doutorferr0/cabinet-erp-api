@@ -70,6 +70,26 @@ const SO_DO_CLIENTE = 'urn:cabinet:erro:resposta-nao-json'
  * comportamento, e é exatamente isso que ela existe para impedir.
  */
 const AINDA_NAO_EMITIDAS: readonly string[] = [
+  // HERDADAS do `sync:contract` da FASE C do G10 (api#163). Onze URNs de dois
+  // trilhos alheios — ciclo de credencial/suporte (`web#366`) e financeiro/caixa
+  // (G7) —, e nenhum handler no api as lança porque nenhuma das 25 operações
+  // delas tem handler: todas respondem 501, nomeadas em `AINDA_SEM_HANDLER`.
+  //
+  // **Elas ficam AQUI e não em `TIPO`/`TITULO_POR_TIPO`**, e o cabeçalho desta
+  // lista diz por quê: declarar o título de um erro que ninguém lança faria esta
+  // guarda ficar verde descrevendo intenção em vez de comportamento. Sair daqui
+  // e entrar lá é o MESMO commit — o de quem implementar a recusa.
+  'urn:cabinet:erro:token-invalido',
+  'urn:cabinet:erro:token-expirado',
+  'urn:cabinet:erro:email-nao-enviado',
+  'urn:cabinet:erro:concessao-encerrada',
+  'urn:cabinet:erro:sem-concessao-de-suporte',
+  'urn:cabinet:erro:suporte-ja-em-organizacao',
+  'urn:cabinet:erro:titulo-com-baixa',
+  'urn:cabinet:erro:parcela-ja-quitada',
+  'urn:cabinet:erro:valor-acima-do-saldo',
+  'urn:cabinet:erro:movimento-ja-conciliado',
+  'urn:cabinet:erro:periodo-fechado',
   // As CINCO de COMISSÃO saíram desta lista na FASE B do G8 (api#118): os treze
   // handlers entraram, e as cinco recusas passaram a ser emitidas de verdade por
   // `src/modules/comissoes/rotas.ts`. Declarar título de erro que ninguém lança

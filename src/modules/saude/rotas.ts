@@ -18,9 +18,35 @@ import type { RouteHandlerMethod } from 'fastify'
 import type { Pool } from 'pg'
 import { contarPendentes } from '../../core/db/migrar.ts'
 
+/**
+ * A identidade do binário que respondeu, carimbada na imagem.
+ *
+ * **Entrou como PEDÁGIO, e o pedágio era um 500.** O `sync:contract` da fase C
+ * do G10 trouxe `HealthStatus` com `version` e `commit` **obrigatórios** — campo
+ * novo obrigatório derruba a rota velha, e `/health` passou a responder 500
+ * porque o handler mandava só `{ status }`. É o caso já documentado de
+ * "obrigatório novo mata rota que nada tem a ver".
+ *
+ * Vem do AMBIENTE e não do `package.json`: o que interessa é o commit publicado,
+ * e a versão do manifesto não muda a cada deploy. `desconhecido` quando a imagem
+ * foi construída sem carimbo — e é literal, nunca vazio nem ausente, porque o
+ * contrato distingue "não sei" (imagem mal construída) de "não me disseram"
+ * (servidor velho), e campo ausente confundiria os dois.
+ */
+const DESCONHECIDO = 'desconhecido'
+
+function naoVazio(valor: string | undefined): string {
+  return valor !== undefined && valor.trim() !== '' ? valor.trim() : DESCONHECIDO
+}
+
 export function rotasDeSaude(pool: Pool): Record<string, RouteHandlerMethod> {
   return {
-    Health: async (_req, reply) => reply.send({ status: 'ok' }),
+    Health: async (_req, reply) =>
+      reply.send({
+        status: 'ok',
+        version: naoVazio(process.env.APP_VERSION),
+        commit: naoVazio(process.env.APP_COMMIT),
+      }),
 
     HealthDb: async (req, reply) => {
       try {

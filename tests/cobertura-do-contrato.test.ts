@@ -130,6 +130,45 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'ListGoodsReceipts',
   'PostGoodsReceipt',
   'UpdateGoodsReceipt',
+  // HERDADAS do `sync:contract` da FASE C do G10 (api#163) — **25 operações de
+  // DOIS trilhos**, e é a quarta vez que esta lista cresce pelo mesmo motivo: o
+  // contrato é CÓPIA e não se escolhe aos pedaços. Sincronizá-lo para publicar
+  // `PrintOrder` e as duas do timbre trouxe a família inteira das outras duas.
+  //
+  // CICLO DE CREDENCIAL e SUPORTE DA PLATAFORMA (`web#366`). Sem módulo e sem
+  // tabela: varredura em `schema.gerado.ts` não acha `grant`/`support`/
+  // `credential`/`token`. Dono: o trilho de acesso.
+  'AuthForgotPassword',
+  'AuthCredentialToken',
+  'AuthSetPassword',
+  'InviteEmployee',
+  'ResetEmployeePassword',
+  'ListSupportGrants',
+  'OpenSupportGrant',
+  'GetSupportGrant',
+  'RevokeSupportGrant',
+  'ListSupportGrantAudit',
+  // FINANCEIRO e CAIXA (G7, `web#340`/`web#358`). **Estas TÊM tabela** — a fase
+  // A do G7 criou `financial_titles`, `financial_installments`,
+  // `financial_settlements`, `cash_movements`, `cash_transfers`,
+  // `bank_accounts`, `cash_registers` e `payment_modes`. O que falta é o módulo,
+  // e é por isso que elas ganharam linha em `ENTIDADES` e em `classificacao.ts`
+  // enquanto as de suporte, sem tabela, não ganharam. Dono: issue #110/#112.
+  'ListFinancialTitles',
+  'CreateFinancialTitle',
+  'GetFinancialTitle',
+  'UpdateFinancialTitle',
+  'CancelFinancialTitle',
+  'ListFinancialInstallments',
+  'SettleInstallment',
+  'SettleBatch',
+  'ListCashMovements',
+  'CreateCashMovement',
+  'ReconcileCashMovement',
+  'CreateCashTransfer',
+  'ListBankAccounts',
+  'ListCashRegisters',
+  'ListPaymentModes',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')

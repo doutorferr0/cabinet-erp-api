@@ -44,7 +44,38 @@ beforeAll(async () => {
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
   await trocarPara(banco.cenario.abacaxi)
+  await semearTimbre()
 })
+
+/**
+ * O TIMBRE do cenário — e por que ele precisou ser semeado na fase C.
+ *
+ * Esta bateria passava sem ele, e é exatamente esse o defeito que a `#163` fase C
+ * consertou: `timbreDaEmpresa` devolve `rows[0] ?? null`, a linha de `tenants` da
+ * empresa ativa SEMPRE existe, e o `if (timbre === null)` da `#202` nunca era
+ * verdadeiro. As dez asserções daqui rodavam contra um PDF com o cabeçalho caído
+ * no nome FANTASIA, sem endereço, CNPJ nem Inscrição Estadual — o `§E` põe os
+ * três no alto de toda página.
+ *
+ * Por SQL e não pela rota nova de propósito: esta bateria mede a IMPRESSÃO, e
+ * acoplá-la a `UpdateCompanyLetterhead` faria um defeito na escrita do timbre
+ * reprovar aqui também. Quem mede a rota é `tests/impressao-pedido.test.ts`.
+ */
+async function semearTimbre(): Promise<void> {
+  await comEmpresa(banco.dono, banco.cenario.abacaxi, (cliente) =>
+    cliente.query(
+      `UPDATE tenants
+          SET legal_name = 'VERTZ COMERCIO DE ILUMINACAO LTDA',
+              cnpj = '11222333000181', state_registration = '123456789',
+              address_street = 'Rua XV de Novembro', address_number = '400',
+              address_district = 'Centro', address_city = 'Blumenau',
+              address_state = 'SC', address_zip_code = '89010025',
+              phone = '4733220000', email = 'contato@vertz.com.br'
+        WHERE id = $1`,
+      [banco.cenario.abacaxi],
+    ),
+  )
+}
 
 afterAll(async () => {
   await app?.close()
@@ -140,6 +171,10 @@ describe('1. o PDF sai, e sai do handler', () => {
     })
     expect(r.statusCode).toBe(404)
     expect(r.headers['content-type']).toContain('application/problem+json')
+    // O `detail`, e não só o código: esta rota tem DOIS 404 — documento ausente
+    // e timbre ausente. Medido: sem esta linha o caso passava com o timbre em
+    // branco, afirmando "id inexistente" sobre uma recusa que não era essa.
+    expect(r.json()).toMatchObject({ detail: 'Orçamento não encontrado.' })
   })
 })
 

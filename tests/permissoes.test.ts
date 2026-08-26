@@ -311,6 +311,32 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   '/api/label-layouts',
   '/api/labels',
   '/api/print-settings',
+  // O TIMBRE (`web#373`, api#163 fase C). Exige `impressao:configurar`, que
+  // nenhum template de fábrica concede — a mesma das duas de cima, e a linha
+  // acima já não descreve estas três: a `0083`/`0084` deram tabela às outras e
+  // esta tem handler. O que continua valendo é o fechamento: só `Proprietário`
+  // e `Administrador` alcançam por `grants_all`, e o resto se monta no checkbox.
+  //
+  // Fechada é a resposta CERTA aqui, e não herança: o timbre é razão social,
+  // CNPJ e Inscrição Estadual carimbados em todo papel que sai da empresa. Quem
+  // edita orçamento não precisa disso, e `tenants` não tem RLS para segurar
+  // engano.
+  '/api/company-letterhead',
+  // HERDADAS pelo `sync:contract` desta MESMA PR, de dois trilhos alheios:
+  // ciclo de credencial/suporte (`web#366`) e financeiro/caixa (G7). Nascem
+  // FECHADAS em `sistema:administrar` — sem módulo e sem handler no api, todas
+  // em 501 —, e a linha existe para dar DONO à dívida, não para decidir política
+  // que não é deste trilho. Escolher aqui uma ação existente seria, por um
+  // trilho de impressão, decidir quem mexe no caixa dos outros.
+  '/api/platform/support-grants',
+  '/api/financial-titles',
+  '/api/financial-installments',
+  '/api/financial-settlements',
+  '/api/cash-movements',
+  '/api/cash-transfers',
+  '/api/bank-accounts',
+  '/api/cash-registers',
+  '/api/payment-modes',
   '/api/employees/:id/commission-tiers',
   '/api/orders/:id/participants',
   '/api/partners/:id/commission-tiers',

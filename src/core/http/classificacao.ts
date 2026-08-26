@@ -215,6 +215,16 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   // que o cliente assina, e a medida do rolo de etiqueta.
   ['/api/label-layouts', 'impressao:configurar'],
   ['/api/print-settings', 'impressao:configurar'],
+  // O TIMBRE (`web#373`). Mesma ação que as duas de cima, e pelo mesmo motivo:
+  // decidir como a empresa aparece no papel que sai porta afora. Aqui isso é
+  // literal — razão social, CNPJ e Inscrição Estadual no alto de toda página.
+  //
+  // **É a primeira escrita deste repo numa tabela GLOBAL sem RLS.** `tenants`
+  // não tem política nenhuma (a `0068` deixou o achado escrito), então esta
+  // linha da matriz e o `WHERE id = req.empresaAtiva` de `gravarTimbre` são as
+  // duas únicas coisas entre um `PUT` e o timbre da vizinha. Nas outras famílias
+  // o banco seria a terceira; nesta, não é.
+  ['/api/company-letterhead', 'impressao:configurar'],
   // `/api/labels` CONTINUA fechada, e não por falta de dono: a única operação
   // dela é `GET .../print`. Esta coluna governa ESCRITA, e a borda nem consulta
   // o papel num GET — mesmo desenho de `/api/reports`. Não é aqui que a
@@ -314,6 +324,33 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
+  // ═══ HERDADAS pelo `sync:contract` desta PR — 25 operações de DOIS trilhos ═══
+  //
+  // O contrato é CÓPIA e não se escolhe aos pedaços: sincronizá-lo para publicar
+  // as três rotas do G10 trouxe a família inteira das outras duas. Nenhuma tem
+  // módulo, tabela nem handler no api, e todas respondem 501.
+  //
+  // **As dezesseis nascem FECHADAS, e a linha não decide política.** Sem ela o
+  // efeito seria idêntico — caminho sem linha cai em `PERMISSAO_RESERVADA` pelo
+  // ramo logo abaixo. O que a linha acrescenta é o DONO: escolher aqui uma das
+  // ações existentes seria, por um trilho de impressão, decidir quem mexe no
+  // caixa dos outros. Quem implementar troca a linha, e trocar é uma linha.
+  //
+  // CICLO DE CREDENCIAL / suporte da plataforma (`web#366`).
+  ['/api/platform/support-grants', PERMISSAO_RESERVADA],
+  // FINANCEIRO e CAIXA (G7, `web#340`/`web#358`). Título, parcela, baixa,
+  // movimento de caixa, transferência — e os três cadastros de apoio
+  // (`bank-accounts`, `cash-registers`, `payment-modes`), que só publicam GET
+  // hoje mas entram com a linha para não caírem no fechamento por omissão no dia
+  // em que ganharem escrita. Mesmo argumento de `/api/purchases`, acima.
+  ['/api/financial-titles', PERMISSAO_RESERVADA],
+  ['/api/financial-installments', PERMISSAO_RESERVADA],
+  ['/api/financial-settlements', PERMISSAO_RESERVADA],
+  ['/api/cash-movements', PERMISSAO_RESERVADA],
+  ['/api/cash-transfers', PERMISSAO_RESERVADA],
+  ['/api/bank-accounts', PERMISSAO_RESERVADA],
+  ['/api/cash-registers', PERMISSAO_RESERVADA],
+  ['/api/payment-modes', PERMISSAO_RESERVADA],
 ]
 
 export function classificar(caminho: string): Exigencia {

@@ -140,6 +140,64 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
   UpdateGoodsReceipt:
     'herdada do sync:contract da FASE A do G4; nao ha modulo nem tabela no api e a operacao responde 501. Dono: o trilho que a publicou.',
+  // HERDADAS do `sync:contract` da FASE C do G10 (api#163) -- 25 operacoes de DOIS
+  // trilhos. O contrato e COPIA: sincroniza-lo para publicar PrintOrder e o timbre
+  // trouxe a familia inteira das outras duas. As duas metades tem motivos
+  // DIFERENTES, e a diferenca decide onde cada uma entra nas outras guardas.
+  //
+  // CICLO DE CREDENCIAL e SUPORTE (web#366): sem modulo E SEM TABELA.
+  AuthForgotPassword:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  AuthCredentialToken:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  AuthSetPassword:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  InviteEmployee:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  ResetEmployeePassword:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  ListSupportGrants:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  OpenSupportGrant:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  GetSupportGrant:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  RevokeSupportGrant:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  ListSupportGrantAudit:
+    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
+  // FINANCEIRO e CAIXA (G7): sem modulo, MAS COM TABELA. Por isso elas ganharam
+  // linha em `ENTIDADES` e em `classificacao.ts` e as de suporte nao ganharam.
+  ListFinancialTitles:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  CreateFinancialTitle:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  GetFinancialTitle:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  UpdateFinancialTitle:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  CancelFinancialTitle:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  ListFinancialInstallments:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  SettleInstallment:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  SettleBatch:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  ListCashMovements:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  CreateCashMovement:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  ReconcileCashMovement:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  CreateCashTransfer:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  ListBankAccounts:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  ListCashRegisters:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  ListPaymentModes:
+    'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
 }
 
 /**

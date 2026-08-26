@@ -597,6 +597,29 @@ describe('o mapa de entidades cobre o contrato', () => {
     '/api/goods-receipts/:id',
     '/api/goods-receipts/:id/check',
     '/api/goods-receipts/:id/post',
+    // HERDADAS do `sync:contract` da FASE C do G10 (api#163) — pela quarta vez a
+    // mesma história. Dois trilhos: ciclo de credencial/suporte (`web#366`) e
+    // financeiro/caixa (G7, `web#340`/`web#358`).
+    //
+    // **E aqui elas se dividem em DUAS metades, por uma razão medida.**
+    //
+    // As de SUPORTE ficam nesta lista porque `support_grants` **não existe**:
+    // varredura em `src/core/db/schema.gerado.ts` não acha tabela com `grant`,
+    // `support`, `credential` nem `token`. Declarar linha no mapa exigiria
+    // inventar o nome da tabela de um trilho alheio, e a guarda de baixo
+    // reprovaria — com razão — nome que aponta para lugar nenhum.
+    '/api/platform/support-grants',
+    '/api/platform/support-grants/:id/revoke',
+    // As de EMPLOYEE são caminho de AÇÃO sobre uma tabela que EXISTE, e por isso
+    // NÃO entram aqui: elas ganharam linha própria em `ENTIDADES`. Herdar
+    // `employees` do pai em silêncio é indistinguível de esquecer, e foi assim
+    // que a conversão passou verde gravando na tabela errada.
+    //
+    // As de FINANCEIRO também não entram: `financial_titles`,
+    // `financial_installments`, `financial_settlements`, `cash_movements` e
+    // `cash_transfers` **existem no schema** — a fase A do G7 já criou as
+    // tabelas, só não há handler. Tabela que existe tem nome certo a declarar, e
+    // deixá-las aqui seria esconder num "sem tabela" o que tem tabela.
   ]
 
   it('todo caminho de mutação de domínio tem linha declarada', async () => {
