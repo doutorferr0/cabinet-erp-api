@@ -121,15 +121,26 @@ describe('1. o drizzle-kit só puxa; nunca escreve no banco', () => {
     expect(culpados).toEqual([])
   })
 
-  it('não existe arquivo de migração fora de `migrations/`', async () => {
+  it('não existe arquivo de migração fora dos dois diretórios sancionados', async () => {
     // `drizzle-kit pull` escreve um `NNNN_*.sql` e um `meta/` junto do schema.
-    // Se um dia esses artefatos forem commitados, o repositório passa a ter dois
-    // diretórios de migração — e a próxima pessoa tem duas respostas para "de
-    // onde vem o schema". O puxador manda tudo isso para um diretório temporário
-    // justamente para que este caso continue verde.
+    // Se um dia esses artefatos forem commitados, o repositório passa a ter mais
+    // um diretório de migração — e a próxima pessoa tem mais uma resposta para
+    // "de onde vem o schema". O puxador manda tudo isso para um diretório
+    // temporário justamente para que este caso continue verde.
+    //
+    // **São DOIS os sancionados, e não um.** `migrations/` é o banco de produto,
+    // um por organização; `migrations-controle/` é o banco de controle, um só na
+    // instalação. A separação não é organização de arquivo: cada banco tem a SUA
+    // `schema_migrations`, e um diretório único faria o controle contar como
+    // pendentes as migrações do produto — `/health/db` de um acusaria o atraso do
+    // outro. O que continua proibido é um TERCEIRO, nascido de ferramenta.
     const raiz = await readdir(RAIZ, { withFileTypes: true })
     const diretorios = raiz
-      .filter((e) => e.isDirectory() && !['node_modules', '.git', 'migrations'].includes(e.name))
+      .filter(
+        (e) =>
+          e.isDirectory() &&
+          !['node_modules', '.git', 'migrations', 'migrations-controle'].includes(e.name),
+      )
       .map((e) => path.join(RAIZ, e.name))
     const culpados = (await Promise.all(diretorios.map(arquivosDe)))
       .flat()

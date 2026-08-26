@@ -36,7 +36,6 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
@@ -65,8 +64,7 @@ const MARCO = { from: '2026-03-01', to: '2026-03-31' }
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
   await trocarPara(banco.cenario.abacaxi)
@@ -121,7 +119,7 @@ async function semearCenario(): Promise<Cenario> {
   // isso que o vínculo é que decide onde eles aparecem.
   const criarPessoa = async (nome: string, email: string) => {
     const { rows } = await banco.dono.query<{ id: string }>(
-      `INSERT INTO employees (email, name, password_hash) VALUES ($1, $2, 'x') RETURNING id`,
+      `INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id`,
       [email, nome],
     )
     return rows[0]?.id as string

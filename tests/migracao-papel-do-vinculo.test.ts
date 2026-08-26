@@ -94,8 +94,8 @@ async function criarVinculoAntigo(
   slug: string,
 ): Promise<{ employeeId: string; roleId: string }> {
   const { rows } = await banco.dono.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash)
-     VALUES ($1, 'Pessoa do upgrade', 'x') RETURNING id`,
+    `INSERT INTO employees (email, name)
+     VALUES ($1, 'Pessoa do upgrade') RETURNING id`,
     [`upgrade-${randomUUID()}@cabinet.test`],
   )
   const employeeId = rows[0]?.id

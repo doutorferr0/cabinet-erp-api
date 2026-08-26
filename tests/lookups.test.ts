@@ -16,7 +16,6 @@
 import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
@@ -30,8 +29,7 @@ beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
   await semearLookups(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
   await trocarPara(banco.cenario.abacaxi)

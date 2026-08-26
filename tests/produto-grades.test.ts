@@ -29,7 +29,6 @@ import type { PoolClient } from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ErroHttp } from '../src/core/http/problema.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import {
   definirDoProduto as definirFornecedores,
   listarDoProduto as listarFornecedores,
@@ -59,8 +58,7 @@ beforeAll(async () => {
   // front usa. Os blocos 1 e 2 continuam batendo direto nas funções — não é
   // duplicação: eles exercitam as escritas, que seguem sem rota de propósito.
   pessoas = await semearPessoas(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
 }, 120_000)

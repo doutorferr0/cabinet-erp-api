@@ -39,8 +39,7 @@ import { PERMISSOES_FINAS, type Permissao } from '../src/core/auth/permissoes.ts
 import { protegerSenha } from '../src/core/auth/senha.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, subirBanco } from './apoio/banco.ts'
+import { type Banco, semearPessoaComSenha, subirBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
@@ -58,8 +57,7 @@ const comExcecao = new Map<Permissao, string>()
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   vendedor = await pessoaComPapel('vendedor', [])
@@ -105,13 +103,11 @@ async function pessoaComPapel(rotulo: string, excecoes: readonly Permissao[]): P
   }
 
   const hash = await protegerSenha(SENHA)
-  const { rows } = await banco.dono.query<{ id: string; email: string }>(
-    `INSERT INTO employees (email, name, password_hash, must_change_password)
-     VALUES ($1, $2, $3, false) RETURNING id, email`,
-    [`${slug}@cabinet.test`, `Pessoa ${rotulo}`, hash],
-  )
-  const pessoa = rows[0]
-  if (!pessoa) throw new Error(`seed não devolveu ${rotulo}`)
+  const pessoa = await semearPessoaComSenha(banco, {
+    email: `${slug}@cabinet.test`,
+    nome: `Pessoa ${rotulo}`,
+    hash,
+  })
   await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
     await cliente.query(
       'INSERT INTO employee_company (tenant_id, employee_id, role_id) VALUES ($1, $2, $3)',

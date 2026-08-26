@@ -18,10 +18,12 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
 import { Client, Pool, type PoolClient } from 'pg'
+import { criarCredencial } from '../../src/core/auth/credencial.ts'
 import { protegerSenha } from '../../src/core/auth/senha.ts'
-import { migrar } from '../../src/core/db/migrar.ts'
+import { DIRETORIO_CONTROLE, migrar } from '../../src/core/db/migrar.ts'
 import { garantirUsuarioRuntime } from '../../src/core/db/runtime.ts'
 import { comEmpresa } from '../../src/core/tenancy/contexto.ts'
+import { criarRoteador, type Roteador } from '../../src/core/tenancy/roteador.ts'
 import { TABELAS_POR_EMPRESA } from '../../src/core/tenancy/tabelas.ts'
 
 /**
@@ -38,6 +40,21 @@ const IMAGEM = process.env.CABINET_IMAGEM_PG ?? 'postgres:17-alpine'
 const SENHA_DONO = 'cabinet_owner'
 const USUARIO_RUNTIME = 'cabinet_runtime'
 const SENHA_RUNTIME = 'cabinet_runtime'
+
+/**
+ * O banco de CONTROLE do cenário — credencial, sessão e o registry que diz onde
+ * mora o banco de produto desta única organização.
+ */
+const BASE_DE_CONTROLE = 'cabinet_controle'
+const USUARIO_DE_CONTROLE = 'cabinet_controle_runtime'
+const SENHA_DE_CONTROLE = 'cabinet_controle_runtime'
+
+/** Nomes das variáveis de ambiente com as senhas — o registry guarda o NOME. */
+const SENHA_ENV = 'CABINET_SENHA_ORG_TESTE'
+const SENHA_ENV_DONO = 'CABINET_SENHA_DONO_TESTE'
+
+/** Login membro de `cabinet_owner`, só para o modo `sem-force`. Ver `criarSabotador`. */
+const USUARIO_SABOTADOR = 'cabinet_runtime_dono'
 
 /**
  * Cada modo desliga UMA das pernas do tripé descrito em
@@ -163,6 +180,18 @@ export type Banco = {
   container: StartedPostgreSqlContainer
   /** Pool com a identidade que a aplicação usaria. É o que os testes exercitam. */
   runtime: Pool
+  /** Pool do banco de CONTROLE, com a identidade da aplicação. */
+  controle: Pool
+  /** Pool do dono do controle. Só para semear credencial e registry. */
+  donoDoControle: Pool
+  /**
+   * O que `construirServidor` recebe. Roteia a única organização do cenário para
+   * o banco de produto acima — pelo registry de verdade, com a senha vindo do
+   * ambiente, como em produção.
+   */
+  roteador: Roteador
+  /** A organização deste cenário, a mesma linha que existe nos dois bancos. */
+  organizacaoId: string
   /** A mesma URL do pool acima — o teste do pool reciclado precisa abrir o seu. */
   urlRuntime: string
   /** Pool do dono do schema. Só para semear e para sabotar. */
@@ -208,15 +237,64 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
   const dono = new Pool({ connectionString: urlDono })
   await aplicarSabotagem(dono, sabotagem)
 
-  // Em `sem-force` a aplicação passa a conectar como DONO — é exatamente a
-  // armadilha que o modo reproduz, e nada além da URL muda.
-  const urlRuntime =
-    sabotagem === 'sem-force'
-      ? urlDono
-      : `postgres://${USUARIO_RUNTIME}:${SENHA_RUNTIME}@${host}:${porta}/${base}`
+  // Em `sem-force` a aplicação passa a conectar com a identidade do DONO — é
+  // exatamente a armadilha que o modo reproduz, e nada além do usuário muda.
+  if (sabotagem === 'sem-force') await criarSabotador(container.getConnectionUri())
+  const usuarioDaAplicacao = sabotagem === 'sem-force' ? USUARIO_SABOTADOR : USUARIO_RUNTIME
+  const senhaDaAplicacao = sabotagem === 'sem-force' ? USUARIO_SABOTADOR : SENHA_RUNTIME
+
+  const urlRuntime = `postgres://${usuarioDaAplicacao}:${senhaDaAplicacao}@${host}:${porta}/${base}`
   const runtime = new Pool({ connectionString: urlRuntime })
 
   const cenario = await semear(dono, ateVersao === undefined || ateVersao >= '0054')
+
+  // ---------------------------------------------------- o banco de controle --
+  //
+  // Ele existe em TODA bateria, e não só na de isolamento entre organizações:
+  // desde o roteador, `construirServidor` não recebe mais um pool, recebe o
+  // ponto único que transforma organização em conexão. Um apoio de teste que
+  // montasse o servidor de outro jeito mediria um caminho que a produção não tem.
+  await comoSuperusuario(
+    container.getConnectionUri(),
+    `CREATE DATABASE ${BASE_DE_CONTROLE} OWNER cabinet_owner`,
+  )
+  const urlDonoControle = `postgres://cabinet_owner:${SENHA_DONO}@${host}:${porta}/${BASE_DE_CONTROLE}`
+  await migrar(urlDonoControle, undefined, DIRETORIO_CONTROLE)
+  await garantirUsuarioRuntime(
+    urlDonoControle,
+    USUARIO_DE_CONTROLE,
+    SENHA_DE_CONTROLE,
+    'cabinet_controle',
+  )
+
+  const donoDoControle = new Pool({ connectionString: urlDonoControle })
+  const { rows } = await dono.query<{ id: string }>('SELECT id FROM organizations')
+  const organizacaoId = rows[0]?.id
+  if (organizacaoId === undefined) throw new Error('o banco de produto nasceu sem organização')
+
+  // A senha vai pelo AMBIENTE, com o registry guardando só o NOME da variável —
+  // o mesmo caminho da produção. Injetá-la por parâmetro mediria código que não
+  // existe.
+  process.env[SENHA_ENV] = senhaDaAplicacao
+  process.env[SENHA_ENV_DONO] = SENHA_DONO
+
+  await donoDoControle.query('INSERT INTO organizations (id, code, name) VALUES ($1, $2, $3)', [
+    organizacaoId,
+    'TESTE',
+    'Organização de teste',
+  ])
+  await donoDoControle.query(
+    `INSERT INTO org_databases
+       (organization_id, host, port, database, username, password_env,
+        owner_username, owner_password_env)
+     VALUES ($1, $2, $3, $4, $5, $6, 'cabinet_owner', $7)`,
+    [organizacaoId, host, porta, base, usuarioDaAplicacao, SENHA_ENV, SENHA_ENV_DONO],
+  )
+
+  const controle = new Pool({
+    connectionString: `postgres://${USUARIO_DE_CONTROLE}:${SENHA_DE_CONTROLE}@${host}:${porta}/${BASE_DE_CONTROLE}`,
+  })
+  const roteador = criarRoteador(controle)
 
   return {
     container,
@@ -224,25 +302,60 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
     urlRuntime,
     dono,
     urlDono,
+    controle,
+    donoDoControle,
+    roteador,
+    organizacaoId,
     cenario,
     sabotagem,
     encerrar: async () => {
       await runtime.end()
       await dono.end()
+      // O roteador fecha o `controle` e todo pool de organização que ele abriu.
+      await roteador.encerrar()
+      await donoDoControle.end()
+      delete process.env[SENHA_ENV]
+      delete process.env[SENHA_ENV_DONO]
       await container.stop()
     },
   }
 }
 
-async function comoSuperusuario(uri: string): Promise<void> {
-  const bootstrap = await readFile(
-    path.resolve(import.meta.dirname, '../../scripts/preparar-banco.sql'),
-    'utf8',
-  )
+/**
+ * O login membro de `cabinet_owner` que o modo `sem-force` usa.
+ *
+ * O registry recusa o mesmo usuário nos dois papéis
+ * (`ck_org_databases_papeis_distintos`), e essa recusa é garantia real, não
+ * estorvo do teste. A armadilha entra então por um papel que É dono por herança:
+ * para o RLS, quem tem o papel do dono é tratado como dono, e `FORCE` deixa de
+ * valer igual.
+ */
+async function criarSabotador(uri: string): Promise<void> {
   const cliente = new Client({ connectionString: uri })
   await cliente.connect()
   try {
-    await cliente.query(bootstrap)
+    await cliente.query(
+      `DO $$ BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${USUARIO_SABOTADOR}') THEN
+           CREATE ROLE ${USUARIO_SABOTADOR} LOGIN PASSWORD '${USUARIO_SABOTADOR}'
+             NOSUPERUSER NOBYPASSRLS;
+         END IF;
+       END $$`,
+    )
+    await cliente.query(`GRANT cabinet_owner TO ${USUARIO_SABOTADOR}`)
+  } finally {
+    await cliente.end()
+  }
+}
+
+async function comoSuperusuario(uri: string, sql?: string): Promise<void> {
+  const comando =
+    sql ??
+    (await readFile(path.resolve(import.meta.dirname, '../../scripts/preparar-banco.sql'), 'utf8'))
+  const cliente = new Client({ connectionString: uri })
+  await cliente.connect()
+  try {
+    await cliente.query(comando)
   } finally {
     await cliente.end()
   }
@@ -290,8 +403,10 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   const uva = obrigatorio(empresas.rows[1]?.id, 'tenant uva')
 
   const pessoa = await dono.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash)
-     VALUES ($1, 'Operador de Teste', 'nao-e-hash-de-verdade') RETURNING id`,
+    // Sem senha: a credencial mora no controle desde a `0088`, e esta pessoa
+    // nunca entra — a bateria de isolamento não faz login. Quem precisa entrar
+    // nasce por `semearPessoas`, que escreve nos dois bancos.
+    `INSERT INTO employees (email, name) VALUES ($1, 'Operador de Teste') RETURNING id`,
     [`operador-${sufixo}@cabinet.test`],
   )
   const funcionario = obrigatorio(pessoa.rows[0]?.id, 'employee')
@@ -794,13 +909,26 @@ export async function semearPessoas(banco: Banco): Promise<Pessoas> {
   const hash = await protegerSenha(senha)
   const sufixo = randomUUID().slice(0, 8)
 
+  // **Duas escritas, dois bancos** — é o que o cadastro de colaborador faz em
+  // produção desde a `0088`, e semear diferente mediria um estado que a
+  // aplicação não sabe produzir. A ficha aqui, sem senha; a credencial no
+  // controle, com o MESMO id.
   const criar = async (rotulo: string, trocaSenha: boolean) => {
     const { rows } = await banco.dono.query<{ id: string; email: string }>(
-      `INSERT INTO employees (email, name, password_hash, must_change_password)
-       VALUES ($1, $2, $3, $4) RETURNING id, email`,
-      [`${rotulo}-${sufixo}@cabinet.test`, `Pessoa ${rotulo}`, hash, trocaSenha],
+      `INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id, email`,
+      [`${rotulo}-${sufixo}@cabinet.test`, `Pessoa ${rotulo}`],
     )
-    return obrigatorio(rows[0], `employee ${rotulo}`)
+    const pessoa = obrigatorio(rows[0], `employee ${rotulo}`)
+    const { criada } = await criarCredencial(banco.donoDoControle, {
+      employeeId: pessoa.id,
+      organizationId: banco.organizacaoId,
+      email: pessoa.email,
+      passwordHash: hash,
+      mustChangePassword: trocaSenha,
+      active: true,
+    })
+    if (!criada) throw new Error(`credencial de ${rotulo} não nasceu`)
+    return pessoa
   }
 
   const operador = await criar('operador', false)
@@ -817,4 +945,43 @@ export async function semearPessoas(banco: Banco): Promise<Pessoas> {
   })
 
   return { senha, operador, semVinculo, trocaSenha }
+}
+
+/**
+ * Pessoa que CONSEGUE entrar — ficha aqui, credencial no controle, mesmo id.
+ *
+ * As baterias que exercitam papel, permissão e vínculo criam gente a toda hora, e
+ * desde a `0088` criar gente é escrever nos DOIS bancos. Este helper existe para
+ * que nenhuma delas precise lembrar disso: um `INSERT INTO employees` solto
+ * produziria pessoa sem credencial, o login recusaria com a mensagem genérica de
+ * sempre, e o caso falharia acusando permissão onde o defeito é semeadura.
+ */
+export async function semearPessoaComSenha(
+  banco: Banco,
+  entrada: { email: string; nome: string; hash: string; trocaSenha?: boolean },
+): Promise<{ id: string; email: string }> {
+  const { rows } = await banco.dono.query<{ id: string; email: string }>(
+    'INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id, email',
+    [entrada.email, entrada.nome],
+  )
+  const pessoa = obrigatorio(rows[0], `employee ${entrada.email}`)
+  const { criada } = await criarCredencial(banco.donoDoControle, {
+    employeeId: pessoa.id,
+    organizationId: banco.organizacaoId,
+    email: pessoa.email,
+    passwordHash: entrada.hash,
+    mustChangePassword: entrada.trocaSenha ?? false,
+    active: true,
+  })
+  if (!criada) throw new Error(`credencial de ${entrada.email} não nasceu`)
+  return pessoa
+}
+
+/** O hash da credencial de uma pessoa já semeada — para clonar a mesma senha. */
+export async function hashDaCredencial(banco: Banco, employeeId: string): Promise<string> {
+  const { rows } = await banco.donoDoControle.query<{ password_hash: string }>(
+    'SELECT password_hash FROM credentials WHERE employee_id = $1',
+    [employeeId],
+  )
+  return obrigatorio(rows[0]?.password_hash, `credencial de ${employeeId}`)
 }

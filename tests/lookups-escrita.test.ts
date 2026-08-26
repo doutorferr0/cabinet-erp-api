@@ -26,7 +26,6 @@ import { protegerSenha } from '../src/core/auth/senha.ts'
 import type { ErroHttp } from '../src/core/http/problema.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import {
   atualizarLookup,
   type CorpoDeLookup,
@@ -34,7 +33,7 @@ import {
   KINDS,
   rotasDeLookups,
 } from '../src/modules/catalogo/lookups.ts'
-import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
+import { type Banco, semearPessoaComSenha, subirBanco, vincular } from './apoio/banco.ts'
 
 let banco: Banco
 /**
@@ -64,19 +63,16 @@ let cookieAbaixo: string
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   cliente = await banco.runtime.connect()
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   const hash = await protegerSenha(SENHA)
   const pessoa = async (papel: string): Promise<string> => {
-    const { rows } = await banco.dono.query<{ id: string; email: string }>(
-      `INSERT INTO employees (email, name, password_hash, must_change_password)
-       VALUES ($1, $2, $3, false) RETURNING id, email`,
-      [`${papel}-${randomUUID().slice(0, 8)}@cabinet.test`, `Pessoa ${papel}`, hash],
-    )
-    const nova = rows[0]
-    if (!nova) throw new Error(`seed não devolveu ${papel}`)
+    const nova = await semearPessoaComSenha(banco, {
+      email: `${papel}-${randomUUID().slice(0, 8)}@cabinet.test`,
+      nome: `Pessoa ${papel}`,
+      hash,
+    })
     const empresa = banco.cenario.abacaxi
     await comEmpresa(banco.dono, empresa, async (c) => {
       await vincular(c, empresa, nova.id, papel)
@@ -476,16 +472,9 @@ describe('4. a rota, agora que o contrato a declara', () => {
 
 /** Uma pessoa cadastrada e sem vínculo nenhum — estado legítimo, não erro. */
 async function semVinculoNova(): Promise<{ email: string }> {
-  const { rows } = await banco.dono.query<{ email: string }>(
-    `INSERT INTO employees (email, name, password_hash, must_change_password)
-     VALUES ($1, $2, $3, false) RETURNING email`,
-    [
-      `sem-vinculo-${randomUUID().slice(0, 8)}@cabinet.test`,
-      'Pessoa Sem Vínculo',
-      await protegerSenha(SENHA),
-    ],
-  )
-  const pessoa = rows[0]
-  if (!pessoa) throw new Error('seed não devolveu a pessoa sem vínculo')
-  return pessoa
+  return semearPessoaComSenha(banco, {
+    email: `sem-vinculo-${randomUUID().slice(0, 8)}@cabinet.test`,
+    nome: 'Pessoa Sem Vínculo',
+    hash: await protegerSenha(SENHA),
+  })
 }

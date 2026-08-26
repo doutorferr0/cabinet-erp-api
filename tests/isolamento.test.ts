@@ -3664,8 +3664,7 @@ async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> 
 /** Pessoa no cadastro da ORGANIZAÇÃO — fora de `comEmpresa`, porque não há empresa a declarar. */
 async function pessoaDeTeste(nome: string): Promise<string> {
   const { rows } = await banco.dono.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash)
-     VALUES ($1, $2, 'nao-e-hash-de-verdade') RETURNING id`,
+    `INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id`,
     [`${Math.random().toString(36).slice(2, 10)}@cabinet.test`, nome],
   )
   return rows[0]?.id as string

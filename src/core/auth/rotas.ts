@@ -7,15 +7,28 @@
  *
  * Nenhuma delas é rota de domínio — trocar a senha precisa funcionar justamente
  * quando `mustChangePassword` está bloqueando o resto.
+ *
+ * ## Estas rotas leem DOIS bancos, e a ordem é a arquitetura
+ *
+ * Desde o banco de controle, `/auth/*` é o único lugar do servidor que fala com
+ * os dois lados, e sempre nesta ordem:
+ *
+ *   1. **controle** — a credencial diz quem é a pessoa e de QUAL organização.
+ *   2. **produto**  — o pool dessa organização, pedido ao roteador, responde o
+ *                     resto: nome, empresas do vínculo, papel.
+ *
+ * A ordem não é preferência: quem digita e-mail e senha ainda não tem banco
+ * aberto, e é a credencial que escolhe qual abrir. Nenhum handler daqui monta
+ * `Pool`; todos pedem a `roteador.daOrganizacao`, que é o ponto único.
  */
 
 import type { RouteHandlerMethod } from 'fastify'
-import type { Pool } from 'pg'
 import { naoAutenticado, pedidoInvalido, proibido, TIPO } from '../http/problema.ts'
 import { comEmpresa } from '../tenancy/contexto.ts'
-import { resolverOrganizacao } from '../tenancy/organizacao.ts'
+import type { Roteador } from '../tenancy/roteador.ts'
 import { encerrarSessoesDe } from './armazem-de-sessao.ts'
-import { pessoaPorEmail, pessoaPorId, poderNoVinculo, vinculosDe } from './repositorio.ts'
+import { type Credencial, credencialPorEmail, credencialPorId, gravarSenha } from './credencial.ts'
+import { pessoaPorId, poderNoVinculo, vinculosDe } from './repositorio.ts'
 import { conferirSenha, gastarTempoDeConferencia, protegerSenha } from './senha.ts'
 
 /**
@@ -44,30 +57,34 @@ const LOGIN_RECUSADO = TIPO.generico
 
 const TAMANHO_MINIMO_DE_SENHA = 8
 
-export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMethod> {
+export function rotasDeAutenticacao(roteador: Roteador): Record<string, RouteHandlerMethod> {
+  const controle = roteador.controle
+
   return {
     AuthLogin: async (req, reply) => {
       const { email, password } = req.body as { email: string; password: string }
 
-      const pessoa = await pessoaPorEmail(pool, email)
-      if (pessoa === null) {
+      // O login começa no CONTROLE, e não pode começar noutro lugar: a
+      // organização ainda não é conhecida, e é esta linha que a descobre.
+      const credencial = await credencialPorEmail(controle, email)
+      if (credencial === null) {
         // Sem isto, e-mail inexistente responde na hora e e-mail real demora o
         // tempo do argon2. A diferença é medível de fora e enumera contas, mesmo
         // com a mensagem idêntica.
         await gastarTempoDeConferencia()
         throw naoAutenticado(LOGIN_FALHOU, LOGIN_RECUSADO)
       }
-      const senhaConfere = await conferirSenha(pessoa.password_hash, password)
-      if (!senhaConfere || !pessoa.active) {
+      const senhaConfere = await conferirSenha(credencial.password_hash, password)
+      if (!senhaConfere || !credencial.active) {
         throw naoAutenticado(LOGIN_FALHOU, LOGIN_RECUSADO)
       }
 
       // Id novo depois de autenticar: sem isto, um id plantado antes do login
       // continuaria valendo depois dele (fixação de sessão).
       await req.session.regenerate()
-      await popularSessao(pool, req.session, pessoa.id)
+      await popularSessao(roteador, req.session, credencial)
 
-      return reply.send({ mustChangePassword: pessoa.must_change_password })
+      return reply.send({ mustChangePassword: credencial.must_change_password })
     },
 
     // Pública de propósito: encerrar o que já não existe é 204, não 401.
@@ -89,6 +106,7 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
     },
 
     AuthTenants: async (req, reply) => {
+      const pool = await roteador.daOrganizacao(req.session.organizationId)
       return reply.send(await vinculosDe(pool, req.session.employeeId))
     },
 
@@ -97,6 +115,7 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
       // Só a EXISTÊNCIA do vínculo importa aqui: escolher empresa ativa não é
       // escrever nada dela, e um Visualizador — que não tem ação nenhuma —
       // precisa poder entrar para ler.
+      const pool = await roteador.daOrganizacao(req.session.organizationId)
       const poder = await comEmpresa(pool, tenantId, (cliente) =>
         poderNoVinculo(cliente, req.session.employeeId),
       )
@@ -117,10 +136,10 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
         currentPassword: string
         newPassword: string
       }
-      const pessoa = await pessoaPorId(pool, req.session.employeeId)
-      if (pessoa === null) throw naoAutenticado()
+      const credencial = await credencialPorId(controle, req.session.employeeId)
+      if (credencial === null) throw naoAutenticado()
 
-      if (!(await conferirSenha(pessoa.password_hash, currentPassword))) {
+      if (!(await conferirSenha(credencial.password_hash, currentPassword))) {
         throw pedidoInvalido('Senha atual não confere.', TIPO.senhaAtualInvalida)
       }
       if (newPassword.length < TAMANHO_MINIMO_DE_SENHA) {
@@ -133,21 +152,21 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
         throw pedidoInvalido('A nova senha precisa ser diferente da atual.', TIPO.senhaFraca)
       }
 
-      await pool.query(
-        `UPDATE employees
-            SET password_hash = $2, must_change_password = false, updated_at = now()
-          WHERE id = $1`,
-        [pessoa.id, await protegerSenha(newPassword)],
-      )
+      await gravarSenha(controle, credencial.employee_id, await protegerSenha(newPassword))
 
       // Trocar senha derruba TODA sessão da pessoa, inclusive a de quem estava
       // usando a senha antiga em outro lugar — que é o motivo mais comum de
       // alguém trocar. A sessão atual é refeita logo abaixo, então quem trocou
       // continua dentro.
-      await encerrarSessoesDe(pool, pessoa.id)
+      await encerrarSessoesDe(controle, credencial.employee_id)
       const empresaAtiva = req.session.activeTenantId
       await req.session.regenerate()
-      await popularSessao(pool, req.session, pessoa.id, empresaAtiva)
+      await popularSessao(
+        roteador,
+        req.session,
+        { ...credencial, must_change_password: false },
+        empresaAtiva,
+      )
 
       return reply.code(204).send()
     },
@@ -160,21 +179,30 @@ export function rotasDeAutenticacao(pool: Pool): Record<string, RouteHandlerMeth
  * sem empresa), não erro.
  */
 async function popularSessao(
-  pool: Pool,
+  roteador: Roteador,
   sessao: import('fastify').Session,
-  employeeId: string,
+  credencial: Credencial,
   empresaPreferida: string | null = null,
 ): Promise<void> {
+  const employeeId = credencial.employee_id
+  // A organização vem da CREDENCIAL, nunca do banco do produto: é ela que
+  // escolhe o banco, e perguntar ao banco qual é a sua organização para depois
+  // escolhê-lo seria circular. Quem confere que os dois concordam é o roteador,
+  // ao abrir o pool.
+  const pool = await roteador.daOrganizacao(credencial.organization_id)
+
+  // Credencial sem ficha do outro lado é o resíduo estreito documentado em
+  // `credencial.ts` — e ele não vira acesso: sem pessoa no produto não há nome,
+  // não há vínculo, e a sessão não nasce.
   const pessoa = await pessoaPorId(pool, employeeId)
   if (pessoa === null) throw naoAutenticado()
-  const organizacao = await resolverOrganizacao(pool)
   const vinculos = await vinculosDe(pool, employeeId)
   const manteveEmpresa =
     empresaPreferida !== null && vinculos.some((v) => v.tenantId === empresaPreferida)
 
-  sessao.employeeId = pessoa.id
-  sessao.organizationId = organizacao.id
+  sessao.employeeId = employeeId
+  sessao.organizationId = credencial.organization_id
   sessao.activeTenantId = manteveEmpresa ? empresaPreferida : (vinculos[0]?.tenantId ?? null)
-  sessao.mustChangePassword = pessoa.must_change_password
+  sessao.mustChangePassword = credencial.must_change_password
   sessao.displayName = pessoa.name
 }

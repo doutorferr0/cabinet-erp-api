@@ -23,7 +23,6 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, type Pessoas, semearPessoas, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
@@ -39,8 +38,7 @@ beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
   papelPadrao = await papelPorSlug('operator-full')
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
   cookie = await entrar(pessoas.operador.email)
 })
@@ -100,8 +98,7 @@ async function listar(consulta = '', comCookie = cookie): Promise<Pagina> {
 async function criarColaborador(empresa: string, nome: string): Promise<string> {
   const sufixo = randomUUID().slice(0, 8)
   const { rows } = await banco.dono.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash)
-     VALUES ($1, $2, 'nao-e-hash-de-verdade') RETURNING id`,
+    `INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id`,
     [`${sufixo}@cabinet.test`, nome],
   )
   const id = rows[0]?.id as string

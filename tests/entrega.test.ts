@@ -30,7 +30,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bancoTipado } from '../src/core/db/tipado.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { situacaoDaLinha, tetoDoAto } from '../src/modules/entrega/estados.ts'
 import {
   type Ator,
@@ -60,8 +59,7 @@ let ator: Ator
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
   pessoas = await semearPessoas(banco)
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   const login = await app.inject({

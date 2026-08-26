@@ -2,6 +2,10 @@
  * As consultas de identidade. Duas famílias, e a diferença importa:
  *
  * - `employees` é GLOBAL na organização (sem RLS) — pode ser lida pelo pool.
+ *   **Ela é a FICHA, não a credencial.** Hash de senha e pendência de troca
+ *   saíram deste banco na `0088` e moram em `credentials`, no controle: quem
+ *   autentica é `src/core/auth/credencial.ts`, e este arquivo só responde sobre
+ *   quem a pessoa é depois de ela já ter entrado.
  * - `employee_company` é POR EMPRESA (com RLS) — só se lê com empresa declarada.
  *   Por isso `vinculosDe` passa por `emCadaEmpresa`, e `poderNoVinculo` recebe o
  *   cliente da transação em curso, já recortado pela política.
@@ -20,8 +24,6 @@ export type Pessoa = {
   id: string
   email: string
   name: string
-  password_hash: string
-  must_change_password: boolean
   active: boolean
 }
 
@@ -33,22 +35,16 @@ export type Vinculo = {
 }
 
 /**
- * Busca por e-mail, normalizando a caixa — casa com o índice funcional
- * `uq_employees_email_lower`. E-mail é global: login não escolhe empresa.
+ * A ficha da pessoa neste banco de produto.
+ *
+ * Não existe mais busca por e-mail aqui, e a ausência é a arquitetura: procurar
+ * pessoa por e-mail é o que o LOGIN faz, e o login acontece antes de haver banco
+ * de produto escolhido. Quem procura por e-mail é `credencialPorEmail`, no
+ * controle. Este caminho só é alcançável por id, e só depois da sessão existir.
  */
-export async function pessoaPorEmail(pool: Pool, email: string): Promise<Pessoa | null> {
-  const { rows } = await pool.query<Pessoa>(
-    `SELECT id, email, name, password_hash, must_change_password, active
-       FROM employees WHERE lower(email) = lower($1)`,
-    [email],
-  )
-  return rows[0] ?? null
-}
-
 export async function pessoaPorId(pool: Pool, id: string): Promise<Pessoa | null> {
   const { rows } = await pool.query<Pessoa>(
-    `SELECT id, email, name, password_hash, must_change_password, active
-       FROM employees WHERE id = $1`,
+    'SELECT id, email, name, active FROM employees WHERE id = $1',
     [id],
   )
   return rows[0] ?? null

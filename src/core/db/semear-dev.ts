@@ -29,6 +29,7 @@
 
 import { Pool } from 'pg'
 import type { Kind } from '../../modules/catalogo/lookups.ts'
+import { criarCredencial } from '../auth/credencial.ts'
 import { protegerSenha } from '../auth/senha.ts'
 import { comEmpresa } from '../tenancy/contexto.ts'
 import { urlDoBanco } from './ambiente.ts'
@@ -66,14 +67,20 @@ export type Semeadura = {
   grafo: Array<{ empresa: string; resumo: ResumoDaEmpresa }>
 }
 
-export async function semearDesenvolvimento(pool: Pool): Promise<Semeadura> {
+/**
+ * `controle` é o pool do banco de CONTROLE, como dono — é lá que a credencial
+ * nasce. Parâmetro, e não variável de ambiente lida aqui dentro: quem chama já
+ * abriu os dois bancos, e um segundo lugar lendo `DATABASE_URL_CONTROLE` seria
+ * um segundo lugar podendo apontar para o controle errado.
+ */
+export async function semearDesenvolvimento(pool: Pool, controle: Pool): Promise<Semeadura> {
   const organizacaoId = await organizacao(pool)
   const empresas = [
     await empresa(pool, organizacaoId, 'VERTZ', 'Vertz Iluminação'),
     await empresa(pool, organizacaoId, 'VIAHF', 'Via HF'),
   ]
 
-  const colaborador = await pessoa(pool)
+  const colaborador = await pessoa(pool, controle, organizacaoId)
   for (const emp of empresas) await vincular(pool, emp.id, colaborador.id)
 
   await lookups(pool)
@@ -198,7 +205,11 @@ async function empresa(
  * O hash argon2 custa ~50ms de propósito. Só se paga quando a pessoa não existe —
  * rodar de novo num banco já semeado não recalcula nada.
  */
-async function pessoa(pool: Pool): Promise<{ id: string; email: string }> {
+async function pessoa(
+  pool: Pool,
+  controle: Pool,
+  organizacaoId: string,
+): Promise<{ id: string; email: string }> {
   const achada = await pool.query<{ id: string }>(
     'SELECT id FROM employees WHERE lower(email) = lower($1)',
     [EMAIL],
@@ -207,11 +218,30 @@ async function pessoa(pool: Pool): Promise<{ id: string; email: string }> {
   if (existente) return { id: existente, email: EMAIL }
 
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO employees (email, name, password_hash, must_change_password)
-     VALUES ($1, $2, $3, false) RETURNING id`,
-    [EMAIL, 'Demonstração', await protegerSenha(SENHA)],
+    'INSERT INTO employees (email, name) VALUES ($1, $2) RETURNING id',
+    [EMAIL, 'Demonstração'],
   )
-  return { id: obrigatorio(rows[0]?.id, 'employee'), email: EMAIL }
+  const id = obrigatorio(rows[0]?.id, 'employee')
+
+  // **A credencial mora no CONTROLE desde a `0088`.** Semear só a ficha daria um
+  // par local em que a tela abre e o login não passa — e o sintoma (401 com a
+  // senha certa) não fala de banco nenhum.
+  const { criada } = await criarCredencial(controle, {
+    employeeId: id,
+    organizationId: organizacaoId,
+    email: EMAIL,
+    passwordHash: await protegerSenha(SENHA),
+    mustChangePassword: false,
+    active: true,
+  })
+  if (!criada) {
+    throw new Error(
+      `O e-mail ${EMAIL} já tem credencial no controle, apontando para outra pessoa. ` +
+        'O e-mail é único na INSTALAÇÃO inteira — um banco de dev reaproveitado com ' +
+        'outro banco de controle chega neste estado.',
+    )
+  }
+  return { id, email: EMAIL }
 }
 
 async function vincular(pool: Pool, empresaId: string, colaboradorId: string): Promise<void> {
@@ -682,8 +712,9 @@ if (process.argv[1] === import.meta.filename) {
     process.exit(2)
   }
   const pool = new Pool({ connectionString: urlDoBanco('migracao') })
+  const controle = new Pool({ connectionString: urlDoBanco('controle-migracao') })
   try {
-    const s = await semearDesenvolvimento(pool)
+    const s = await semearDesenvolvimento(pool, controle)
     console.log(
       [
         '✓ banco de desenvolvimento semeado',
@@ -706,5 +737,6 @@ if (process.argv[1] === import.meta.filename) {
     )
   } finally {
     await pool.end()
+    await controle.end()
   }
 }

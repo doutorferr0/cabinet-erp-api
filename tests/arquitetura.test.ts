@@ -142,3 +142,116 @@ describe('as duas URLs de banco não se misturam', () => {
     expect(culpados).toEqual([path.join('src', 'core', 'db', 'ambiente.ts')])
   })
 })
+
+/**
+ * NÍVEL 1 — a organização vira conexão em um lugar só.
+ *
+ * O bloco do topo protege o nível 2: `app.current_tenant` num ponto único, e o
+ * Postgres recortando por política. Errar lá não vaza, porque a política filtra
+ * de qualquer jeito.
+ *
+ * Aqui é o andar em que errar VAZA. Desde 2026-08-26 cada organização tem o seu
+ * banco, e o que a separa das outras é a conexão que se abre — não há política
+ * embaixo para segurar um destino trocado. As regras abaixo são as que mantêm
+ * essa decisão auditável: um `new Pool` a mais, num arquivo qualquer, e o
+ * recorte inteiro passa a depender de quem escreveu aquela linha.
+ *
+ * A prova de COMPORTAMENTO é `tests/isolamento-de-organizacao.test.ts`, com dois
+ * bancos de verdade. Esta aqui é a prova de DESENHO, e ela pega o que nenhuma
+ * execução pega: o caminho novo que ainda não existe.
+ */
+const PONTO_DE_ROTEAMENTO = path.join('src', 'core', 'tenancy', 'roteador.ts')
+const PONTO_DE_CREDENCIAL = path.join('src', 'core', 'auth', 'credencial.ts')
+
+/**
+ * Quem toca a tabela em SQL — e não quem escreve o nome dela.
+ *
+ * A primeira versão desta regra procurava a palavra solta, e reprovou dois
+ * arquivos por motivo nenhum: `ambiente.ts` NOMEIA `org_databases` na mensagem
+ * que ensina a provisionar uma organização, e `servidor.ts` tem `credentials:
+ * true` na configuração de CORS — que é outra palavra inteira, do mesmo idioma.
+ *
+ * Nomear a tabela numa mensagem é documentação para quem opera; consultá-la é
+ * uma segunda regra de negócio escrita fora do lugar. A guarda é sobre a
+ * segunda.
+ */
+const emSql = (tabela: string) =>
+  new RegExp(`(?:FROM|INTO|UPDATE|JOIN|TABLE)\\s+${tabela}\\b`, 'i')
+
+describe('a organização vira conexão em um lugar só', () => {
+  it(`\`org_databases\` só é consultada em ${PONTO_DE_ROTEAMENTO}`, async () => {
+    // O registry é o mapa organização → banco. Quem o lê decide para onde o dado
+    // de um cliente vai; quem pudesse reescrevê-lo apontaria o servidor para o
+    // banco de outro.
+    const culpados = (await fontes())
+      .filter((a) => emSql('org_databases').test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([PONTO_DE_ROTEAMENTO])
+  })
+
+  it('nada em `src/modules/` constrói `Pool`', async () => {
+    // Módulo de negócio já não abre transação (bloco acima); com um banco por
+    // organização ele também não pode escolher BANCO. Um `Pool` montado num
+    // handler é a organização decidida pelo handler.
+    const culpados = (await fontes())
+      .filter((a) => a.caminho.startsWith(path.join('src', 'modules')))
+      .filter((a) => /new Pool\s*\(/.test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([])
+  })
+
+  it('a borda e o `/auth/*` não constroem `Pool` — pedem ao roteador', async () => {
+    const caminhoDaBorda = path.join('src', 'core', 'http')
+    const caminhoDaAuth = path.join('src', 'core', 'auth')
+    const culpados = (await fontes())
+      .filter(
+        (a) => a.caminho.startsWith(caminhoDaBorda) || a.caminho.startsWith(caminhoDaAuth),
+      )
+      .filter((a) => /new Pool\s*\(/.test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([])
+  })
+
+  it('`main.ts` não lê a URL de um banco de PRODUTO', async () => {
+    // O processo abre UM banco por ambiente, e é o de controle. Um
+    // `urlDoBanco('runtime')` aqui seria o servidor inteiro apontado para um
+    // cliente só — e passaria em todo teste feito com uma organização.
+    const main = (await fontes()).find((a) => a.caminho === path.join('src', 'main.ts'))
+    expect(main?.texto).not.toMatch(/urlDoBanco\(\s*'runtime'\s*\)/)
+    expect(main?.texto).toMatch(/urlDoBanco\(\s*'controle'\s*\)/)
+  })
+
+  it('a organização vem da SESSÃO, nunca do pedido', async () => {
+    // `organizationId` chegando por corpo, parâmetro, query ou cabeçalho é o
+    // cliente escolhendo de qual banco quer ler. A sessão é a única origem
+    // possível — ela foi escrita pelo servidor, no login, a partir da credencial.
+    const doPedido =
+      /req\.(?:body|params|query|headers)[^\n]*organizationId|organizationId[^\n]*req\.(?:body|params|query|headers)/
+    const culpados = (await fontes())
+      .filter((a) => doPedido.test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([])
+  })
+})
+
+describe('a credencial mora em um lugar só', () => {
+  it(`\`credentials\` só é consultada em ${PONTO_DE_CREDENCIAL}`, async () => {
+    // Ela é a tabela que decide quem entra e em qual organização. Uma segunda
+    // consulta, escrita noutro arquivo, é uma segunda regra de autenticação.
+    const culpados = (await fontes())
+      .filter((a) => emSql('credentials').test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([PONTO_DE_CREDENCIAL])
+  })
+
+  it('`employees` não guarda mais senha nem pendência de troca', async () => {
+    // A `0088` tirou as duas colunas do banco de produto. Uma consulta que ainda
+    // as mencione ou não compila contra o schema, ou — pior — foi reintroduzida
+    // por uma migração nova, e aí há duas senhas e ninguém sabe qual manda.
+    const culpados = (await fontes())
+      .filter((a) => /FROM employees|INTO employees|UPDATE employees/.test(a.texto))
+      .filter((a) => /password_hash|must_change_password/.test(a.texto))
+      .map((a) => a.caminho)
+    expect(culpados).toEqual([])
+  })
+})

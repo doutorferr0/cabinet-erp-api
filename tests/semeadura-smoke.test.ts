@@ -28,7 +28,6 @@ import { empresaVigiada, lerConfiguracao, semearSonda } from '../scripts/semear-
 import { semearProducao } from '../src/core/db/semear-producao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, subirBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
@@ -62,13 +61,15 @@ async function mundo(sufixo: string) {
     },
     amostraFake: false,
   }
-  const resumo = await semearProducao(banco.dono, config)
+  const resumo = await semearProducao(banco.dono, banco.donoDoControle, config)
   return { config, empresa: resumo.empresa }
 }
 
 async function hashDaSenha(email: string): Promise<string> {
-  const { rows } = await banco.dono.query<{ password_hash: string }>(
-    'SELECT password_hash FROM employees WHERE lower(email) = lower($1)',
+  // No CONTROLE, e não em `employees`: a `0088` tirou a senha do banco do
+  // produto. É a mesma pergunta, feita no banco em que ela ainda tem resposta.
+  const { rows } = await banco.donoDoControle.query<{ password_hash: string }>(
+    'SELECT password_hash FROM credentials WHERE lower(email) = lower($1)',
     [email],
   )
   const hash = rows[0]?.password_hash
@@ -149,7 +150,7 @@ describe('semeadura da sonda', () => {
     const email = `smoke-${sufixo}@cabinet.test`
 
     // A sonda entra pela porta errada: mesma empresa, papel de admin.
-    await semearProducao(banco.dono, {
+    await semearProducao(banco.dono, banco.donoDoControle, {
       ...criado.config,
       admin: {
         email,
@@ -248,9 +249,8 @@ describe('o smoke inteiro, contra um servidor de verdade', () => {
     // essa exigência que, lá na frente, denuncia imagem no ar sem
     // `NODE_ENV=production`. Servidor de teste sem isso deixaria a asserção mais
     // valiosa do smoke sem nenhum caso que a exercite.
-    esquecerOrganizacao()
     const app = await construirServidor({
-      pool: banco.runtime,
+      roteador: banco.roteador,
       segredoDeSessao: SEGREDO,
       producao: true,
     })

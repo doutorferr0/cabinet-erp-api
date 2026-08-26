@@ -9,14 +9,33 @@
  * está escrito lá: quem lê prontidão é orquestrador, e ele quer o documento —
  * não uma frase em `detail` para parsear.
  *
- * A contagem sai da URL de RUNTIME, com o `GRANT SELECT` que a migração 0003 deu
- * em `schema_migrations`. Manter credencial de dono viva no processo que serve
- * request só para responder health seria trocar a garantia por conveniência.
+ * A contagem sai das URLs de RUNTIME, com o `GRANT SELECT` em `schema_migrations`
+ * que as duas migrações iniciais dão. Manter credencial de dono viva no processo
+ * que serve request só para responder health seria trocar a garantia por
+ * conveniência.
+ *
+ * ## Prontidão passou a ser sobre N+1 bancos
+ *
+ * Com um banco por organização, "o banco está pronto?" deixou de ter sujeito
+ * único. `/health/db` confere o CONTROLE e o produto de CADA organização
+ * registrada, e soma as pendências. A soma é o número que o contrato já
+ * publicava; o que mudou é o alcance.
+ *
+ * Conferir só o controle seria pior que não conferir: ele é pequeno, muda pouco,
+ * e estaria verde justamente enquanto o schema de um cliente estivesse atrás do
+ * código. O orquestrador leria "pronto" e mandaria tráfego para a instância que
+ * serve 500 para aquela organização.
+ *
+ * Organização cujo banco não abre — senha ausente do ambiente, destino que não
+ * responde, registry apontando para o lugar errado — derruba a prontidão
+ * INTEIRA, com o código dela no `detail`. É a resposta certa: a instância não
+ * consegue atender aquele cliente, e uma prontidão que ignora um cliente é uma
+ * prontidão que mente sobre os outros.
  */
 
 import type { RouteHandlerMethod } from 'fastify'
-import type { Pool } from 'pg'
-import { contarPendentes } from '../../core/db/migrar.ts'
+import { contarPendentes, DIRETORIO_CONTROLE } from '../../core/db/migrar.ts'
+import { organizacoesRegistradas, type Roteador } from '../../core/tenancy/roteador.ts'
 
 /**
  * A identidade do binário que respondeu, carimbada na imagem.
@@ -39,7 +58,7 @@ function naoVazio(valor: string | undefined): string {
   return valor !== undefined && valor.trim() !== '' ? valor.trim() : DESCONHECIDO
 }
 
-export function rotasDeSaude(pool: Pool): Record<string, RouteHandlerMethod> {
+export function rotasDeSaude(roteador: Roteador): Record<string, RouteHandlerMethod> {
   return {
     Health: async (_req, reply) =>
       reply.send({
@@ -50,11 +69,24 @@ export function rotasDeSaude(pool: Pool): Record<string, RouteHandlerMethod> {
 
     HealthDb: async (req, reply) => {
       try {
-        const pendentes = await contarPendentes(pool)
+        const atrasados: string[] = []
+        let pendentes = await contarPendentes(roteador.controle, DIRETORIO_CONTROLE)
+        if (pendentes > 0) atrasados.push('controle')
+
+        for (const organizacao of await organizacoesRegistradas(roteador.controle)) {
+          const daOrganizacao = await contarPendentes(
+            await roteador.daOrganizacao(organizacao.id),
+          )
+          if (daOrganizacao > 0) atrasados.push(organizacao.code)
+          pendentes += daOrganizacao
+        }
+
         if (pendentes > 0) {
           return reply.code(503).send({
             status: 'degraded',
-            detail: 'Há migração pendente — o schema deste banco está atrás do código.',
+            detail:
+              'Há migração pendente — o schema está atrás do código em: ' +
+              `${atrasados.join(', ')}.`,
             pendingMigrations: pendentes,
           })
         }

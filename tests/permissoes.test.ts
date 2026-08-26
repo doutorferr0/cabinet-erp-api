@@ -42,8 +42,7 @@ import { protegerSenha } from '../src/core/auth/senha.ts'
 import { type EntradaDaMatriz, MATRIZ } from '../src/core/http/classificacao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
 import { comEmpresa } from '../src/core/tenancy/contexto.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
-import { type Banco, subirBanco, vincular } from './apoio/banco.ts'
+import { type Banco, semearPessoaComSenha, subirBanco, vincular } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
 const SENHA = 'senha-de-teste-123'
@@ -504,8 +503,7 @@ let administrador: string
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
-  esquecerOrganizacao()
-  app = await construirServidor({ pool: banco.runtime, segredoDeSessao: SEGREDO })
+  app = await construirServidor({ roteador: banco.roteador, segredoDeSessao: SEGREDO })
   await app.ready()
 
   // O papel que o modelo novo torna possível e o antigo não: ele escreve
@@ -521,13 +519,11 @@ beforeAll(async () => {
 
   const hash = await protegerSenha(SENHA)
   const entrarComo = async (rotulo: string, papel: string): Promise<string> => {
-    const { rows } = await banco.dono.query<{ id: string; email: string }>(
-      `INSERT INTO employees (email, name, password_hash, must_change_password)
-       VALUES ($1, $2, $3, false) RETURNING id, email`,
-      [`${rotulo}-${randomUUID().slice(0, 8)}@cabinet.test`, `Pessoa ${rotulo}`, hash],
-    )
-    const pessoa = rows[0]
-    if (!pessoa) throw new Error(`seed não devolveu ${rotulo}`)
+    const pessoa = await semearPessoaComSenha(banco, {
+      email: `${rotulo}-${randomUUID().slice(0, 8)}@cabinet.test`,
+      nome: `Pessoa ${rotulo}`,
+      hash,
+    })
     await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
       await vincular(cliente, banco.cenario.abacaxi, pessoa.id, papel)
     })
@@ -658,8 +654,8 @@ describe('2. a `0031` semeia exatamente os templates declarados no código', () 
 describe('3. a `0054` troca o texto solto pela identidade do papel', () => {
   it('vínculo com identificador que não existe em `org_roles` é RECUSADO pelo banco', async () => {
     const { rows } = await banco.dono.query<{ id: string }>(
-      `INSERT INTO employees (email, name, password_hash)
-       VALUES ($1, 'Pessoa do papel inventado', 'x') RETURNING id`,
+      `INSERT INTO employees (email, name)
+       VALUES ($1, 'Pessoa do papel inventado') RETURNING id`,
       [`inventado-${randomUUID().slice(0, 8)}@cabinet.test`],
     )
     const id = rows[0]?.id

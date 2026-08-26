@@ -56,6 +56,16 @@ export async function garantirUsuarioRuntime(
   urlMigracao: string,
   usuario: string,
   senha: string,
+  /**
+   * O papel de GRUPO em que pendurar o usuário. `cabinet_app` é o do banco de
+   * produto; o banco de CONTROLE tem o seu (`cabinet_controle`), com outros
+   * `GRANT`s — ele não tem tabela por empresa nenhuma, e tem a credencial.
+   *
+   * Parâmetro, e não dois arquivos quase iguais: o que muda entre os dois bancos
+   * é uma palavra, e o que NÃO pode mudar — `NOSUPERUSER`, `NOBYPASSRLS`, a
+   * recusa de papel preexistente errado — é o arquivo inteiro.
+   */
+  papelDeGrupo: 'cabinet_app' | 'cabinet_controle' = 'cabinet_app',
 ): Promise<void> {
   // `CREATE ROLE` não aceita parâmetro ligado — nem no nome, nem na senha. Os dois
   // entram na string do comando. Daí a lista branca no nome e o escape na senha.
@@ -82,9 +92,9 @@ export async function garantirUsuarioRuntime(
     }
 
     // Idempotente por construção: `GRANT` de uma associação que já existe é
-    // silencioso no Postgres. O que ele exige é `ADMIN OPTION` sobre
-    // `cabinet_app` — que `cabinet_owner` tem por tê-lo criado na migração.
-    await cliente.query(`GRANT cabinet_app TO ${usuario}`)
+    // silencioso no Postgres. O que ele exige é `ADMIN OPTION` sobre o papel de
+    // grupo — que `cabinet_owner` tem por tê-lo criado na migração.
+    await cliente.query(`GRANT ${papelDeGrupo} TO ${usuario}`)
   } finally {
     await cliente.end()
   }

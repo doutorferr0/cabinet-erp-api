@@ -31,8 +31,8 @@ beforeAll(async () => {
   // Duas vezes de propósito: a segunda é o teste de idempotência, e rodar as
   // duas aqui deixa TODAS as asserções abaixo valendo sobre o banco semeado
   // duas vezes — que é o estado em que o defeito de duplicação apareceria.
-  const primeira = await semearDesenvolvimento(banco.dono)
-  await semearDesenvolvimento(banco.dono)
+  const primeira = await semearDesenvolvimento(banco.dono, banco.donoDoControle)
+  await semearDesenvolvimento(banco.dono, banco.donoDoControle)
 
   vertz = obrigatorio(primeira.empresas.find((e) => e.code === 'VERTZ')?.id)
   viahf = obrigatorio(primeira.empresas.find((e) => e.code === 'VIAHF')?.id)
@@ -378,7 +378,7 @@ describe('papel da semeadura', () => {
     await banco.dono.query("UPDATE org_roles SET active = false WHERE slug = 'operator-full'")
 
     try {
-      await expect(semearDesenvolvimento(banco.dono)).rejects.toThrow(
+      await expect(semearDesenvolvimento(banco.dono, banco.donoDoControle)).rejects.toThrow(
         'papel operator-full não encontrado para a semeadura',
       )
       for (const empresa of [vertz, viahf]) {
@@ -391,7 +391,7 @@ describe('papel da semeadura', () => {
       }
     } finally {
       await banco.dono.query("UPDATE org_roles SET active = true WHERE slug = 'operator-full'")
-      await semearDesenvolvimento(banco.dono)
+      await semearDesenvolvimento(banco.dono, banco.donoDoControle)
     }
   })
 })

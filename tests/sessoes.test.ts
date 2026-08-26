@@ -16,7 +16,6 @@ import {
   colherSessoesVencidas,
 } from '../src/core/auth/armazem-de-sessao.ts'
 import { construirServidor } from '../src/core/http/servidor.ts'
-import { esquecerOrganizacao } from '../src/core/tenancy/organizacao.ts'
 import { type Banco, subirBanco } from './apoio/banco.ts'
 
 const SEGREDO = 'segredo-de-teste-com-mais-de-32-caracteres'
@@ -28,16 +27,21 @@ let banco: Banco
 
 beforeAll(async () => {
   banco = await subirBanco('nenhuma')
-  esquecerOrganizacao()
 })
 
 afterAll(async () => {
   await banco?.encerrar()
 })
 
-/** `minutos` negativos = já venceu. A tabela não tem RLS: sessão atravessa empresas. */
+/**
+ * `minutos` negativos = já venceu.
+ *
+ * A tabela mora no banco de CONTROLE desde a `0088` — não tem RLS porque a sessão
+ * atravessa as empresas do vínculo, e não mora no produto porque é ela que diz
+ * QUAL banco de produto abrir.
+ */
 async function semearSessao(sid: string, minutos: number): Promise<void> {
-  await banco.runtime.query(
+  await banco.controle.query(
     `INSERT INTO sessions (sid, dados, expira_em)
      VALUES ($1, '{}'::jsonb, now() + make_interval(mins => $2))`,
     [sid, minutos],
@@ -45,7 +49,7 @@ async function semearSessao(sid: string, minutos: number): Promise<void> {
 }
 
 async function sidsVivos(prefixo: string): Promise<string[]> {
-  const { rows } = await banco.runtime.query<{ sid: string }>(
+  const { rows } = await banco.controle.query<{ sid: string }>(
     'SELECT sid FROM sessions WHERE sid LIKE $1 ORDER BY sid',
     [`${prefixo}%`],
   )
@@ -157,7 +161,7 @@ describe('o servidor é quem agenda, e quem desagenda', () => {
 
   beforeAll(async () => {
     app = await construirServidor({
-      pool: banco.runtime,
+      roteador: banco.roteador,
       segredoDeSessao: SEGREDO,
       intervaloDaColheitaMs: INTERVALO_CURTO_MS,
     })
