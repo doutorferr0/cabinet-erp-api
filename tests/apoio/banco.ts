@@ -53,9 +53,6 @@ const SENHA_DE_CONTROLE = 'cabinet_controle_runtime'
 const SENHA_ENV = 'CABINET_SENHA_ORG_TESTE'
 const SENHA_ENV_DONO = 'CABINET_SENHA_DONO_TESTE'
 
-/** Login membro de `cabinet_owner`, só para o modo `sem-force`. Ver `criarSabotador`. */
-const USUARIO_SABOTADOR = 'cabinet_runtime_dono'
-
 /**
  * Cada modo desliga UMA das pernas do tripé descrito em
  * `migrations/0002_rls_multiempresa.sql`. Nenhum deles mexe nos testes — é o
@@ -237,11 +234,18 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
   const dono = new Pool({ connectionString: urlDono })
   await aplicarSabotagem(dono, sabotagem)
 
-  // Em `sem-force` a aplicação passa a conectar com a identidade do DONO — é
+  // Em `sem-force` a aplicação passa a conectar como o DONO DAS TABELAS — é
   // exatamente a armadilha que o modo reproduz, e nada além do usuário muda.
-  if (sabotagem === 'sem-force') await criarSabotador(container.getConnectionUri())
-  const usuarioDaAplicacao = sabotagem === 'sem-force' ? USUARIO_SABOTADOR : USUARIO_RUNTIME
-  const senhaDaAplicacao = sabotagem === 'sem-force' ? USUARIO_SABOTADOR : SENHA_RUNTIME
+  //
+  // **Tem de ser o dono LITERAL, e isso foi medido.** A primeira versão usava um
+  // papel novo, membro de `cabinet_owner`: ele herda os privilégios e o RLS o
+  // trata como dono, então quase tudo caía igual. Quase — o caso `o papel de
+  // runtime não é dono de nenhuma tabela do schema` passava a PASSAR, porque
+  // `pg_class.relowner` continuava sendo `cabinet_owner`. A sabotagem ficou uma
+  // asserção mais estreita (103 → 102) e a prova negativa acusou na hora, que é
+  // para isso que o piso é exato.
+  const usuarioDaAplicacao = sabotagem === 'sem-force' ? 'cabinet_owner' : USUARIO_RUNTIME
+  const senhaDaAplicacao = sabotagem === 'sem-force' ? SENHA_DONO : SENHA_RUNTIME
 
   const urlRuntime = `postgres://${usuarioDaAplicacao}:${senhaDaAplicacao}@${host}:${porta}/${base}`
   const runtime = new Pool({ connectionString: urlRuntime })
@@ -297,8 +301,23 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
     `INSERT INTO org_databases
        (organization_id, host, port, database, username, password_env,
         owner_username, owner_password_env)
-     VALUES ($1, $2, $3, $4, $5, $6, 'cabinet_owner', $7)`,
-    [organizacaoId, host, porta, base, usuarioDaAplicacao, SENHA_ENV, SENHA_ENV_DONO],
+     VALUES ($1, $2, $3, $4, $5, $6, $8, $7)`,
+    [
+      organizacaoId,
+      host,
+      porta,
+      base,
+      usuarioDaAplicacao,
+      SENHA_ENV,
+      SENHA_ENV_DONO,
+      // **O registry recusa runtime e dono iguais** (`ck_org_databases_papeis_distintos`),
+      // e essa recusa é uma garantia de verdade: um processo que serve request com
+      // a credencial do dono pode desligar a própria política. É precisamente o
+      // mundo que `sem-force` simula — então, para a linha caber na tabela, o
+      // campo de DONO recebe outro nome. Ele não é usado por ninguém aqui: a URL
+      // do dono é montada acima, direto, e o roteador só lê a de runtime.
+      sabotagem === 'sem-force' ? 'postgres' : 'cabinet_owner',
+    ],
   )
 
   const controle = new Pool({
@@ -328,33 +347,6 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
       delete process.env[SENHA_ENV_DONO]
       await container.stop()
     },
-  }
-}
-
-/**
- * O login membro de `cabinet_owner` que o modo `sem-force` usa.
- *
- * O registry recusa o mesmo usuário nos dois papéis
- * (`ck_org_databases_papeis_distintos`), e essa recusa é garantia real, não
- * estorvo do teste. A armadilha entra então por um papel que É dono por herança:
- * para o RLS, quem tem o papel do dono é tratado como dono, e `FORCE` deixa de
- * valer igual.
- */
-async function criarSabotador(uri: string): Promise<void> {
-  const cliente = new Client({ connectionString: uri })
-  await cliente.connect()
-  try {
-    await cliente.query(
-      `DO $$ BEGIN
-         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${USUARIO_SABOTADOR}') THEN
-           CREATE ROLE ${USUARIO_SABOTADOR} LOGIN PASSWORD '${USUARIO_SABOTADOR}'
-             NOSUPERUSER NOBYPASSRLS;
-         END IF;
-       END $$`,
-    )
-    await cliente.query(`GRANT cabinet_owner TO ${USUARIO_SABOTADOR}`)
-  } finally {
-    await cliente.end()
   }
 }
 
