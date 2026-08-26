@@ -389,12 +389,20 @@ export function corpo(d: DadosBase): string {
 }
 
 /**
- * O CSS dos dois documentos.
+ * O CSS COMUM aos dois documentos.
  *
- * Uma folha só e não uma por documento: a fidelidade ao `§E` está aqui dentro
- * (corpo 8pt, grade com borda 1px, `Soma` em negrito), e duas cópias divergiriam
- * na primeira vez que alguém acertasse a margem de um dos dois. As classes que
- * só um documento usa (`.clausulas`, `.parcelas`) ficam aqui pelo mesmo motivo.
+ * Uma folha só para o que os dois usam, e não uma cópia por documento: a
+ * fidelidade ao `§E` está aqui dentro (corpo 8pt, grade com borda 1px, `Soma` em
+ * negrito), e duas cópias divergiriam na primeira vez que alguém acertasse a
+ * margem de um dos dois.
+ *
+ * **O que só UM documento usa entra por `estiloExtra` da moldura, e isso foi
+ * MEDIDO.** As regras de `.pagamento`/`.parcelas` moravam aqui, e o efeito era o
+ * orçamento carregar cinco regras que ele nunca aplica. Não quebrava nada — mas
+ * uma comparação do HTML antes e depois da extração acusava a diferença, e a
+ * garantia que vale a pena poder afirmar é a forte: **o orçamento sai byte a
+ * byte igual ao que saía antes de `documento.ts` existir.** Regra morta no
+ * documento errado é barata de evitar e cara de explicar depois.
  */
 export const ESTILO = `
   * { box-sizing: border-box; }
@@ -418,11 +426,6 @@ export const ESTILO = `
   .cod { white-space: nowrap; }
   .soma { font-weight: bold; }
   .total-geral { margin-top: 2mm; text-align: right; font-size: 9.5pt; font-weight: bold; }
-  .pagamento { margin-top: 4mm; break-inside: avoid; }
-  .pagamento .rotulo-bloco { font-weight: bold; margin-bottom: 1mm; }
-  .parcelas { width: 70mm; }
-  .parcelas th, .parcelas td { border: 1px solid #000; padding: 0.8mm 1.5mm; text-align: left; }
-  .parcelas th { background: #f2f2f2; font-size: 7.5pt; }
   .fechamento { page-break-before: always; }
   .titulo-condicoes { font-weight: bold; margin-bottom: 2mm; }
   .clausulas { margin: 0 0 6mm; padding-left: 5mm; }
@@ -443,17 +446,34 @@ export const ESTILO = `
  */
 export function moldura(
   d: DadosBase,
-  partes: { faixa: string; aposOTotal?: string; fechamento: string },
+  partes: {
+    faixa: string
+    /** CSS que só ESTE documento usa. Ver o cabeçalho de `ESTILO`. */
+    estiloExtra?: string
+    /** Bloco entre o total geral e o fechamento. Ausente NÃO deixa linha vazia. */
+    aposOTotal?: string
+    fechamento: string
+  },
 ): string {
+  // `filter` e não interpolação direta: um `${x ?? ''}` numa linha própria deixa
+  // a linha em BRANCO quando o bloco não existe, e foi assim que a extração
+  // mudou o HTML do orçamento sem mudar nada visível. Aqui a diferença entre
+  // "não tem bloco" e "tem bloco vazio" some do arquivo, e não só da tela.
+  const miolo = [
+    partes.faixa,
+    blocoDoCliente(d.cliente),
+    corpo(d),
+    `<div class="total-geral">Total geral: ${escapar(moeda(d.documento.totalCents))}</div>`,
+    partes.aposOTotal,
+    partes.fechamento,
+  ]
+    .filter((p): p is string => p !== undefined && p !== '')
+    .join('\n  ')
+
   return `<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><style>${ESTILO}</style></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><style>${ESTILO}${partes.estiloExtra ?? ''}</style></head>
 <body>
   <div class="titulo">${escapar(d.titulo)} ${escapar(String(d.documento.number).padStart(7, '0'))}</div>
-  ${partes.faixa}
-  ${blocoDoCliente(d.cliente)}
-  ${corpo(d)}
-  <div class="total-geral">Total geral: ${escapar(moeda(d.documento.totalCents))}</div>
-  ${partes.aposOTotal ?? ''}
-  ${partes.fechamento}
+  ${miolo}
 </body></html>`
 }

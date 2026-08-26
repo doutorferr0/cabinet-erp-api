@@ -328,11 +328,75 @@ describe('3. imprimir pedido deixa rastro', () => {
 
 // --- 4. a condição de pagamento no papel -----------------------------------------
 
-describe('4. o pedido imprime a CONDIÇÃO DE PAGAMENTO', () => {
-  /** Os dados mínimos que `montarPedido` aceita, para medir o HTML sem browser. */
-  function dados(over: Record<string, unknown> = {}): Parameters<typeof montarPedido>[0] {
-    return {
-      titulo: 'PEDIDO Nº',
+/** Os dados mínimos que `montarPedido` aceita, para medir o HTML sem browser. */
+function dadosMinimos(over: Record<string, unknown> = {}): Parameters<typeof montarPedido>[0] {
+  return {
+    titulo: 'PEDIDO Nº',
+    clausulas: [{ line_number: 1, text: 'Garantia de 12 meses.' }],
+    timbre: {
+      legal_name: 'VERTZ LTDA',
+      name: 'Vertz',
+      cnpj: '11222333000181',
+      state_registration: '123456789',
+      address_street: 'Rua XV',
+      address_number: '400',
+      address_complement: null,
+      address_district: 'Centro',
+      address_city: 'Blumenau',
+      address_state: 'SC',
+      address_zip_code: '89010025',
+      phone: '4733220000',
+      email: 'contato@vertz.com.br',
+    },
+    cliente: null,
+    condicao: null,
+    parcelas: [],
+    documento: {
+      number: 7,
+      series: 'A',
+      issuedAt: '2026-08-24',
+      salespersonName: 'Ana',
+      professionalName: null,
+      totalCents: 30_000,
+      environments: [{ code: '01', name: 'ESTAR', order: 1 }],
+      items: [
+        {
+          lineNumber: 1,
+          environmentCode: '01',
+          description: 'Pendente',
+          finish: null,
+          unit: 'UN',
+          quantity: 3,
+          unitPriceCents: 10_000,
+          totalCents: 30_000,
+          supplierCode: null,
+          variantId: null,
+        },
+      ],
+    },
+    emitidoEm: '24/08/2026 22:41',
+    ...over,
+  }
+}
+
+describe('4b. a EXTRAÇÃO não vazou para o orçamento', () => {
+  /**
+   * O orçamento não carrega CSS que só o PEDIDO usa.
+   *
+   * **Medido, e não suposto.** A primeira versão de `documento.ts` punha as
+   * regras de `.pagamento`/`.parcelas` na folha COMUM, e o efeito era o
+   * orçamento sair com cinco regras que ele nunca aplica. Não quebrava nada — e
+   * é por isso que só apareceu numa comparação do HTML antes e depois da
+   * extração, nunca num teste de comportamento.
+   *
+   * Este caso é a versão barata daquela comparação: ele não guarda um golden
+   * (que congelaria o layout e reprovaria em toda mudança legítima do `§E`), só
+   * afirma a direção do vazamento — o que é do pedido não entra no orçamento.
+   */
+  it('o HTML do orçamento não tem as classes do bloco de pagamento', async () => {
+    const { montarOrcamento } = await import('../src/core/impressao/orcamento.ts')
+    const html = montarOrcamento({
+      titulo: 'PROPOSTA Nº',
       clausulas: [{ line_number: 1, text: 'Garantia de 12 meses.' }],
       timbre: {
         legal_name: 'VERTZ LTDA',
@@ -350,12 +414,11 @@ describe('4. o pedido imprime a CONDIÇÃO DE PAGAMENTO', () => {
         email: 'contato@vertz.com.br',
       },
       cliente: null,
-      condicao: null,
-      parcelas: [],
       documento: {
         number: 7,
         series: 'A',
         issuedAt: '2026-08-24',
+        expiresAt: '2026-08-29',
         salespersonName: 'Ana',
         professionalName: null,
         totalCents: 30_000,
@@ -376,19 +439,48 @@ describe('4. o pedido imprime a CONDIÇÃO DE PAGAMENTO', () => {
         ],
       },
       emitidoEm: '24/08/2026 22:41',
-      ...over,
-    }
-  }
+    })
 
+    expect(html).not.toContain('.pagamento')
+    expect(html).not.toContain('.parcelas')
+    // E o que é COMUM continua lá: a régua não é "o orçamento perdeu CSS".
+    expect(html).toContain('.total-geral')
+    expect(html).toContain('.clausulas')
+  })
+
+  it('sem condição, a moldura não insere o bloco de pagamento em lugar nenhum', async () => {
+    // O par do caso acima: o CSS não vaza para o orçamento, e o MARKUP não
+    // aparece no pedido que não tem pagamento. São as duas metades do mesmo
+    // ponto de extensão.
+    //
+    // **Não há asserção sobre linha em branco aqui, e isso foi decidido depois
+    // de medir.** Todo fragmento (`faixaDeResponsaveis`, `corpo`, `fechamento`)
+    // abre com `\n` próprio, então o corpo SEMPRE tem `\n  \n` entre partes —
+    // antes e depois desta refatoração. Uma asserção sobre isso reprovaria por
+    // uma quebra normal e não pegaria o defeito que ela pretendia pegar. O que
+    // realmente mediu a preservação foi comparar o HTML do orçamento gerado por
+    // esta árvore com o da `origin/main`: **idêntico byte a byte**, nos três
+    // pedaços (corpo 6463, cabeçalho 897, rodapé 546 caracteres).
+    const semBloco = montarPedido(dadosMinimos({ condicao: null, parcelas: [] }))
+    expect(semBloco).not.toContain('PAGAMENTO')
+    expect(semBloco).not.toContain('class="pagamento"')
+    expect(semBloco).not.toContain('class="parcelas"')
+    // E o resto do documento continua inteiro — a régua não é "sumiu tudo".
+    expect(semBloco).toContain('Total geral:')
+    expect(semBloco).toContain('CONDIÇÕES COMERCIAIS')
+  })
+})
+
+describe('4. o pedido imprime a CONDIÇÃO DE PAGAMENTO', () => {
   it('sem condição carimbada o bloco NÃO sai — nem como "à vista"', async () => {
-    const html = montarPedido(dados())
+    const html = montarPedido(dadosMinimos())
     expect(html).not.toContain('PAGAMENTO')
     expect(html).not.toContain('Condição de pagamento')
   })
 
   it('com condição e parcelas, o bloco sai com o total das parcelas', async () => {
     const html = montarPedido(
-      dados({
+      dadosMinimos({
         condicao: '30/60',
         parcelas: [
           { number: 1, dueDate: '2026-09-23', amountCents: 15_000 },
@@ -409,13 +501,13 @@ describe('4. o pedido imprime a CONDIÇÃO DE PAGAMENTO', () => {
     // É a diferença que a medição do contrato registrou: `expiresAt` é um dos
     // únicos quatro campos que o orçamento tem e o pedido não. Imprimir
     // "válido até" num documento já aceito descreveria um prazo inexistente.
-    const html = montarPedido(dados())
+    const html = montarPedido(dadosMinimos())
     expect(html).not.toContain('Validade')
     expect(html).not.toContain('5 dias corridos')
   })
 
   it('o cabeçalho do pedido diz `Pedido`, e as cláusulas SAEM', async () => {
-    const html = montarPedido(dados())
+    const html = montarPedido(dadosMinimos())
     expect(html).toContain('CONDIÇÕES COMERCIAIS')
     expect(html).toContain('Garantia de 12 meses.')
   })

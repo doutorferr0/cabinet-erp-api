@@ -71,6 +71,21 @@ export type DadosDoPedido = Omit<DadosBase, 'rotulo' | 'documento'> & {
 export const ROTULO = 'Pedido'
 
 /**
+ * O CSS que só o PEDIDO usa — o bloco de pagamento.
+ *
+ * Fica aqui e não em `ESTILO` porque o orçamento não tem estas classes, e regra
+ * morta num documento é o tipo de coisa que só aparece quando alguém compara o
+ * HTML de antes e depois de uma refatoração. Ver o cabeçalho de `ESTILO`.
+ */
+const ESTILO_DO_PAGAMENTO = `
+  .pagamento { margin-top: 4mm; break-inside: avoid; }
+  .pagamento .rotulo-bloco { font-weight: bold; margin-bottom: 1mm; }
+  .parcelas { width: 70mm; }
+  .parcelas th, .parcelas td { border: 1px solid #000; padding: 0.8mm 1.5mm; text-align: left; }
+  .parcelas th { background: #f2f2f2; font-size: 7.5pt; }
+`
+
+/**
  * A faixa de responsáveis do pedido: as duas primeiras células do `§E`.
  *
  * A terceira, `Validade da Proposta`, não existe aqui — e a célula não vira
@@ -185,6 +200,7 @@ export function baseDoPedido(d: DadosDoPedido): DadosBase {
 export function montarPedido(d: DadosDoPedido): string {
   return moldura(baseDoPedido(d), {
     faixa: faixaDeResponsaveis(d),
+    estiloExtra: ESTILO_DO_PAGAMENTO,
     aposOTotal: pagamento(d),
     fechamento: fechamento(d),
   })
