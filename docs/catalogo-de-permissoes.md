@@ -177,13 +177,21 @@ entrar ou sair da matriz sem passar por aqui reprova. A coluna diz por onde a bo
 | `orcamento:imprimir` | não é por caminho |
 | `pedidos:imprimir` | não é por caminho |
 | `colaboradores:gerenciar` | `/api/employees` · `/api/roles` |
-| `sistema:administrar` | `/api/employees/:id/commission-tiers` · `/api/orders/:id/participants` · `/api/labels` · `/api/commissions` · `/api/technical-reserves` · `/api/goods-receipts` · `/api/partners/:id/commission-tiers` · `/api/reports` · `/api/permissions` · `/api/projects` · `/api/dashboard` |
+| `sistema:administrar` | `/api/employees/:id/commission-tiers` · `/api/orders/:id/participants` · `/api/labels` · `/api/commissions` · `/api/technical-reserves` · `/api/goods-receipts` · `/api/partners/:id/commission-tiers` · `/api/reports` · `/api/permissions` · `/api/projects` · `/api/dashboard` · `/api/platform/support-grants` · `/api/financial-titles` · `/api/financial-installments` · `/api/financial-settlements` · `/api/cash-movements` · `/api/cash-transfers` · `/api/bank-accounts` · `/api/cash-registers` · `/api/payment-modes` |
 
 **A última linha é a lista de espera, não uma permissão larga por escolha.**
 `sistema:administrar` é a `PERMISSAO_RESERVADA`: família sem linha própria cai nela, e o efeito é
-fechar (só `owner` e `admin` alcançam), nunca abrir. Onze famílias ali dentro é onze lugares onde a
-granularidade do legado ainda não foi reproduzida — quatro delas (`/api/reports`,
+fechar (só `owner` e `admin` alcançam), nunca abrir. **Vinte** famílias ali dentro é vinte lugares
+onde a granularidade do legado ainda não foi reproduzida — quatro delas (`/api/reports`,
 `/api/permissions`, `/api/projects`, `/api/dashboard`) são leitura e não têm escrita a cobrar hoje.
+
+**Onze → vinte na fase C do G10 (api#163), e as nove novas não são decisão deste trilho.** Elas
+chegaram pela sincronização de contrato que publicou a impressão de pedido: ciclo de credencial/suporte
+(`web#366`) e financeiro/caixa (G7). Nenhuma tem módulo no api e todas respondem 501. A linha na
+matriz existe para dar **dono** à dívida — escolher aqui uma das ações existentes seria, por um
+trilho de impressão, decidir quem mexe no caixa dos outros. Quem implementar troca a linha, e trocar
+é uma linha. **Sem ela o efeito seria idêntico** (família sem linha cai na reservada); o que a linha
+acrescenta é ficar VISÍVEL nesta tabela em vez de sumir num ramo de fallback.
 
 ## 4. Leitura por permissão — decisão do user, 2026-08-24
 
