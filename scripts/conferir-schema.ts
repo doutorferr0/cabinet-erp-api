@@ -33,11 +33,10 @@
  * então os dois precisam de Docker, como o resto da bateria.
  */
 
-import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PostgreSqlContainer } from '@testcontainers/postgresql'
-import { Client } from 'pg'
 import { migrar } from '../src/core/db/migrar.ts'
+import { prepararBanco } from '../src/core/db/preparar.ts'
 import { conferirOuEscrever, DESTINO } from '../src/core/db/puxar-schema.ts'
 
 const IMAGEM = 'postgres:17-alpine'
@@ -48,14 +47,7 @@ const RELATIVO = path.relative(RAIZ, DESTINO)
 
 const container = await new PostgreSqlContainer(IMAGEM).start()
 try {
-  const bootstrap = await readFile(path.join(RAIZ, 'scripts/preparar-banco.sql'), 'utf8')
-  const superusuario = new Client({ connectionString: container.getConnectionUri() })
-  await superusuario.connect()
-  try {
-    await superusuario.query(bootstrap)
-  } finally {
-    await superusuario.end()
-  }
+  await prepararBanco(container.getConnectionUri())
 
   const urlDono =
     `postgres://cabinet_owner:${SENHA_DONO}@${container.getHost()}:` +

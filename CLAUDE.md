@@ -160,6 +160,8 @@ CREATE TABLE partners (
 ```
 pnpm install
 pnpm setup:dev          # db:up + migrate + db:runtime + seed:dev — os QUATRO, nesta ordem
+pnpm setup:ci           # db:prepare + migrate + db:runtime + seed:dev — Postgres JÁ de pé
+pnpm db:prepare         # papel dono + unaccent onde não houve `initdb` (service container)
 pnpm dev                # servidor em :3000
 pnpm db:up / db:down    # postgres:17 em localhost:5433 (dev; os testes sobem o próprio)
 pnpm migrate            # aplica migrations/ com a URL do DONO

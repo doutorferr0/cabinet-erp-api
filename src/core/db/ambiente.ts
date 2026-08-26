@@ -32,3 +32,31 @@ export function urlDoBanco(papel: PapelDeConexao): string {
   }
   return valor
 }
+
+/**
+ * A TERCEIRA url, e ela é DE PROPÓSITO uma função à parte.
+ *
+ * Superusuário ignora `FORCE ROW LEVEL SECURITY` sempre — é a armadilha nº1 do
+ * `notas-bakeoff.md`, e é por isso que nem o dono do schema é superusuário aqui.
+ * Acrescentar `'superusuario'` a `PapelDeConexao` deixaria qualquer arquivo do
+ * `src/` pedir essa conexão pelo mesmo `urlDoBanco()` que o resto usa, e um
+ * `urlDoBanco('superusuario')` perdido num handler passaria em toda revisão por
+ * parecer com as outras duas chamadas. Como função separada, quem a chama tem de
+ * escrever o nome dela — hoje só `preparar.ts`, e é o que `arquitetura.test.ts`
+ * cobra ao exigir que a leitura da variável fique neste arquivo.
+ *
+ * Ela existe para UM passo: `pnpm db:prepare`, que cria o papel dono e a extensão
+ * `unaccent` num Postgres que subiu sem o `initdb` do compose — o caso do service
+ * container no CI. Em desenvolvimento o compose já fez isso e ninguém a define.
+ */
+export function urlDeSuperusuario(): string {
+  const valor = process.env.DATABASE_URL_SUPERUSUARIO
+  if (!valor) {
+    throw new Error(
+      'DATABASE_URL_SUPERUSUARIO não está definida. É a única variável de ' +
+        'superusuário do repositório e serve a um passo só (`pnpm db:prepare`): ' +
+        'criar o papel dono e a extensão `unaccent` onde não houve `initdb`.',
+    )
+  }
+  return valor
+}

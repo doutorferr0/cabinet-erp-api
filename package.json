@@ -26,6 +26,8 @@
     "seed:dev": "node --env-file-if-exists=.env src/core/db/semear-dev.ts",
     "seed:prod": "node --env-file-if-exists=.env src/core/db/semear-producao.ts",
     "setup:dev": "pnpm db:up && pnpm migrate && pnpm db:runtime && pnpm seed:dev",
+    "db:prepare": "node --env-file-if-exists=.env src/core/db/preparar.ts",
+    "setup:ci": "pnpm db:prepare && pnpm migrate && pnpm db:runtime && pnpm seed:dev",
     "migrate": "node --env-file-if-exists=.env src/core/db/migrar.ts",
     "db:runtime": "node --env-file-if-exists=.env src/core/db/runtime.ts",
     "db:pull": "node scripts/conferir-schema.ts --write",
