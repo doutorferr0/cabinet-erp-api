@@ -41,7 +41,17 @@ import type { RouteHandlerMethod } from 'fastify'
 import type { PoolClient } from 'pg'
 import { auditar } from '../../core/auditoria/registro.ts'
 import { poderPermite } from '../../core/auth/permissoes.ts'
-import { naoEncontrado, proibido, semEmpresaAtiva } from '../../core/http/problema.ts'
+import {
+  naoEncontrado,
+  pedidoInvalido,
+  proibido,
+  semEmpresaAtiva,
+} from '../../core/http/problema.ts'
+import {
+  MARGEM_MOODBOARD,
+  montarMoodboard,
+  rodapeMoodboard,
+} from '../../core/impressao/moodboard.ts'
 import { gerarPdf } from '../../core/impressao/motor.ts'
 import {
   cabecalho,
@@ -72,10 +82,50 @@ function agoraEmTexto(): string {
   )
 }
 
+/**
+ * Os TEMPLATES do orçamento impresso — o eixo que a `web#377` abriu.
+ *
+ * `padrao` é o layout do legado (`§E`), e continua sendo o que sai quando
+ * ninguém pede nada: quem já imprime não muda de papel por causa desta fase.
+ * `moodboard` é a prancha de projeto da espec aprovada em 2026-08-26.
+ *
+ * **É eixo, não documento novo.** A ADR-014 §2 mostra o legado clonando 20
+ * formulários por combinação de eixo; a lista existe para que a próxima variante
+ * seja uma entrada aqui, e não um `if` espalhado.
+ */
+const TEMPLATES = ['padrao', 'moodboard'] as const
+
+type NomeDeTemplate = (typeof TEMPLATES)[number]
+
+/**
+ * Qual template o pedido quer, e o 400 quando o nome não existe.
+ *
+ * **A conferência vem ANTES de empresa ativa e de permissão, e a ordem é
+ * deliberada.** O parâmetro `template` está entrando no contrato pela PR do
+ * `cabinet-erp-web` (item 1 da `web#377`); no dia em que ele chegar, o ajv do
+ * `fastify-openapi-glue` reprova o valor inválido no estágio de validação, que
+ * roda antes de qualquer hook de negócio — e o 400 já viria primeiro. Conferir
+ * aqui na mesma ordem faz o comportamento não mudar quando o contrato pousar:
+ * muda quem responde, não o que o cliente vê.
+ *
+ * Enquanto o parâmetro não está no contrato, o glue não o valida e nem o
+ * remove — query desconhecida chega ao handler intacta. Por isso a lista é
+ * conferida aqui e não confiada ao schema.
+ */
+function templatePedido(query: unknown): NomeDeTemplate {
+  const bruto = (query as { template?: unknown }).template
+  if (bruto === undefined || bruto === '') return 'padrao'
+  if (typeof bruto === 'string' && (TEMPLATES as readonly string[]).includes(bruto)) {
+    return bruto as NomeDeTemplate
+  }
+  throw pedidoInvalido(`\`template\` aceita ${TEMPLATES.map((t) => `\`${t}\``).join(' ou ')}.`)
+}
+
 export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
   return {
     PrintQuote: async (req, reply) => {
       const { id } = req.params as { id: string }
+      const template = templatePedido(req.query)
 
       // Sem empresa ativa é 409, e aqui o contrato declara — ao contrário de
       // `GetQuote`, que responde 404. A diferença é deliberada e está escrita na
@@ -121,6 +171,7 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
         documento: {
           number: documento.number,
           series: documento.series,
+          projectName: documento.project_name,
           issuedAt: documento.issued_at ?? '',
           expiresAt: documento.expires_at,
           salespersonName: documento.salesperson_name,
@@ -147,12 +198,23 @@ export function rotasDeImpressao(): Record<string, RouteHandlerMethod> {
         emitidoEm: agoraEmTexto(),
       }
 
-      const pdf = await gerarPdf({
-        html: montarOrcamento(dados),
-        cabecalho: cabecalho(dados),
-        rodape: rodape(dados),
-        margem: MARGEM,
-      })
+      // O moodboard NÃO tem banda de cabeçalho: o timbre está na capa, e repetir
+      // razão social no topo de uma prancha de projeto é o que o desenho evita.
+      // Por isso os dois templates não compartilham `PedidoDeRender` — o que
+      // muda entre eles é margem, banda e corpo, os três de uma vez.
+      const pdf =
+        template === 'moodboard'
+          ? await gerarPdf({
+              html: montarMoodboard(dados),
+              rodape: rodapeMoodboard(dados),
+              margem: MARGEM_MOODBOARD,
+            })
+          : await gerarPdf({
+              html: montarOrcamento(dados),
+              cabecalho: cabecalho(dados),
+              rodape: rodape(dados),
+              margem: MARGEM,
+            })
 
       // O rastro, explícito: `GET` não passa pelo `onSend` de mutação. O verbo é
       // `print` e não `read` — o `audit_log` precisa distinguir quem OLHOU de

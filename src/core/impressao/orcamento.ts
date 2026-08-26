@@ -140,6 +140,15 @@ export type Item = {
 export type Documento = {
   number: number | string
   series: string | null
+  /**
+   * O nome da OBRA/projeto (`quotes.project_name`).
+   *
+   * O impresso padrão não o desenha — o `§E` do legado não tem esse campo no
+   * papel. O moodboard abre a capa com ele, e é por isso que o campo é opcional:
+   * quem monta os dados decide se tem o que dizer, e template que exige campo
+   * que o outro não usa faz os dois andarem juntos sem motivo.
+   */
+  projectName?: string | null
   issuedAt: string
   expiresAt: string | null
   salespersonName: string | null
@@ -308,7 +317,7 @@ function blocoDoCliente(c: Cliente | null): string {
  * significado nenhum para quem lê, e a ordem pelo menos numera na sequência em
  * que os ambientes aparecem no documento.
  */
-function numeroDoAmbiente(amb: Ambiente, posicao: number): string {
+export function numeroDoAmbiente(amb: Ambiente, posicao: number): string {
   // A POSIÇÃO, e não `order`: medido no par local, o seed numera a partir de
   // ZERO e o rótulo saía `00) Sala de Estar`. O legado começa em `01`, e um
   // documento que abre em 00 é o tipo de detalhe que quem confere no balcão
@@ -316,7 +325,33 @@ function numeroDoAmbiente(amb: Ambiente, posicao: number): string {
   return /^\d{1,3}$/.test(amb.code) ? amb.code.padStart(2, '0') : String(posicao).padStart(2, '0')
 }
 
-function corpo(d: DadosDoImpresso): string {
+/**
+ * Um bloco do documento: o ambiente com os itens que caíram nele.
+ *
+ * Mora aqui, e não em cada template, porque a REGRA é uma só. Dois documentos
+ * que agrupam por conta própria acabam numerando o mesmo ambiente de dois
+ * jeitos — e quem confere o papel ao lado da tela não tem como saber qual dos
+ * dois está certo. O moodboard (`moodboard.ts`) consome exatamente isto.
+ */
+export type BlocoDeAmbiente = {
+  /** `01`, `03` — o código quando curto e numérico, senão a posição. Vazio no órfão. */
+  numero: string
+  nome: string
+  /** `01) ESTAR` — o rótulo da faixa do impresso padrão. */
+  rotulo: string
+  /** Já ordenados por `lineNumber`. */
+  itens: Item[]
+}
+
+/**
+ * Agrupa os itens por ambiente, na ordem do documento, e devolve só os blocos
+ * que TÊM item — bloco vazio no papel é linha em branco com título.
+ *
+ * Item sem ambiente cai num bloco próprio no fim: o legado tem formulário
+ * `CabSemAmb` para o documento inteiro sem ambiente, e uma linha órfã sumindo do
+ * papel seria pior que um bloco a mais.
+ */
+export function agruparPorAmbiente(d: DadosDoImpresso): BlocoDeAmbiente[] {
   const porAmbiente = new Map<string, Item[]>()
   for (const item of d.documento.items) {
     const chave = item.environmentCode ?? ''
@@ -326,15 +361,34 @@ function corpo(d: DadosDoImpresso): string {
   }
 
   const ordenados = [...d.documento.environments].sort((a, b) => a.order - b.order)
-  const blocos: string[] = []
+  const blocos: BlocoDeAmbiente[] = []
+  const emOrdem = (itens: Item[]): Item[] => [...itens].sort((a, b) => a.lineNumber - b.lineNumber)
 
-  const desenhar = (rotulo: string, itens: Item[]): void => {
+  ordenados.forEach((amb, i) => {
+    const itens = porAmbiente.get(amb.code) ?? []
+    porAmbiente.delete(amb.code)
     if (itens.length === 0) return
-    const soma = itens.reduce((total, i) => total + Number(i.totalCents), 0)
-    const linhas = itens
-      .sort((a, b) => a.lineNumber - b.lineNumber)
-      .map(
-        (i) => `
+    const numero = numeroDoAmbiente(amb, i + 1)
+    blocos.push({ numero, nome: amb.name, rotulo: `${numero}) ${amb.name}`, itens: emOrdem(itens) })
+  })
+
+  // O que sobrou não tem ambiente declarado no documento.
+  for (const [chave, itens] of porAmbiente) {
+    if (itens.length === 0) continue
+    const nome = chave === '' ? 'SEM AMBIENTE' : 'AMBIENTE NÃO DECLARADO'
+    blocos.push({ numero: '', nome, rotulo: nome, itens: emOrdem(itens) })
+  }
+
+  return blocos
+}
+
+function corpo(d: DadosDoImpresso): string {
+  return agruparPorAmbiente(d)
+    .map((bloco) => {
+      const soma = bloco.itens.reduce((total, i) => total + Number(i.totalCents), 0)
+      const linhas = bloco.itens
+        .map(
+          (i) => `
       <tr>
         <td class="cod">${escapar(i.supplierCode ?? '')}</td>
         <td>${escapar(i.description)}</td>
@@ -344,12 +398,12 @@ function corpo(d: DadosDoImpresso): string {
         <td class="num">${escapar(moeda(i.unitPriceCents))}</td>
         <td class="num">${escapar(moeda(i.totalCents))}</td>
       </tr>`,
-      )
-      .join('')
+        )
+        .join('')
 
-    blocos.push(`
+      return `
 <div class="ambiente">
-  <div class="rotulo">${escapar(rotulo)}</div>
+  <div class="rotulo">${escapar(bloco.rotulo)}</div>
   <table class="grade">
     <thead>
       <tr>
@@ -367,19 +421,9 @@ function corpo(d: DadosDoImpresso): string {
       <tr><td colspan="6" class="soma">Soma</td><td class="num soma">${escapar(moeda(soma))}</td></tr>
     </tfoot>
   </table>
-</div>`)
-  }
-
-  ordenados.forEach((amb, i) => {
-    desenhar(`${numeroDoAmbiente(amb, i + 1)}) ${amb.name}`, porAmbiente.get(amb.code) ?? [])
-    porAmbiente.delete(amb.code)
-  })
-  // O que sobrou não tem ambiente declarado no documento.
-  for (const [chave, itens] of porAmbiente) {
-    desenhar(chave === '' ? 'SEM AMBIENTE' : 'AMBIENTE NÃO DECLARADO', itens)
-  }
-
-  return blocos.join('')
+</div>`
+    })
+    .join('')
 }
 
 /**

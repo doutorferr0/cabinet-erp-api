@@ -228,7 +228,72 @@ describe('3. o recorte por empresa vale para o papel impresso', () => {
   })
 })
 
-describe('4. a configuração do impresso', () => {
+describe('4. o eixo de template (`web#377`)', () => {
+  it('`?template=moodboard` sai em PDF, e é OUTRO papel', async () => {
+    const doc = await criarOrcamento()
+
+    const padrao = await app.inject({
+      method: 'GET',
+      url: `/api/quotes/${doc.id}/print`,
+      headers: { cookie },
+    })
+    const moodboard = await app.inject({
+      method: 'GET',
+      url: `/api/quotes/${doc.id}/print?template=moodboard`,
+      headers: { cookie },
+    })
+
+    expect(moodboard.statusCode, moodboard.body.slice(0, 300)).toBe(200)
+    expect(moodboard.headers['content-type']).toContain('application/pdf')
+    expect(moodboard.rawPayload.subarray(0, 5).toString()).toBe('%PDF-')
+    // O moodboard tem capa, índice e uma página por ambiente: é maior que o
+    // impresso padrão do mesmo documento. A asserção é sobre a DIFERENÇA porque
+    // o texto dentro do PDF não é conferido aqui — a fidelidade é gate humano.
+    expect(moodboard.rawPayload.length).toBeGreaterThan(padrao.rawPayload.length)
+  })
+
+  it('`template` inválido é 400 — e nenhum Chromium é acordado', async () => {
+    const doc = await criarOrcamento()
+    const r = await app.inject({
+      method: 'GET',
+      url: `/api/quotes/${doc.id}/print?template=folheto`,
+      headers: { cookie },
+    })
+    expect(r.statusCode, r.body).toBe(400)
+    expect(r.headers['content-type']).toContain('application/problem+json')
+    expect(r.body).toContain('template')
+  })
+
+  it('id inexistente com `template` inválido responde 400 ANTES do 404', async () => {
+    // A ordem antecipa o contrato: quando `template` entrar no `PrintQuote`, o
+    // ajv do glue reprova antes de qualquer hook, e o 400 já viria primeiro.
+    const r = await app.inject({
+      method: 'GET',
+      url: '/api/quotes/00000000-0000-4000-8000-000000000000/print?template=folheto',
+      headers: { cookie },
+    })
+    expect(r.statusCode, r.body).toBe(400)
+  })
+
+  it('sem o parâmetro, o papel é o de sempre — ninguém muda de layout sem pedir', async () => {
+    const doc = await criarOrcamento()
+    const semNada = await app.inject({
+      method: 'GET',
+      url: `/api/quotes/${doc.id}/print`,
+      headers: { cookie },
+    })
+    const explicito = await app.inject({
+      method: 'GET',
+      url: `/api/quotes/${doc.id}/print?template=padrao`,
+      headers: { cookie },
+    })
+    expect(semNada.statusCode).toBe(200)
+    expect(explicito.statusCode).toBe(200)
+    expect(explicito.headers['content-disposition']).toBe(semNada.headers['content-disposition'])
+  })
+})
+
+describe('5. a configuração do impresso', () => {
   it('empresa sem configuração lê o título padrão e 12 cláusulas PENDENTES', async () => {
     const r = await app.inject({
       method: 'GET',
