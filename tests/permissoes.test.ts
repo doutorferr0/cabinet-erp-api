@@ -329,6 +329,10 @@ const NASCIDAS_DEPOIS: readonly string[] = [
   // que não é deste trilho. Escolher aqui uma ação existente seria, por um
   // trilho de impressão, decidir quem mexe no caixa dos outros.
   '/api/platform/support-grants',
+  // MULTIEMPRESA (`web#374`). Nasce FECHADA e é decisão, não inércia: criar ou
+  // desativar empresa muda o alcance do isolamento de todo mundo, e isso fica
+  // acima de qualquer papel de fábrica — a mesma linha de `/api/permissions`.
+  '/api/tenants',
   '/api/financial-titles',
   '/api/financial-installments',
   '/api/financial-settlements',

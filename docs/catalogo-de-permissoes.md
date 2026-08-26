@@ -177,7 +177,7 @@ entrar ou sair da matriz sem passar por aqui reprova. A coluna diz por onde a bo
 | `orcamento:imprimir` | não é por caminho |
 | `pedidos:imprimir` | não é por caminho |
 | `colaboradores:gerenciar` | `/api/employees` · `/api/roles` |
-| `sistema:administrar` | `/api/employees/:id/commission-tiers` · `/api/orders/:id/participants` · `/api/labels` · `/api/commissions` · `/api/technical-reserves` · `/api/goods-receipts` · `/api/partners/:id/commission-tiers` · `/api/reports` · `/api/permissions` · `/api/projects` · `/api/dashboard` · `/api/platform/support-grants` · `/api/financial-titles` · `/api/financial-installments` · `/api/financial-settlements` · `/api/cash-movements` · `/api/cash-transfers` · `/api/bank-accounts` · `/api/cash-registers` · `/api/payment-modes` |
+| `sistema:administrar` | `/api/employees/:id/commission-tiers` · `/api/orders/:id/participants` · `/api/labels` · `/api/commissions` · `/api/technical-reserves` · `/api/goods-receipts` · `/api/partners/:id/commission-tiers` · `/api/reports` · `/api/permissions` · `/api/projects` · `/api/dashboard` · `/api/platform/support-grants` · `/api/financial-titles` · `/api/financial-installments` · `/api/financial-settlements` · `/api/cash-movements` · `/api/cash-transfers` · `/api/bank-accounts` · `/api/cash-registers` · `/api/payment-modes` · `/api/tenants` |
 
 **A última linha é a lista de espera, não uma permissão larga por escolha.**
 `sistema:administrar` é a `PERMISSAO_RESERVADA`: família sem linha própria cai nela, e o efeito é

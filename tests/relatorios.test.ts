@@ -809,6 +809,47 @@ describe('aniversariantes do mês', () => {
 
 // ============================================ a fronteira, nos dez ==========
 
+describe('`warehouseId` chega no contrato antes de chegar no servidor', () => {
+  // O recorte por depósito entrou pela `web#368`. O saldo por depósito mora em
+  // `stock_balances`; estes três relatórios somam o AGREGADO por empresa
+  // (`product_tenant.stock_qty`), que não sabe recortar.
+  //
+  // O contrato previu este servidor e escreveu a saída: o envelope ECOA
+  // `warehouseId` quando recortou, e a AUSÊNCIA do eco é a declaração de que não
+  // recortou. É a diferença entre implementação parcial VISÍVEL e a pior forma
+  // de errar — 200 com o total da empresa sob o rótulo de um depósito, um número
+  // que parece certo.
+  //
+  // Por isso os casos são estes e não "aceita e ignora": eles travam a METADE.
+  // Quem for implementar o recorte mexe aqui, e mexer aqui é declarar que passou
+  // a ecoar.
+  const COM_RECORTE: Array<[string, Record<string, string | number>]> = [
+    ['stock-valuation', {}],
+    ['stock-aging', {}],
+    ['quote-vs-stock', MARCO],
+  ]
+  const DEPOSITO = '00000000-0000-4000-8000-000000000000'
+
+  it.each(COM_RECORTE)(
+    '%s aceita o parâmetro e NÃO ecoa — não recortou',
+    async (caminho, params) => {
+      const { status, corpo } = await ler(caminho, { ...params, warehouseId: DEPOSITO })
+      expect(status).toBe(200)
+      // `undefined` e não `null`: o serializador do Fastify omite o membro que o
+      // handler não põe, e é essa omissão que o cliente lê.
+      expect(corpo.warehouseId).toBeUndefined()
+    },
+  )
+
+  it.each(COM_RECORTE)('%s dá o MESMO total com e sem o parâmetro', async (caminho, params) => {
+    // Recorte implementado sem o eco muda o total, e este caso reprova antes de
+    // a tela rotular a coluna errado.
+    const sem = await ler(caminho, params)
+    const com = await ler(caminho, { ...params, warehouseId: DEPOSITO })
+    expect(com.corpo.total).toBe(sem.corpo.total)
+  })
+})
+
 describe('a fronteira vale igual nos dez', () => {
   const TODOS: Array<[string, Record<string, string | number>]> = [
     ['abc-curve', MARCO],

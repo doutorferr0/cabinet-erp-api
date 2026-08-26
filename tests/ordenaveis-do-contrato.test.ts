@@ -203,6 +203,9 @@ const AINDA_SEM_WHITELIST: readonly string[] = [
   'ListBankAccounts',
   'ListCashRegisters',
   'ListPaymentModes',
+  // MULTIEMPRESA (`web#374`), herdada pelo `sync:contract` desta PR: as duas
+  // publicam `sortBy` e nenhuma tem rota no api. Dono: o trilho de multiempresa.
+  'ListTenants',
 ]
 
 /**

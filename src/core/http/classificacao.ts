@@ -324,6 +324,13 @@ export const MATRIZ: ReadonlyArray<EntradaDaMatriz> = [
   ['/api/permissions', PERMISSAO_RESERVADA],
   ['/api/projects', PERMISSAO_RESERVADA],
   ['/api/dashboard', PERMISSAO_RESERVADA],
+  // MULTIEMPRESA (`web#374`), herdada pelo `sync:contract` desta PR. `/api/tenants`
+  // é o CRUD da EMPRESA, e reservá-la não é inércia: quem cria ou desativa
+  // empresa muda o alcance do isolamento de todo mundo — é a decisão que fica
+  // acima de qualquer papel de fábrica, do mesmo jeito que `/api/permissions`.
+  // A família responde 501; a linha entra agora porque a matriz não distingue
+  // "reservada por decisão" de "ninguém declarou".
+  ['/api/tenants', PERMISSAO_RESERVADA],
   // ═══ HERDADAS pelo `sync:contract` desta PR — 25 operações de DOIS trilhos ═══
   //
   // O contrato é CÓPIA e não se escolhe aos pedaços: sincronizá-lo para publicar

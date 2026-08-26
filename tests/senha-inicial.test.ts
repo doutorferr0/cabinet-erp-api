@@ -163,8 +163,12 @@ describe('a provisória nasce no servidor e entra obrigada a trocar', () => {
     const { temporaryPassword } = r.json() as { temporaryPassword: string }
 
     const rastros = await comEmpresa(banco.dono, banco.cenario.abacaxi, async (cliente) => {
-      const { rows } = await cliente.query<{ table_name: string; action: string; detail: unknown }>(
-        `SELECT table_name, action, detail FROM audit_log
+      const { rows } = await cliente.query<{
+        table_name: string
+        action: string
+        payload: unknown
+      }>(
+        `SELECT table_name, action, payload FROM audit_log
           WHERE action = 'reset-password' ORDER BY at DESC LIMIT 1`,
       )
       return rows

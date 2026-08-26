@@ -10,8 +10,15 @@ porta pública além de SSH; Postgres inacessível de fora por construção.
 git clone https://github.com/doutorferr0/cabinet-erp-api /opt/cabinet
 cd /opt/cabinet/deploy
 cp .env.example .env    # preencher (openssl rand -hex 32 para cada segredo)
+export APP_COMMIT=$(git -C /opt/cabinet rev-parse --short HEAD)
+export APP_VERSION=$(git -C /opt/cabinet describe --tags --always --dirty)
 docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+As duas variáveis são o **carimbo do binário**, e saem do shell — não do `.env`.
+Elas descrevem o commit DESTE build; num arquivo, envelheceriam caladas enquanto
+o código anda. Quem constrói sem elas recebe `desconhecido` no `/health`, que é
+uma imagem mal construída dizendo isso em voz alta — não um buraco.
 
 No painel da Cloudflare, o Public Hostname do tunnel deve apontar para
 `http://api:3000` (nome do serviço na rede do compose, não localhost).
@@ -21,7 +28,13 @@ No painel da Cloudflare, o Public Hostname do tunnel deve apontar para
 ```sh
 docker compose -f docker-compose.prod.yml ps        # migrate: Exited (0)
 curl -s https://api.cabinetonline.cc/health/db      # {"status":"ok"...}
+curl -s https://api.cabinetonline.cc/health         # confere o commit que está NO AR
 ```
+
+O `/health` é a resposta de *qual código está respondendo* — a primeira pergunta
+de todo incidente. `git log` em `/opt/cabinet` responde outra coisa: mede o
+REPOSITÓRIO, e `git pull` sem `up -d --build` deixa os dois discordando. Bateu o
+`commit` com o do GitHub, o deploy pegou; não bateu, o processo é o de antes.
 
 ## Semear o começo do mundo
 
@@ -170,7 +183,10 @@ falta de cadastro, não defeito.
 
 ```sh
 cd /opt/cabinet && git pull
+export APP_COMMIT=$(git -C /opt/cabinet rev-parse --short HEAD)
+export APP_VERSION=$(git -C /opt/cabinet describe --tags --always --dirty)
 cd deploy && docker compose -f docker-compose.prod.yml up -d --build
+curl -s https://api.cabinetonline.cc/health   # o commit tem de ser o que subiu
 ```
 
 O serviço `migrate` roda de novo a cada `up` — migração já aplicada é no-op

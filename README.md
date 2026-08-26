@@ -26,30 +26,36 @@ O servidor é montado **a partir do contrato** (`fastify-openapi-glue`): toda op
 `contracts/openapi-v1.json` vira rota, e as que ainda não têm handler respondem **501** — não
 404. O front distingue "não existe" de "ainda não chegamos nela".
 
-**O que o backend serve hoje** — medido em 2026-08-25, na `main` em `e961bad`:
+**O que o backend serve hoje** — medido em 2026-08-25, com o contrato em `8f679d52186a`:
 
 | | |
 |---|---|
-| Operações declaradas no contrato | **171**, em 122 caminhos |
-| Com handler no mapa de `servidor.ts` | **160** |
-| Respondendo **501** | **11** |
+| Operações declaradas no contrato | **205**, em 149 caminhos |
+| Com handler no mapa de `servidor.ts` | **164** |
+| Respondendo **501** | **41** |
 
 | Área | serve | 501 |
 |---|---|---|
-| Sessão e saúde — `/auth`, `/health` | 8 | — |
-| Cadastro da organização — produto, variante, lookup, parceiro, pessoa, serviço, papel, permissão | 38 | — |
+| Sessão e saúde — `/auth`, `/health` | 8 | 3 |
+| Cadastro da organização — produto, variante, lookup, parceiro, pessoa, serviço, papel, permissão | 39 | 2 |
 | Preço — perfil de custo, tabela, índice, prazo e política de parcelamento | 15 | — |
-| Venda — CRM, orçamento, pedido, comissão | 43 | — |
+| Venda — CRM, orçamento, pedido, comissão | 44 | — |
 | Compras — requisição, ordem, compra, **recebimento** | 14 | 6 |
 | Estoque e logística — depósito, reserva técnica, fila de separação, entrega | 13 | — |
-| Obra e produção — obra, projeto, atividade, tarefa, pendência | 15 | — |
-| Impressão — ajuste de impresso, **layout e impressão de etiqueta** | 2 | 5 |
+| Obra e produção — obra, projeto, atividade, tarefa, pendência | 15 | 1 |
+| Impressão — ajuste de impresso, timbre, **layout e impressão de etiqueta** | 5 | 5 |
 | Relatório e painel | 12 | — |
+| **Financeiro e tesouraria** — título, parcela, baixa, caixa, banco, modo de pagamento | — | 14 |
+| **Suporte de plataforma** — concessão de acesso e sua auditoria | — | 5 |
+| **Multiempresa** — CRUD da empresa | — | 4 |
 
-As 11 em 501 são dívida **nomeada**, não esquecimento: a lista mora em `AINDA_SEM_HANDLER`,
+As 41 em 501 são dívida **nomeada**, não esquecimento: a lista mora em `AINDA_SEM_HANDLER`,
 dentro de `tests/cobertura-do-contrato.test.ts` — 6 de recebimento de mercadoria
-(`/api/goods-receipts`) e 5 de etiqueta (`/api/label-layouts`, `/api/labels`), herdadas pelo
-`sync:contract` de trilhos que o front publicou antes de o api chegar neles. O contrato é cópia
+(`/api/goods-receipts`), 5 de etiqueta (`/api/label-layouts`, `/api/labels`), 14 de financeiro e
+tesouraria, 5 de concessão de suporte, 4 de multiempresa (`/api/tenants`), 3 portas de credencial
+em `/auth` (convite, esqueci-a-senha, definir senha), os vínculos do colaborador e o reagendar do
+gantt — todas herdadas pelo `sync:contract` de trilhos que o front publicou antes de o api chegar
+neles. O contrato é cópia
 e não se escolhe aos pedaços: sincronizá-lo traz a família inteira. A lista encolhe e nunca
 cresce em silêncio — nome que não existe no contrato reprova (lixo de renomeação), e nome já
 implementado reprova pedindo que saia dali.

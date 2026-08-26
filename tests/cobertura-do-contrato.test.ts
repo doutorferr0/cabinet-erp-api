@@ -142,7 +142,6 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'AuthCredentialToken',
   'AuthSetPassword',
   'InviteEmployee',
-  'ResetEmployeePassword',
   'ListSupportGrants',
   'OpenSupportGrant',
   'GetSupportGrant',
@@ -169,6 +168,22 @@ const AINDA_SEM_HANDLER: readonly string[] = [
   'ListBankAccounts',
   'ListCashRegisters',
   'ListPaymentModes',
+  // MULTIEMPRESA, VÍNCULOS e o REAGENDAR DO GANTT, herdados pelo `sync:contract`
+  // desta PR (`web#374`, `#395`). `/api/tenants` é o CRUD da empresa e
+  // `ListEmployeeLinks` a leitura dos vínculos dela — as duas famílias mexem em
+  // tabelas que JÁ existem (`tenants`, `employee_company`), e o que falta é a
+  // porta. `ReschedulePlanItem` é a PRIMEIRA escrita do planner, que até aqui só
+  // publicava leitura.
+  //
+  // `ResetEmployeePassword` SAIU desta lista neste commit: o handler chegou, e
+  // nome já servido que fica aqui é cobertura de mentira — a guarda logo abaixo
+  // cobra que a allowlist encolha.
+  'CreateTenant',
+  'GetTenant',
+  'ListEmployeeLinks',
+  'ListTenants',
+  'ReschedulePlanItem',
+  'UpdateTenant',
 ]
 
 const CONTRATO = path.resolve(import.meta.dirname, '../contracts/openapi-v1.json')

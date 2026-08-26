@@ -87,6 +87,16 @@ export const ENTIDADES: ReadonlyArray<EntradaDeEntidade> = [
   ['/api/cash-movements/:id/reconcile', 'cash_movements'],
   ['/api/cash-movements', 'cash_movements'],
   ['/api/cash-transfers', 'cash_transfers'],
+  // MULTIEMPRESA e PLANNER, herdados pelo `sync:contract` desta PR. As duas
+  // linhas nomeiam tabela que EXISTE — `tenants` é a raiz do isolamento e
+  // `plan_items` é o que o planner já lê. Não é palpite sobre trilho alheio: o
+  // que falta nos dois casos é a rota, não o lugar de gravar.
+  //
+  // `/api/projects/:projectId/plan/items/:itemId` é a primeira escrita do
+  // planner, e declara a sua tabela mesmo tendo trecho fixo depois do parâmetro:
+  // a guarda não distingue herdar de esquecer.
+  ['/api/projects/:projectId/plan/items/:itemId', 'plan_items'],
+  ['/api/tenants', 'tenants'],
   // CICLO DE CREDENCIAL (`web#366`): dois caminhos de AÇÃO sobre `employees`,
   // que existe. Linha PRÓPRIA e não herança do pai — o caminho tem trecho fixo
   // depois do parâmetro, e herdar em silêncio é indistinguível de esquecer.
