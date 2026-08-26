@@ -113,14 +113,17 @@ describe('semeadura da sonda', () => {
       empresa: criado.empresa.code,
     }
 
-    const primeira = await semearSonda(banco.dono, config)
+    const primeira = await semearSonda(banco.dono, banco.donoDoControle, config)
     expect(primeira.colaborador.criado).toBe(true)
     expect(primeira.vinculoCriado).toBe(true)
     expect(primeira.empresa.id).toBe(criado.empresa.id)
 
     const hashAntes = await hashDaSenha(config.email)
 
-    const segunda = await semearSonda(banco.dono, { ...config, senha: 'OUTRA-senha-completamente' })
+    const segunda = await semearSonda(banco.dono, banco.donoDoControle, {
+      ...config,
+      senha: 'OUTRA-senha-completamente',
+    })
     expect(segunda.colaborador.criado).toBe(false)
     expect(segunda.vinculoCriado).toBe(false)
     // A tranca que importa: a senha de quem já existe NÃO muda por variável de
@@ -162,7 +165,7 @@ describe('semeadura da sonda', () => {
     })
 
     await expect(
-      semearSonda(banco.dono, {
+      semearSonda(banco.dono, banco.donoDoControle, {
         email,
         nome: 'Sonda',
         senha: 'senha-da-sonda-segura',
@@ -238,7 +241,7 @@ describe('o smoke inteiro, contra um servidor de verdade', () => {
     const criado = await mundo(sufixo)
     const email = `smoke-${sufixo}@cabinet.test`
     const senha = 'senha-da-sonda-para-o-smoke'
-    await semearSonda(banco.dono, {
+    await semearSonda(banco.dono, banco.donoDoControle, {
       email,
       nome: 'Sonda',
       senha,

@@ -211,10 +211,7 @@ export async function destinosRegistrados(
  * A senha vai codificada: senha de banco com `@` ou `/` quebraria a URL, e o
  * sintoma seria uma falha de conexão que parece host errado.
  */
-export function urlDoDestino(
-  destino: DestinoDaOrganizacao,
-  papel: PapelNaOrganizacao,
-): string {
+export function urlDoDestino(destino: DestinoDaOrganizacao, papel: PapelNaOrganizacao): string {
   const usuario = papel === 'migracao' ? destino.owner_username : destino.username
   const variavel = papel === 'migracao' ? destino.owner_password_env : destino.password_env
   const senha = encodeURIComponent(senhaDaOrganizacao(variavel))

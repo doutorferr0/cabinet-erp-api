@@ -1,0 +1,13 @@
+-- O banco de CONTROLE do ambiente de desenvolvimento.
+--
+-- Roda uma vez, na criação do volume, junto de `preparar-banco.sql`. Ele não
+-- pode nascer de uma migração: migração roda DENTRO de um banco, e este é o
+-- passo que cria o banco.
+--
+-- `OWNER cabinet_owner` é o que faz o dono do schema poder migrá-lo sem passar
+-- por superusuário — no PG15+ o schema `public` pertence ao dono da base, e é daí
+-- que vem o `CREATE` de que a migração precisa.
+--
+-- Em produção este passo é do provisionamento, com o nome do banco e a senha do
+-- dono vindos de fora. Aqui é dev, e o nome casa com o `.env.example`.
+CREATE DATABASE cabinet_controle OWNER cabinet_owner;

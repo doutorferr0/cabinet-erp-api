@@ -57,6 +57,11 @@ const VARRIDOS = ['src', 'scripts', '.github']
  */
 const SQL_PERMITIDO = new Set([
   path.join('scripts', 'preparar-banco.sql'),
+  // Cria o BANCO de controle no ambiente de desenvolvimento. Não pode ser
+  // migração porque migração roda dentro de um banco, e este é o passo que cria
+  // o banco — o `docker-entrypoint-initdb.d` o executa uma vez, na criação do
+  // volume. Em produção o equivalente é do provisionamento.
+  path.join('scripts', 'criar-banco-de-controle.sql'),
   path.join('scripts', 'etl', 'amostra', 'consulta-clientes.sql'),
 ])
 

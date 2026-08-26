@@ -246,7 +246,17 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
   const urlRuntime = `postgres://${usuarioDaAplicacao}:${senhaDaAplicacao}@${host}:${porta}/${base}`
   const runtime = new Pool({ connectionString: urlRuntime })
 
-  const cenario = await semear(dono, ateVersao === undefined || ateVersao >= '0054')
+  // Duas perguntas sobre a VERSÃO, e não uma: quem migra até uma versão
+  // intermediária está medindo o upgrade acontecendo por cima de dados que já
+  // existiam, e o schema daquele instante é diferente do de hoje em mais de um
+  // lugar. `0054` trocou o texto solto do papel por `role_id`; `0088` tirou a
+  // senha do banco do produto. Semear com o schema de hoje contra o banco de
+  // ontem falha no INSERT, e a mensagem (`password_hash ... not-null`) não fala
+  // de versão nenhuma.
+  const cenario = await semear(dono, {
+    usaRoleId: ateVersao === undefined || ateVersao >= '0054',
+    senhaNoProduto: ateVersao !== undefined && ateVersao < '0088',
+  })
 
   // ---------------------------------------------------- o banco de controle --
   //
@@ -384,7 +394,17 @@ async function aplicarSabotagem(dono: Pool, sabotagem: Sabotagem): Promise<void>
  * `FORCE` valendo, nem o dono escapa da política — o próprio seed é a primeira
  * prova de que `WITH CHECK` está no lugar.
  */
-async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
+type VersaoDoSchema = {
+  /** A `0054` trocou `employee_company.role` (texto) por `role_id` (FK). */
+  usaRoleId: boolean
+  /** Antes da `0088`, `employees.password_hash` existe e é `NOT NULL`. */
+  senhaNoProduto: boolean
+}
+
+async function semear(
+  dono: Pool,
+  versao: VersaoDoSchema = { usaRoleId: true, senhaNoProduto: false },
+): Promise<Cenario> {
   const sufixo = randomUUID().slice(0, 8)
   const { rows: orgs } = await dono.query<{ id: string }>('SELECT id FROM organizations')
   const organizacao = obrigatorio(orgs[0]?.id, 'organization')
@@ -402,13 +422,20 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   const abacaxi = obrigatorio(empresas.rows[0]?.id, 'tenant abacaxi')
   const uva = obrigatorio(empresas.rows[1]?.id, 'tenant uva')
 
-  const pessoa = await dono.query<{ id: string }>(
-    // Sem senha: a credencial mora no controle desde a `0088`, e esta pessoa
-    // nunca entra — a bateria de isolamento não faz login. Quem precisa entrar
-    // nasce por `semearPessoas`, que escreve nos dois bancos.
-    `INSERT INTO employees (email, name) VALUES ($1, 'Operador de Teste') RETURNING id`,
-    [`operador-${sufixo}@cabinet.test`],
-  )
+  // Sem senha: a credencial mora no controle desde a `0088`, e esta pessoa nunca
+  // entra — a bateria de isolamento não faz login. Quem precisa entrar nasce por
+  // `semearPessoas`, que escreve nos dois bancos. A coluna só reaparece quando o
+  // banco foi migrado até ANTES da `0088`, onde ela ainda é `NOT NULL`.
+  const pessoa = versao.senhaNoProduto
+    ? await dono.query<{ id: string }>(
+        `INSERT INTO employees (email, name, password_hash)
+         VALUES ($1, 'Operador de Teste', 'nao-e-hash-de-verdade') RETURNING id`,
+        [`operador-${sufixo}@cabinet.test`],
+      )
+    : await dono.query<{ id: string }>(
+        `INSERT INTO employees (email, name) VALUES ($1, 'Operador de Teste') RETURNING id`,
+        [`operador-${sufixo}@cabinet.test`],
+      )
   const funcionario = obrigatorio(pessoa.rows[0]?.id, 'employee')
 
   const codigoAbacaxi = `ABA-${sufixo}`
@@ -416,8 +443,8 @@ async function semear(dono: Pool, usaRoleId: boolean = true): Promise<Cenario> {
   const [produtoAbacaxi, varianteAbacaxi] = await semearCatalogo(dono, codigoAbacaxi)
   const [produtoUva, varianteUva] = await semearCatalogo(dono, codigoUva)
 
-  await vincularFuncionario(dono, abacaxi, funcionario, usaRoleId)
-  await vincularFuncionario(dono, uva, funcionario, usaRoleId)
+  await vincularFuncionario(dono, abacaxi, funcionario, versao.usaRoleId)
+  await vincularFuncionario(dono, uva, funcionario, versao.usaRoleId)
 
   // A MESMA variante precificada nas DUAS empresas, com valores diferentes — é o
   // par que prova o recorte agora que o catálogo deixou de ser separado. E a

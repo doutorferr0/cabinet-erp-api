@@ -74,9 +74,7 @@ export function rotasDeSaude(roteador: Roteador): Record<string, RouteHandlerMet
         if (pendentes > 0) atrasados.push('controle')
 
         for (const organizacao of await organizacoesRegistradas(roteador.controle)) {
-          const daOrganizacao = await contarPendentes(
-            await roteador.daOrganizacao(organizacao.id),
-          )
+          const daOrganizacao = await contarPendentes(await roteador.daOrganizacao(organizacao.id))
           if (daOrganizacao > 0) atrasados.push(organizacao.code)
           pendentes += daOrganizacao
         }

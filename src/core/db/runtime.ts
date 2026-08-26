@@ -144,8 +144,25 @@ function literal(valor: string): string {
 // `down` em `/health/db`. Medido, não previsto.
 if (process.argv[1] === import.meta.filename) {
   const { urlDoBanco } = await import('./ambiente.ts')
-  const alvo = new URL(urlDoBanco('runtime'))
-  const usuario = decodeURIComponent(alvo.username)
-  await garantirUsuarioRuntime(urlDoBanco('migracao'), usuario, decodeURIComponent(alvo.password))
-  console.log(`✓ papel de runtime \`${usuario}\` pronto`)
+
+  // DOIS papéis, um por banco, e nenhum serve para o outro: os `GRANT` são
+  // diferentes (o do produto tem as tabelas por empresa, o do controle tem a
+  // credencial) e, mais importante, `CONNECT` é por banco. Um papel só para os
+  // dois seria uma credencial que alcança o controle E um cliente.
+  const pares = [
+    { papel: 'runtime', migracao: 'migracao', grupo: 'cabinet_app' },
+    { papel: 'controle', migracao: 'controle-migracao', grupo: 'cabinet_controle' },
+  ] as const
+
+  for (const { papel, migracao, grupo } of pares) {
+    const alvo = new URL(urlDoBanco(papel))
+    const usuario = decodeURIComponent(alvo.username)
+    await garantirUsuarioRuntime(
+      urlDoBanco(migracao),
+      usuario,
+      decodeURIComponent(alvo.password),
+      grupo,
+    )
+    console.log(`✓ papel de ${papel} \`${usuario}\` pronto`)
+  }
 }

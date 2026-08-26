@@ -84,3 +84,132 @@ export async function adotarOrganizacao(
     cliente.release()
   }
 }
+
+/**
+ * CLI: `pnpm provision:dev` — o passo que o banco de controle acrescentou ao
+ * `pnpm setup:dev`.
+ *
+ * Ele faz, para a UMA organização do par local, o que o provisionamento de um
+ * cliente novo faz em produção:
+ *
+ *   1. migra o banco de CONTROLE;
+ *   2. migra o banco de PRODUTO (o `DATABASE_URL_MIGRACAO` deste `.env`);
+ *   3. dá ao produto uma identidade própria e a registra em `org_databases`.
+ *
+ * **A ordem tem uma razão dura:** `pnpm migrate` migra o controle e os bancos
+ * das organizações REGISTRADAS. Antes do primeiro registro não há nenhuma, então
+ * ele não teria o que migrar — e o banco de produto ficaria para trás sem
+ * ninguém notar. Este script quebra esse ovo-e-galinha uma vez; do segundo dia em
+ * diante `pnpm migrate` basta.
+ *
+ * As senhas NÃO entram no registry: entram as variáveis que as guardam
+ * (`CABINET_SENHA_ORG_PADRAO`, `CABINET_SENHA_DONO_PADRAO`), e o script confere
+ * que elas batem com as das URLs. Sem essa conferência o registro nasceria
+ * apontando para um segredo errado e o erro só apareceria no primeiro login,
+ * como "senha inválida" — que não fala de banco nenhum.
+ */
+if (process.argv[1] === import.meta.filename) {
+  const { Pool: PoolDoCli } = await import('pg')
+  const { migrar, DIRETORIO_CONTROLE } = await import('./migrar.ts')
+  const { urlDoBanco } = await import('./ambiente.ts')
+
+  if (process.env.NODE_ENV === 'production') {
+    console.error('provisionamento de desenvolvimento não roda com NODE_ENV=production')
+    process.exit(2)
+  }
+
+  const CODIGO = process.env.CABINET_ORG_DEV ?? 'PADRAO'
+  const NOME_SENHA_RUNTIME = `CABINET_SENHA_ORG_${CODIGO}`
+  const NOME_SENHA_DONO = `CABINET_SENHA_DONO_${CODIGO}`
+
+  const produto = new URL(urlDoBanco('runtime'))
+  const produtoDono = new URL(urlDoBanco('migracao'))
+
+  /** A senha da URL e a da variável têm de ser a MESMA, ou o registry mente. */
+  const conferir = (nome: string, daUrl: string, papel: string): string => {
+    const valor = process.env[nome]
+    if (!valor) {
+      throw new Error(
+        `${nome} não está definida. Ela guarda a senha de ${papel} da organização ` +
+          `${CODIGO}, e é o nome que vai para \`org_databases.password_env\` — a senha ` +
+          'em si nunca entra na tabela. Ver `.env.example`.',
+      )
+    }
+    if (valor !== daUrl) {
+      throw new Error(
+        `${nome} não bate com a senha de ${papel} da URL correspondente (ver ` +
+          '`src/core/db/ambiente.ts`). O registry passaria a apontar para um segredo que ' +
+          'não abre este banco, e o erro só apareceria no primeiro login, como ' +
+          'credencial inválida.',
+      )
+    }
+    return valor
+  }
+  conferir(NOME_SENHA_RUNTIME, decodeURIComponent(produto.password), 'runtime')
+  conferir(NOME_SENHA_DONO, decodeURIComponent(produtoDono.password), 'dono')
+
+  console.log('controle:')
+  for (const { versao, jaEstava } of await migrar(
+    urlDoBanco('controle-migracao'),
+    undefined,
+    DIRETORIO_CONTROLE,
+  )) {
+    console.log(`  ${jaEstava ? '·' : '✓'} ${versao}`)
+  }
+
+  console.log(`${CODIGO}:`)
+  for (const { versao, jaEstava } of await migrar(urlDoBanco('migracao'))) {
+    console.log(`  ${jaEstava ? '·' : '✓'} ${versao}`)
+  }
+
+  const donoDoProduto = new PoolDoCli({ connectionString: urlDoBanco('migracao') })
+  const controle = new PoolDoCli({ connectionString: urlDoBanco('controle-migracao') })
+  try {
+    // Id ESTÁVEL entre execuções: rodar duas vezes não pode dar duas identidades
+    // ao mesmo banco. Ele sai do que já está lá — o placeholder da `0003` na
+    // primeira vez, a identidade adotada nas seguintes.
+    const { rows } = await donoDoProduto.query<{ id: string }>('SELECT id FROM organizations')
+    const id = rows[0]?.id
+    if (id === undefined) throw new Error('o banco de produto não foi migrado')
+
+    const { adotada } = await adotarOrganizacao(donoDoProduto, {
+      id,
+      code: CODIGO,
+      name: `Organização ${CODIGO}`,
+    })
+
+    await controle.query(
+      `INSERT INTO organizations (id, code, name) VALUES ($1, $2, $3)
+       ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code, name = EXCLUDED.name`,
+      [id, CODIGO, `Organização ${CODIGO}`],
+    )
+    await controle.query(
+      `INSERT INTO org_databases
+         (organization_id, host, port, database, username, password_env,
+          owner_username, owner_password_env)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (organization_id) DO UPDATE
+          SET host = EXCLUDED.host, port = EXCLUDED.port, database = EXCLUDED.database,
+              username = EXCLUDED.username, password_env = EXCLUDED.password_env,
+              owner_username = EXCLUDED.owner_username,
+              owner_password_env = EXCLUDED.owner_password_env,
+              updated_at = now()`,
+      [
+        id,
+        produto.hostname,
+        Number(produto.port || 5432),
+        produto.pathname.replace(/^\//, ''),
+        decodeURIComponent(produto.username),
+        NOME_SENHA_RUNTIME,
+        decodeURIComponent(produtoDono.username),
+        NOME_SENHA_DONO,
+      ],
+    )
+    console.log(
+      `✓ organização ${CODIGO} registrada ${adotada ? '(identidade adotada agora)' : '(já era dela)'}`,
+    )
+  } finally {
+    await donoDoProduto.end()
+    await controle.end()
+  }
+}

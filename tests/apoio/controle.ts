@@ -171,10 +171,11 @@ export async function subirInstalacao(codigos: string[] = ['ALFA', 'BETA']): Pro
       // nada. É o mesmo `adotarOrganizacao` que o provisionamento de verdade usa.
       const id = randomUUID()
       await adotarOrganizacao(dono, { id, code, name: `Organização ${code}` })
-      await donoDoControle.query(
-        `INSERT INTO organizations (id, code, name) VALUES ($1, $2, $3)`,
-        [id, code, `Organização ${code}`],
-      )
+      await donoDoControle.query(`INSERT INTO organizations (id, code, name) VALUES ($1, $2, $3)`, [
+        id,
+        code,
+        `Organização ${code}`,
+      ])
       await donoDoControle.query(
         `INSERT INTO org_databases
            (organization_id, host, port, database, username, password_env,

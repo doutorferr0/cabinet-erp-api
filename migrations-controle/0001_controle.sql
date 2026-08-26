@@ -151,11 +151,17 @@ GRANT USAGE ON SCHEMA public TO cabinet_controle;
 GRANT SELECT ON organizations  TO cabinet_controle;
 GRANT SELECT ON org_databases  TO cabinet_controle;
 
--- `UPDATE` na credencial existe por causa de `/auth/change-password`. `INSERT` e
--- `DELETE` não: criar e apagar pessoa é escrita de cadastro, e ela entra pelo
--- provisionamento junto com a linha do produto — as duas metades nascem no mesmo
--- passo ou não nascem.
-GRANT SELECT, UPDATE ON credentials TO cabinet_controle;
+-- `INSERT` e `UPDATE`, e `DELETE` NÃO.
+--
+-- Os dois primeiros porque o cadastro de colaborador é do PRODUTO: `POST
+-- /api/employees` cria a ficha de um lado e a credencial do outro, no mesmo
+-- pedido, com o papel de runtime — negar `INSERT` aqui derruba a rota com 500,
+-- e foi assim que este `GRANT` foi medido.
+--
+-- `DELETE` fica de fora pela regra que vale no produto inteiro: cadastro se
+-- DESATIVA, não se apaga. Uma credencial removida levaria junto o rastro de quem
+-- entrou, e `active = false` já fecha a porta.
+GRANT SELECT, INSERT, UPDATE ON credentials TO cabinet_controle;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON sessions TO cabinet_controle;
 

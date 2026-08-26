@@ -53,7 +53,6 @@ export function urlDoBanco(papel: PapelDeConexao): string {
   return valor
 }
 
-
 /**
  * A senha do usuário de banco de UMA organização, pelo NOME da variável que
  * `org_databases.password_env` aponta.

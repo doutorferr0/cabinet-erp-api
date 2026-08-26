@@ -16,6 +16,9 @@ services:
       # Roda uma vez, na criação do volume: cria o papel DONO do schema, que é
       # quem aplica migração. A aplicação NUNCA usa esta credencial.
       - ./scripts/preparar-banco.sql:/docker-entrypoint-initdb.d/10-preparar-banco.sql:ro
+      # Depois do 10, e a ordem importa: ele cria o banco de CONTROLE tendo
+      # `cabinet_owner` como dono, e esse papel nasce no script acima.
+      - ./scripts/criar-banco-de-controle.sql:/docker-entrypoint-initdb.d/20-criar-banco-de-controle.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d cabinet']
       interval: 2s

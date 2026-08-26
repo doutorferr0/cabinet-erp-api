@@ -94,8 +94,12 @@ async function criarVinculoAntigo(
   slug: string,
 ): Promise<{ employeeId: string; roleId: string }> {
   const { rows } = await banco.dono.query<{ id: string }>(
-    `INSERT INTO employees (email, name)
-     VALUES ($1, 'Pessoa do upgrade') RETURNING id`,
+    // **Com `password_hash`, e é a versão que manda.** Esta bateria migra até a
+    // `0053` de propósito, para provar o upgrade por cima de dados que já
+    // existiam — e naquele instante a coluna existe e é `NOT NULL`. A `0088`, que
+    // a tirou, ainda não rodou aqui.
+    `INSERT INTO employees (email, name, password_hash)
+     VALUES ($1, 'Pessoa do upgrade', 'nao-e-hash-de-verdade') RETURNING id`,
     [`upgrade-${randomUUID()}@cabinet.test`],
   )
   const employeeId = rows[0]?.id

@@ -110,10 +110,7 @@ async function semearOrganizacao(
 
 beforeAll(async () => {
   instalacao = await subirInstalacao(['ALFA', 'BETA'])
-  const [orgAlfa, orgBeta] = instalacao.organizacoes as [
-    OrganizacaoDeTeste,
-    OrganizacaoDeTeste,
-  ]
+  const [orgAlfa, orgBeta] = instalacao.organizacoes as [OrganizacaoDeTeste, OrganizacaoDeTeste]
   alfa = await semearOrganizacao(instalacao, orgAlfa)
   beta = await semearOrganizacao(instalacao, orgBeta)
 }, 180_000)

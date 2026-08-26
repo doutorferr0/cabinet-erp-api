@@ -101,7 +101,7 @@ describe('a varredura apaga a vencida e só ela', () => {
     await semearSessao('varre-vencida', -1)
     await semearSessao('varre-viva', 60)
 
-    const apagadas = await colherSessoesVencidas(banco.runtime)
+    const apagadas = await colherSessoesVencidas(banco.controle)
 
     expect(apagadas).toBeGreaterThanOrEqual(1)
     expect(await sidsVivos('varre-')).toEqual(['varre-viva'])
@@ -110,7 +110,7 @@ describe('a varredura apaga a vencida e só ela', () => {
 
 describe('o timer não segura o processo', () => {
   it('a colheita agendada nasce com `unref`', () => {
-    const colheita = agendarColheitaDeSessoes(banco.runtime, {
+    const colheita = agendarColheitaDeSessoes(banco.controle, {
       aoFalhar: () => {},
       intervaloMs: INTERVALO_CURTO_MS,
     })
@@ -124,7 +124,7 @@ describe('o timer não segura o processo', () => {
   })
 
   it('`parar()` cala a varredura', async () => {
-    const colheita = agendarColheitaDeSessoes(banco.runtime, {
+    const colheita = agendarColheitaDeSessoes(banco.controle, {
       aoFalhar: () => {},
       intervaloMs: INTERVALO_CURTO_MS,
     })
@@ -144,11 +144,11 @@ describe('esperar a colheita em voo', () => {
     // tocou. Aqui a colheita em voo é DE PROPÓSITO, então o caso é determinístico
     // — não depende de o runner estar apertado para cobrar.
     let terminou = false
-    const emVoo = colherSessoesVencidas(banco.runtime).then(() => {
+    const emVoo = colherSessoesVencidas(banco.controle).then(() => {
       terminou = true
     })
 
-    const drenou = await aguardarColheitaEmVoo(banco.runtime)
+    const drenou = await aguardarColheitaEmVoo(banco.controle)
 
     expect(drenou, 'o pool não voltou a ficar ocioso').toBe(true)
     expect(terminou, 'a espera voltou com a colheita ainda em voo').toBe(true)
@@ -183,7 +183,7 @@ describe('o servidor é quem agenda, e quem desagenda', () => {
     // Antes de semear, e não depois: a colheita que o último tick disparou não é
     // violação nenhuma da regra sob teste — é ruído com 50ms de janela para
     // apagar a linha que só existe para provar que o TIMER morreu.
-    const drenou = await aguardarColheitaEmVoo(banco.runtime)
+    const drenou = await aguardarColheitaEmVoo(banco.controle)
     expect(drenou, 'sobrou colheita em voo depois do `close`').toBe(true)
 
     await semearSessao('fechado-vencida', -1)

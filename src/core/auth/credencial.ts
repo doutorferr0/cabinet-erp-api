@@ -84,11 +84,7 @@ export async function credencialPorId(
 }
 
 /** Grava a senha nova e apaga a pendência de troca. Só `/auth/change-password`. */
-export async function gravarSenha(
-  controle: Pool,
-  employeeId: string,
-  hash: string,
-): Promise<void> {
+export async function gravarSenha(controle: Pool, employeeId: string, hash: string): Promise<void> {
   await controle.query(
     `UPDATE credentials
         SET password_hash = $2, must_change_password = false, updated_at = now()

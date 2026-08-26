@@ -175,18 +175,26 @@ const PONTO_DE_CREDENCIAL = path.join('src', 'core', 'auth', 'credencial.ts')
  * uma segunda regra de negócio escrita fora do lugar. A guarda é sobre a
  * segunda.
  */
-const emSql = (tabela: string) =>
-  new RegExp(`(?:FROM|INTO|UPDATE|JOIN|TABLE)\\s+${tabela}\\b`, 'i')
+const emSql = (tabela: string) => new RegExp(`(?:FROM|INTO|UPDATE|JOIN|TABLE)\\s+${tabela}\\b`, 'i')
 
 describe('a organização vira conexão em um lugar só', () => {
-  it(`\`org_databases\` só é consultada em ${PONTO_DE_ROTEAMENTO}`, async () => {
-    // O registry é o mapa organização → banco. Quem o lê decide para onde o dado
-    // de um cliente vai; quem pudesse reescrevê-lo apontaria o servidor para o
-    // banco de outro.
+  it('`org_databases` só é tocada pelo roteador e pelo provisionamento', async () => {
+    // O registry é o mapa organização → banco: quem o LÊ decide para onde o dado
+    // de um cliente vai, quem o ESCREVE decide de quem é cada banco.
+    //
+    // Os dois lados são deliberados e não se confundem. O roteador só lê — e o
+    // papel de runtime, no controle, tem `SELECT` e mais nada sobre esta tabela
+    // (ver `migrations-controle/0001`), então essa metade é garantida pelo
+    // Postgres e não por esta lista. Provisionar escreve, conecta como dono e
+    // nunca serve request. Um terceiro arquivo aqui seria um servidor capaz de
+    // se reapontar para o banco de outro cliente.
     const culpados = (await fontes())
       .filter((a) => emSql('org_databases').test(a.texto))
       .map((a) => a.caminho)
-    expect(culpados).toEqual([PONTO_DE_ROTEAMENTO])
+      .sort()
+    expect(culpados).toEqual(
+      [PONTO_DE_ROTEAMENTO, path.join('src', 'core', 'db', 'provisionar.ts')].sort(),
+    )
   })
 
   it('nada em `src/modules/` constrói `Pool`', async () => {
@@ -204,9 +212,7 @@ describe('a organização vira conexão em um lugar só', () => {
     const caminhoDaBorda = path.join('src', 'core', 'http')
     const caminhoDaAuth = path.join('src', 'core', 'auth')
     const culpados = (await fontes())
-      .filter(
-        (a) => a.caminho.startsWith(caminhoDaBorda) || a.caminho.startsWith(caminhoDaAuth),
-      )
+      .filter((a) => a.caminho.startsWith(caminhoDaBorda) || a.caminho.startsWith(caminhoDaAuth))
       .filter((a) => /new Pool\s*\(/.test(a.texto))
       .map((a) => a.caminho)
     expect(culpados).toEqual([])
@@ -227,9 +233,7 @@ describe('a organização vira conexão em um lugar só', () => {
     // possível — ela foi escrita pelo servidor, no login, a partir da credencial.
     const doPedido =
       /req\.(?:body|params|query|headers)[^\n]*organizationId|organizationId[^\n]*req\.(?:body|params|query|headers)/
-    const culpados = (await fontes())
-      .filter((a) => doPedido.test(a.texto))
-      .map((a) => a.caminho)
+    const culpados = (await fontes()).filter((a) => doPedido.test(a.texto)).map((a) => a.caminho)
     expect(culpados).toEqual([])
   })
 })
