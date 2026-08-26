@@ -10,6 +10,7 @@
  * paralelismo 1).
  */
 
+import { randomInt } from 'node:crypto'
 import argon2 from 'argon2'
 
 const PARAMETROS = {
@@ -45,4 +46,26 @@ export async function conferirSenha(hash: string, senha: string): Promise<boolea
  */
 export async function gastarTempoDeConferencia(): Promise<void> {
   await argon2.hash('senha-que-nao-existe', PARAMETROS)
+}
+
+/**
+ * A SENHA PROVISÓRIA do reset pelo administrador.
+ *
+ * Gerada AQUI e nunca escolhida: senha que o admin digita é senha que o admin
+ * conhece — e escolhe fraca. Doze do alfabeto sem ambíguos (0/O, 1/l/I ficam de
+ * fora) porque quem vai usá-la é um humano digitando o que leu num papel; com
+ * 54 símbolos são ~69 bits, e ela morre no primeiro login de todo jeito:
+ * `must_change_password` liga junto e a troca é obrigatória.
+ *
+ * `randomInt` do `node:crypto`, não `Math.random` — credencial não sai de PRNG
+ * previsível.
+ */
+const ALFABETO_SEM_AMBIGUOS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+export function gerarSenhaProvisoria(): string {
+  let senha = ''
+  for (let i = 0; i < 12; i++) {
+    senha += ALFABETO_SEM_AMBIGUOS[randomInt(ALFABETO_SEM_AMBIGUOS.length)]
+  }
+  return senha
 }

@@ -227,7 +227,7 @@ export async function construirServidor(opcoes: OpcoesDoServidor): Promise<Fasti
     ...rotasDeCrm(),
     ...rotasDeOportunidades(),
     ...rotasDePerdas(),
-    ...rotasDePessoas(),
+    ...rotasDePessoas(pool),
     ...rotasDePlanner(),
     ...rotasDeVendas(),
     ...rotasDeEntrega(),

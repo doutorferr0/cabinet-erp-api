@@ -287,6 +287,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/forgot-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. O pedido de recuperação: quem esqueceu a senha manda o e-mail e recebe um LINK, sem falar com ninguém. Fecha a metade que `ResetEmployeePassword` deixou aberta — lá o administrador gera uma provisória e a lê para a pessoa; aqui a pessoa se resolve sozinha, e o segredo nunca passa por um terceiro.
+         *
+         *     **A resposta é 202 SEMPRE**, exista a conta ou não, esteja ela ativa ou não. Responder 404 para e-mail desconhecido transformaria este caminho — que é público por necessidade — em consulta de quem tem conta aqui, e ela responderia a qualquer um, sem sessão e sem limite. O corpo não diz nada além do aceite: quem tem a conta descobre pelo e-mail que chega, e quem não tem não descobre nada.
+         *
+         *     Pedir de novo INVALIDA o link anterior. Dois links vivos ao mesmo tempo dobram a janela de quem interceptou um deles, e o segundo pedido é quase sempre “não chegou” — não “quero mais um”.
+         */
+        post: operations["AuthForgotPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/credential-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Lê o token do link SEM consumi-lo, para que a tela de definir senha saiba o que mostrar antes de a pessoa digitar: “Bem-vindo, Fulano — escolha sua senha” num convite, “Nova senha para fulano@x” numa recuperação. Sem esta leitura, quem clicou num link vencido só descobre depois de escolher e confirmar a senha duas vezes.
+         *
+         *     **É POST, e não GET, embora não mude nada** — de propósito. O token é a credencial inteira: em GET ele viajaria na URL e ficaria no log de acesso do servidor, no histórico do navegador e no `Referer` de qualquer imagem da página. No corpo, não fica em nenhum dos três. Idempotência não é o critério aqui; onde o segredo repousa é.
+         *
+         *     Não é oráculo: sem o token não se chega a esta resposta, e quem o tem já provou posse. O que ela devolve é o que o link já autoriza a fazer.
+         */
+        post: operations["AuthCredentialToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/set-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. GASTA o token e grava a senha escolhida. É o fim dos dois caminhos — o convite de quem nunca entrou e a recuperação de quem esqueceu —, e é o mesmo caminho porque o que muda entre eles é o texto do e-mail, não o ato: em ambos alguém que provou posse de um endereço define a própria senha pela primeira vez.
+         *
+         *     **Uso único, e a garantia é do servidor, não da tela:** o token é marcado como consumido na MESMA instrução que o valida, então duas chamadas simultâneas com o mesmo link deixam exatamente uma gravar. Junto com a senha, `mustChangePassword` DESLIGA — a pessoa acabou de escolher, não há o que forçar depois — e **toda sessão dela é encerrada**, inclusive a de quem estivesse usando a senha antiga em outro lugar, que é o motivo mais comum de se pedir uma recuperação.
+         *
+         *     Não cria sessão: quem definiu a senha vai para o login e a usa. Autenticar aqui faria o link do e-mail valer como login, e um link encaminhado por engano entregaria a conta.
+         */
+        post: operations["AuthSetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -967,6 +1036,107 @@ export interface paths {
          *     **Não há `DELETE`.** Vale o padrão de cadastro do produto: desativação lógica por `active: false`. Papel apagado deixaria vínculo apontando para o nada, e "quem podia o quê em março" ficaria sem resposta. Papel inativo some da escolha do vínculo e continua legível no que já foi atribuído.
          */
         put: operations["UpdateRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/support-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As CONCESSÕES de suporte — abertas, encerradas e vencidas, na mesma lista. É a superfície de leitura da trilha, e existe para que "quem entrou na organização do cliente, quando, por quê e até quando" seja uma consulta, não uma escavação de log.
+         *
+         *     **Este caminho é o que substitui o `super-admin`.** O papel de suporte-da-plataforma não carrega flag nenhuma: o alcance dele É esta lista, e cada linha nomeia UMA organização. Sem concessão aberta, o suporte não lê dado de cliente algum — a resposta é 403 `urn:cabinet:erro:sem-concessao-de-suporte`, e não uma lista vazia, porque vazio se confunde com "a organização não tem nada".
+         *
+         *     Mora sob `/api/platform/` e não sob `/api/`: é superfície ADMINISTRATIVA, com autorização própria, e nenhuma operação daqui responde ao papel da organização. Admin de cliente — inclusive `owner` — recebe 403 em todas elas.
+         *
+         *     `sortBy` aceita `grantedAt`, `expiresAt`, `organizationName`; fora da lista é 400.
+         */
+        get: operations["ListSupportGrants"];
+        put?: never;
+        /**
+         * @description Proposto. ABRE uma concessão de suporte — o break-glass. Uma organização, com motivo escrito e prazo, e nada disso é opcional.
+         *
+         *     **As três recusas são a razão de este caminho existir**, e nenhuma delas é conveniência de tela:
+         *
+         *     1. **Sem `reason` ou sem `expiresAt` → 400** `urn:cabinet:erro:campos-invalidos`, com o campo em `fields`. Acesso a dado de terceiro sem motivo registrado é exatamente o que uma flag global daria de graça; aqui ele não chega a existir. O servidor NÃO tem padrão para nenhum dos dois — motivo padrão é motivo de ninguém, e prazo padrão vira permanente.
+         *     2. **Já há concessão aberta em OUTRA organização → 409** `urn:cabinet:erro:suporte-ja-em-organizacao`, carregando o id da que está aberta. É a regra de UMA POR VEZ, e ela é do servidor: deixar o cliente "escolher a organização atual" faria do conjunto de concessões abertas um super-admin com outro nome. Para trocar de organização, encerra-se a atual (`/revoke`) e abre-se outra — o corte fica na trilha.
+         *     3. **`expiresAt` no passado, ou além do TETO de 8 horas a partir de agora → 400.** O teto é do desenho, não do gosto: concessão de um mês é flag global escrita com data. Precisou de mais tempo, abre-se outra concessão, e cada renovação deixa a sua linha.
+         *
+         *     Abrir uma concessão **não muda a sessão em curso** — ela passa a valer na próxima leitura de `GET /auth/me`, onde aparece em `support`. A sessão continua sendo a mesma pessoa; o que muda é o alcance dela, e o alcance tem hora para acabar.
+         */
+        post: operations["OpenSupportGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/support-grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Proposto. Uma concessão, pelo id. Legível depois de vencida ou encerrada — é registro de auditoria, e registro que some com o prazo não prova nada. */
+        get: operations["GetSupportGrant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/support-grants/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. ENCERRA a concessão antes do prazo — a saída explícita do break-glass, e o caminho que precisa ser mais fácil que o de entrar.
+         *
+         *     Não pede corpo de propósito: exigir justificativa para SAIR faria o suporte deixar a concessão aberta até vencer, que é o oposto do que a operação existe para provocar. O motivo já foi dado na abertura; o encerramento só precisa da hora, e ela vira `revokedAt`.
+         *
+         *     Encerrar tem efeito ÚNICO e erro explícito: concessão já encerrada ou já vencida responde 409 `urn:cabinet:erro:concessao-encerrada`, porque "encerrei agora" e "já estava encerrada" são fatos diferentes na trilha e a tela não deve dizer o segundo como se fosse o primeiro.
+         */
+        post: operations["RevokeSupportGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/platform/support-grants/{id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. A TRILHA da concessão — o que o suporte fez enquanto esteve dentro, entrada por entrada.
+         *
+         *     É trilha PRÓPRIA, e não o log de auditoria da organização: o dono do cliente lê o que a equipe DELE fez no `audit_log` da empresa; esta lista responde por quem entrou de fora. Misturar as duas faria o acesso da plataforma parecer atividade do cliente na tela dele, que é o pior lugar para essa informação se esconder.
+         *
+         *     **A trilha é do servidor, não do cliente.** O front não escreve entrada nenhuma — quem grava é quem atende a requisição, em todo acesso autorizado pela concessão. Trilha alimentada pela tela registraria só o que a tela lembrou de contar.
+         *
+         *     APENDE-SE, nunca se apaga: não existe `DELETE` aqui, e encerrar a concessão não limpa o que ela produziu. `sortBy` aceita `at`; fora da lista é 400.
+         */
+        get: operations["ListSupportGrantAudit"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1810,6 +1980,8 @@ export interface paths {
          *
          *     Linha a linha de ITEM, não de ordem: a pergunta que a tela responde é "quando chega a peça do cliente X". Só entram itens de ordem **enviada e não cancelada** — ordem em `draft` é intenção do comprador, e mostrá-la como peça a caminho é o que faz o vendedor prometer data ao cliente com base numa ordem que ninguém mandou.
          *
+         *     **E só o que AINDA NÃO CHEGOU.** Linha inteiramente recebida sai da previsão; a parcialmente recebida fica pelo que falta — `quantity` aqui é o SALDO A CHEGAR (ver o campo), e não a quantidade original da ordem. Previsão que mostrasse o que já desceu do caminhão faria o vendedor prometer duas vezes a mesma peça, que é o defeito que esta tela existe para não ter.
+         *
          *     **Sem empresa ativa devolve `{rows: [], total: 0}`.**
          */
         get: operations["GetPurchaseArrivalForecast"];
@@ -1965,6 +2137,8 @@ export interface paths {
          *
          *     **A reserva que ele de fato baixa é a de CHEGADA FUTURA: `PurchaseReplenishmentRowDto.qtyOnOrder`**, "o que vem em ordem enviada e ainda não recebida". Ela mora na ordem de compra, não no saldo, e é por ela que a sugestão de reposição para de pedir de novo o que já desceu do caminhão. Sem esse elo, a peça recebida conta duas vezes e a sugestão sai MENOR que a real — o comprador compra de menos.
          *
+         *     **E essa baixa não é coluna que este lançamento escreve: é a LINHA que ele deixa apontada.** `qtyOnOrder` e `PurchaseOrderItemDto.quantityReceived` são DERIVADOS do vínculo `purchaseOrderId` + `purchaseOrderLine` das linhas de recebimentos LANÇADOS. Um contador decrementado aqui divergiria do documento no primeiro estorno, e ninguém reconcilia isso depois; o derivado não tem como divergir do que os documentos dizem. Recebimento em `draft` ou `checked` não conta — enquanto não lançou, a peça não entrou no galpão —, e linha SEM vínculo não baixa reserva nenhuma, porque ordem nenhuma a esperava.
+         *
          *     **Sem empresa ativa na sessão é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: a empresa vem da sessão e não do cliente, então "sem empresa" é operador recém-criado, não requisição malformada. A LISTAGEM, por outro lado, responde `{rows: [], total: 0}`.
          */
         post: operations["PostGoodsReceipt"];
@@ -2100,6 +2274,31 @@ export interface paths {
          */
         put: operations["ReplaceOrderParticipants"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/employees/{id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Manda ao colaborador o link que lhe dá a primeira senha. É a alternativa a `ResetEmployeePassword` para a MESMA falta — a conta que `CreateEmployee` cria sem credencial utilizável — e a diferença entre as duas é quem fica sabendo do segredo: lá o administrador lê a provisória na tela e a repassa por algum canal; aqui ele não vê senha nenhuma, e quem escolhe é a própria pessoa, no `AuthSetPassword`.
+         *
+         *     As duas continuam existindo porque cobrem casos diferentes: o convite pressupõe que o e-mail cadastrado é da pessoa e que ela consegue lê-lo; a provisória serve para quando não é — colaborador de chão de fábrica com e-mail da empresa, endereço errado no cadastro, urgência. **Convidar não é mais seguro por si só; é seguro quando o e-mail é dela.**
+         *
+         *     Convidar de novo INVALIDA o convite anterior, pelo mesmo motivo do `AuthForgotPassword`: o segundo pedido é “não chegou”, e dois links vivos dobram a janela de quem interceptou um.
+         *
+         *     **Permissão: `colaboradores:gerenciar`**, herdada da família `/api/employees` — dar acesso é a mesma decisão, seja por senha lida na tela ou por link no e-mail.
+         */
+        post: operations["InviteEmployee"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2619,6 +2818,358 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/financial-titles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os TÍTULOS financeiros da empresa ativa — contas a pagar e a receber, discriminadas por `direction`.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — a empresa vem da SESSÃO, e lista vazia é a resposta certa para "quantos títulos tem a empresa que você não tem".
+         *
+         *     **`direction` é filtro e não caminho.** As duas telas do legado (`Contas a Pagar → Lançamento` e `Contas a Receber → Lançamentos`) chamam a mesma operação com o valor trocado — ver `FinancialTitleDto` para por que um recurso só.
+         *
+         *     **Ausente, `direction` traz os dois lados**, e isso é de propósito: é a leitura que a busca por número de documento precisa, quando o operador tem a nota na mão e não sabe se ela é de compra ou de venda.
+         */
+        get: operations["ListFinancialTitles"];
+        put?: never;
+        /**
+         * @description Proposto. Lança um título com as suas parcelas.
+         *
+         *     **Permissão: `financeiro:editar`.**
+         *
+         *     As recusas de negócio:
+         *
+         *     1. **400** — `sequence` das parcelas fora de 1..N, parcela de valor zero ou negativo, `competenceMonth` com dia diferente de 1, ou a parte sem o PAPEL da direção (fornecedor em `payable`, cliente em `receivable`). Todas são conferíveis pelo cliente, e por isso vêm com `fields[]`.
+         *     2. **409** — sem empresa ativa.
+         *
+         *     **Sem empresa ativa é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: falta uma ação da pessoa (escolher empresa), o pedido não está malformado.
+         *
+         *     **O título nasce `open` e sem baixa**, sempre: criar já quitado exigiria a baixa no mesmo corpo, e a baixa tem destino, meio e data próprios — o que geraria dois fatos numa requisição que a auditoria registraria como um.
+         */
+        post: operations["CreateFinancialTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial-titles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Um título pelo id, com as parcelas e as BAIXAS de cada uma — é o extrato do título.
+         *
+         *     **Sem empresa ativa é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: falta uma ação da pessoa (escolher empresa), o pedido não está malformado.
+         */
+        get: operations["GetFinancialTitle"];
+        /**
+         * @description Proposto. SUBSTITUI o título inteiro, parcelas incluídas.
+         *
+         *     **Permissão: `financeiro:editar`.**
+         *
+         *     **Recusa (409, `urn:cabinet:erro:titulo-com-baixa`) o título que já tem qualquer baixa.** Reescrever parcela já quitada moveria dinheiro conciliado, e a tela não teria como mostrar o que aconteceu: a baixa aponta a parcela, e a parcela teria mudado de valor por baixo dela.
+         *
+         *     **Recusa (409, `urn:cabinet:erro:transicao-invalida`) o título cancelado.** Cancelado é estado final; o caminho de voltar atrás é lançar outro título.
+         */
+        put: operations["UpdateFinancialTitle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial-titles/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. CANCELA o título. É o lugar do DELETE que este contrato não tem: o título fica, com o estado dizendo que a dívida não vale mais.
+         *
+         *     **Permissão: `financeiro:editar`.**
+         *
+         *     **Recusa (409) o título que já tem baixa** — dinheiro que andou não se cancela, se estorna, e estorno não existe neste contrato (ver `FinancialSettlementDto`). Recusa também (409, `urn:cabinet:erro:transicao-invalida`) o que já está cancelado: repetir o gesto não é erro do operador, mas responder 200 faria a tela concluir que houve um segundo cancelamento.
+         */
+        post: operations["CancelFinancialTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial-installments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As PARCELAS da empresa ativa — a agenda de vencimentos, e a lista que a QUITAÇÃO EM LOTE consome.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — a empresa vem da SESSÃO, e lista vazia é a resposta certa para "quantos títulos tem a empresa que você não tem".
+         *
+         *     **Existe além da listagem de títulos porque a linha é outra.** Lá a linha é uma dívida; aqui é um vencimento. A pergunta do financeiro todo dia — "o que vence hoje" — não tem resposta na lista de títulos sem escolher uma parcela por título em silêncio (ver o `sortBy` de `ListFinancialTitles`). E é esta lista que alimenta a seleção do lote: o lote paga PARCELAS, de títulos diferentes.
+         *
+         *     **`overdue` vem do servidor**, não do cliente: "hoje" é o dia do servidor, e o relógio errado de uma estação marcaria vencido o que não está — bem na coluna que decide o que será pago.
+         */
+        get: operations["ListFinancialInstallments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial-installments/{id}/settlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. QUITA uma parcela — a baixa avulsa.
+         *
+         *     **Permissão: `financeiro:quitar`** — separada de `financeiro:editar` porque lançar a conta e pagá-la são funções diferentes em qualquer financeiro que tenha mais de uma pessoa. Quitar A MENOS que o saldo pede ainda a ação fina `financeiro:quitacao-a-menor` (403 sem ela), que é a permissão especial nº 45 do legado.
+         *
+         *     **A baixa gera o MOVIMENTO de caixa na mesma transação** — é o que faz o dinheiro aparecer no extrato da conta escolhida, com `sourceType = 'settlement'`. Por isso o destino é obrigatório: ver `SettlementWriteRequest`.
+         *
+         *     As recusas:
+         *
+         *     1. **400** — destino ausente ou duplicado, valor zero ou negativo, modo de pagamento que não serve para quitação (`usableInSettlement = false`).
+         *     2. **403** — quitação a menor sem a ação fina.
+         *     3. **409** — parcela já quitada (`urn:cabinet:erro:parcela-ja-quitada`), valor acima do saldo (`urn:cabinet:erro:valor-acima-do-saldo`), título cancelado (`urn:cabinet:erro:transicao-invalida`), data em período fechado (`urn:cabinet:erro:periodo-fechado`) ou sem empresa ativa.
+         *
+         *     **Data dentro de período já fechado é 409** (`urn:cabinet:erro:periodo-fechado`). O fechamento de contas existe para que o saldo conferido de ontem não mude hoje; sem a recusa, ele seria um carimbo decorativo.
+         */
+        post: operations["SettleInstallment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/financial-settlements/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. QUITAÇÃO EM LOTE — paga N parcelas num ato só, com um `batchId` que as amarra.
+         *
+         *     **Permissão: `financeiro:quitar`**, e a ação fina `financeiro:quitacao-a-menor` quando QUALQUER item do lote abate menos que o saldo da sua parcela.
+         *
+         *     **Tudo ou nada.** Uma parcela recusada derruba o lote inteiro e nenhuma baixa fica gravada — ver `SettlementBatchRequest` para por que o parcial seria pior. A resposta de erro diz em `detail` qual parcela recusou e por quê.
+         *
+         *     As recusas são as mesmas da baixa avulsa, aplicadas a qualquer item do lote, mais o **400** de parcela repetida na mesma requisição.
+         *
+         *     **Data dentro de período já fechado é 409** (`urn:cabinet:erro:periodo-fechado`). O fechamento de contas existe para que o saldo conferido de ontem não mude hoje; sem a recusa, ele seria um carimbo decorativo.
+         */
+        post: operations["SettleBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash-movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O EXTRATO — os movimentos de caixa e de conta bancária da empresa ativa. Serve as duas telas do legado (`Caixa → Lançamento` e `Movimentos Bancários → Lançamentos`), que se distinguem pelo filtro de conta.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — a empresa vem da SESSÃO, e lista vazia é a resposta certa para "quantos títulos tem a empresa que você não tem".
+         *
+         *     **`bankAccountId` e `cashRegisterId` são filtros exclusivos entre si** — mandar os dois é 400. Extrato é de uma conta: somar duas contas numa lista ordenada por data produz um saldo corrente que não existe em nenhuma delas.
+         */
+        get: operations["ListCashMovements"];
+        put?: never;
+        /**
+         * @description Proposto. Lança um movimento MANUAL — entrada ou saída avulsa de caixa ou banco.
+         *
+         *     **Permissão: `financeiro:editar`.**
+         *
+         *     **Só `manual` entra por aqui.** Movimento de transferência nasce em `POST /api/cash-transfers` e movimento de baixa nasce na quitação; aceitar os dois tipos neste caminho deixaria existir transferência de uma perna só e baixa sem parcela.
+         *
+         *     **Não há PUT nem DELETE de movimento** — a correção é o lançamento contrário. Extrato que se reescreve não concilia com o do banco.
+         *
+         *     **Data dentro de período já fechado é 409** (`urn:cabinet:erro:periodo-fechado`). O fechamento de contas existe para que o saldo conferido de ontem não mude hoje; sem a recusa, ele seria um carimbo decorativo.
+         *
+         *     **Sem empresa ativa é 409** (`urn:cabinet:erro:sem-empresa-ativa`), não 400: falta uma ação da pessoa (escolher empresa), o pedido não está malformado.
+         */
+        post: operations["CreateCashMovement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash-movements/{id}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. Marca o movimento como CONCILIADO contra o extrato do banco. Menu `Financeiro → Conciliação Bancária` do legado.
+         *
+         *     **Permissão: `financeiro:editar`.**
+         *
+         *     **Conciliar é declarar que a linha foi CONFERIDA**, e por isso o servidor grava quem conferiu e quando — conciliação anônima não responde à única pergunta que se faz dela depois, que é quem viu.
+         *
+         *     **Repetir é 409** (`urn:cabinet:erro:movimento-ja-conciliado`) e não 200: a segunda chamada quase sempre é a tela desatualizada de outra pessoa, e responder OK esconderia que dois operadores estavam conferindo o mesmo extrato.
+         *
+         *     **Desconciliar não existe aqui**, pelo mesmo motivo do estorno: é decisão de alçada que ninguém tomou.
+         *
+         *     **O que esta operação ainda NÃO faz, e é dívida nomeada:** o legado guarda em `Cpp_IDConcBancaria` o ID DA LINHA DO EXTRATO do banco — é o único ponto do módulo que fala com dado de fora (`docs/harvest/financeiro.md` §3.5). Aqui a conciliação registra QUEM conferiu e QUANDO, e não contra qual linha do extrato. Casar com o extrato exige importá-lo, que é trilho próprio; publicar o campo antes da importação seria pedir à tela um id que ela não tem de onde tirar.
+         */
+        post: operations["ReconcileCashMovement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash-transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Proposto. TRANSFERE dinheiro entre duas contas da empresa — as quatro direções do legado (caixa→conta, caixa→caixa, conta→caixa, conta→conta) num caminho só.
+         *
+         *     **Permissão: `financeiro:editar`.**
+         *
+         *     **Grava DOIS movimentos ou nenhum**, os dois com o mesmo `transferId`. Ver `CashTransferRequest`.
+         *
+         *     As recusas:
+         *
+         *     1. **400** — origem ausente, destino ausente, os dois ids do mesmo lado preenchidos, ou origem igual ao destino.
+         *     2. **409** — data em período fechado de QUALQUER uma das duas contas, ou sem empresa ativa. As duas pontas contam: metade da transferência dentro de um período fechado é o buraco que o fechamento existe para não ter.
+         */
+        post: operations["CreateCashTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bank-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As CONTAS BANCÁRIAS da empresa ativa — o combo de destino do lançamento, da transferência e da baixa.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — a empresa vem da SESSÃO, e lista vazia é a resposta certa para "quantos títulos tem a empresa que você não tem".
+         *
+         *     **Só leitura**: o cadastro é do trilho `Tabelas → Financeiro`, que traz junto banco e agência. Ver `BankAccountDto`.
+         */
+        get: operations["ListBankAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cash-registers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os CAIXAS da empresa ativa. Mesmo papel e mesmo recorte de `GET /api/bank-accounts`.
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — a empresa vem da SESSÃO, e lista vazia é a resposta certa para "quantos títulos tem a empresa que você não tem".
+         */
+        get: operations["ListCashRegisters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/payment-modes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os MODOS DE PAGAMENTO da empresa ativa (`Modo`, 26 linhas no legado).
+         *
+         *     **Sem empresa ativa devolve `{rows: [], total: 0}`** — a empresa vem da SESSÃO, e lista vazia é a resposta certa para "quantos títulos tem a empresa que você não tem".
+         *
+         *     **Publicado porque a baixa não existe sem ele** — `paymentModeId` é obrigatório em toda quitação. Não confundir com `GET /api/payment-terms`, que é a CONDIÇÃO (em quantas vezes e quando); o modo é o MEIO (dinheiro, transferência, cartão).
+         */
+        get: operations["ListPaymentModes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/employees/{id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Proposto. O único caminho que dá credencial a um colaborador: `CreateEmployee` grava senha inutilizável de propósito, então sem esta operação a conta nunca entra. O SERVIDOR gera a senha provisória — o admin não escolhe — e ela aparece UMA única vez, nesta resposta; não há leitura que a devolva depois, nem para quem a gerou. `mustChangePassword` liga junto: o primeiro login exige `/auth/change-password` antes de qualquer outra coisa. Repetir a chamada é o reset de quem esqueceu — invalida a credencial atual e gera outra provisória. */
+        post: operations["ResetEmployeePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/quotes/{id}/print": {
         parameters: {
             query?: never;
@@ -2636,6 +3187,37 @@ export interface paths {
          *     **Sem storage: o PDF é gerado a cada chamada e não fica guardado.** Não existe 'via emitida' arquivada — o documento sai sempre como o orçamento está AGORA. Guardar a via é decisão própria, e traz junto onde mora o blob.
          */
         get: operations["PrintQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/orders/{id}/print": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O pedido como **PDF pronto**, renderizado no servidor — o mesmo motor, o mesmo corpo e o mesmo fechamento de `PrintQuote`, com o cabeçalho trocado.
+         *
+         *     **No legado orçamento e pedido são o MESMO impresso, e o nome dos formulários registra isso:** `RltOrcPed*` são 20 variantes cujo prefixo é `Orc`+`Ped` no mesmo formulário — `RltOrcPedFicha`, `RltOrcPedCabecalho`, `RltOrcPedPersonalisado`, `RltOrcPedCabResumo`. Não existe relatório de pedido separado lá.
+         *
+         *     **Do lado do dado o gap é ZERO, e está medido.** `OrderDetailDto` cobre todo o corpo que o orçamento imprime — `environments`, `items`, `serviceItems`, `groupDiscounts`, `paymentInstallments` — e ainda traz `status`, `type`, `salespersonName`, `professionalName`, `folderNumber` e `workName`. Os ÚNICOS quatro campos que `QuoteDetailDto` tem e ele não tem são `expiresAt`, `revision`, `revisionOfId` e `revisionOfNumber`: validade e revisão, que é exatamente o que o pedido não tem. É a medição confirmando a leitura do legado — o que muda entre os dois papéis é o cabeçalho, não o corpo.
+         *
+         *     **Por que é operação PRÓPRIA e não um parâmetro de `PrintQuote`.** São dois recursos, com dois espaços de id e duas permissões: `pedidos:imprimir` é ação separada de `orcamento:imprimir`, como `SisPermissao` separa `Imprimir` de `Consultar` em 875 linhas reais. Um `?tipo=` faria a permissão depender do valor de um parâmetro em vez do caminho, que é onde o RBAC deste contrato a lê.
+         *
+         *     **O título sai do MESMO `quoteTitle` de `PrintSettings`, e isso não é economia — é o que o legado faz.** `Paramentros` tem `Par_TituloImpOrcamento`, `Par_TituloImpProjeto` e `Par_TituloImpVAvulsa`; **não existe `Par_TituloImpPedido`**. E o legado sabe separar os dois quando quer: `Par_ImpFornecOrc` e `Par_ImpFornecPed` são parâmetros distintos para o mesmo eixo. O par Orc/Ped compartilha o título de propósito, então não há coluna nova.
+         *
+         *     **A linha de VALIDADE não sai no pedido.** Ela é `expiresAt`, e o pedido não tem — imprimir "válido até" num documento já aceito descreveria um prazo que não existe.
+         *
+         *     **Sem storage, como `PrintQuote`:** gerado a cada chamada e não guardado. Não existe "a via emitida" arquivada — o papel sai como o pedido está AGORA.
+         */
+        get: operations["PrintOrder"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2667,6 +3249,40 @@ export interface paths {
          *     400 quando `order` repete, quando `text` é vazio, ou quando `quoteTitle` passa de 200 caracteres — o título é uma linha do cabeçalho, e o que não cabe nela não é aparado em silêncio.
          */
         put: operations["UpdatePrintSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/company-letterhead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. O timbre da empresa ativa — o que o cabeçalho de todo impresso carimba.
+         *
+         *     **O timbre é o cabeçalho que TODO documento impresso repete**, e hoje não existe caminho para preenchê-lo. As colunas estão em `tenants` desde a migração do timbre (razão social, Inscrição Estadual, endereço em 7 partes, fone, e-mail); `VinculoDeEmpresa` publica `tenantId`, `name`, `role` e `features` e mais nada, e as únicas rotas de empresa do contrato são `GET /auth/tenants` e `PUT /auth/active-tenant`. Consequência medida: o orçamento impresso só funciona para empresa cujo timbre foi semeado por SQL — em produção ninguém consegue cadastrar.
+         *
+         *     **Singleton da empresa ATIVA, e o id não viaja.** Não há `POST`, não há id no caminho: a empresa é a da sessão. Isso não é conveniência — `tenants` é tabela GLOBAL e **não tem política de RLS nenhuma**, então quem recorta é a borda ao escolher o id. Aceitar um id do cliente aqui seria deixar o cliente escolher o timbre de qual empresa ele grava.
+         *
+         *     **Empresa sem timbre responde 200 com os campos em `null`, não 404.** Ausência de timbre é o estado inicial de toda empresa nova, e é a tela de cadastro que existe para resolvê-la; devolver erro faria a tela tratar como falha o caso que ela foi feita para atender. Quem responde 404 é a IMPRESSÃO, e é lá que a ausência é fatal.
+         */
+        get: operations["GetCompanyLetterhead"];
+        /**
+         * @description Proposto. Substitui o timbre INTEIRO da empresa ativa. `PUT` de singleton: campo omitido é 400, e campo em `null` APAGA — mandar meio timbre grava meio cabeçalho.
+         *
+         *     **`name` não entra no corpo, e a distinção é do legado.** Em `empresa`, `EMPRESA` é o nome FANTASIA e `razao` é o registrado; o cabeçalho do impresso carimba o registrado. `name` é o fantasia — é o rótulo que o seletor de empresa e a barra imprimem, e trocá-lo por aqui renomearia a empresa na navegação de quem estivesse só corrigindo um CEP. Ele viaja no `Dto`, para a tela mostrar de quem é o timbre, e só.
+         *
+         *     **`cnpj` ENTRA no corpo apesar de ser identidade**, porque nenhuma outra rota deste contrato o escreve: não há criação de empresa publicada. Sem ele aqui, empresa com CNPJ nulo imprimiria o cabeçalho do `§E` com o campo em branco para sempre.
+         *
+         *     **O logo fica de FORA desta operação, de propósito.** A coluna existe e guarda CAMINHO, não arquivo — e o renderizador se recusa a lê-la, porque um Chromium do servidor buscando URL escolhida pelo cliente é SSRF. Publicar a escrita de um campo que nada lê criaria um formulário que promete o que o papel não cumpre. O logo volta junto com a decisão de onde a imagem mora, que também é a que trava a foto do produto.
+         */
+        put: operations["UpdateCompanyLetterhead"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2779,8 +3395,13 @@ export interface components {
             currentPassword: string;
             newPassword: string;
         };
+        /** @description Prova de VIDA. Diz que o processo responde — não que ele está pronto (isso é `/health/db`). Carrega também a identidade do binário que respondeu: em produção, a pergunta que precede todas as outras é *qual código está no ar*, e ela não pode depender de alguém abrir SSH na VM para conferir. */
         HealthStatus: {
             status: string;
+            /** @description `Proposto`. Versão legível do que está rodando — o `describe` do commit publicado (ex.: `v0.3.1-12-g844b360`), ou `desconhecido` quando a imagem foi construída sem carimbo. Obrigatório de propósito: campo opcional faria o cliente tratar "não sei" e "não me disseram" como o mesmo caso, e são casos diferentes — o primeiro é uma imagem mal construída, o segundo é um servidor velho. */
+            version: string;
+            /** @description `Proposto`. O SHA do commit publicado, curto (7+ posições). É o que casa o que está no ar com o que está no GitHub, e o que fecha a dúvida de "o deploy pegou?" sem abrir SSH. `desconhecido` quando a imagem não foi carimbada — nunca vazio, nunca ausente. */
+            commit: string;
         };
         LoginOk: {
             mustChangePassword: boolean;
@@ -3180,6 +3801,11 @@ export interface components {
             fields?: components["schemas"]["ProblemFieldError"][] | null;
             /**
              * Format: uuid
+             * @description Só no 409 de `POST /api/platform/support-grants`: o id da concessão que JÁ está aberta, e que precisa ser encerrada antes de abrir outra. Sem o campo, o 409 diria "não pode" sem dizer contra o quê — e a regra de uma-organização-por-vez pareceria arbitrária em vez de mostrável.
+             */
+            openGrantId?: null | string;
+            /**
+             * Format: uuid
              * @description Só no 409 de parceiro com documento já cadastrado: o id do cadastro que já existe. É ele que habilita \"vincular esta empresa ao cadastro existente\" (`POST /api/partners/{id}/link`) — sem o campo, o 409 vira beco sem saída.
              */
             existingPartnerId?: null | string;
@@ -3215,6 +3841,9 @@ export interface components {
          *     | `urn:cabinet:erro:hierarquia-em-laco` | 400 | `Hierarquia em laço` | o pai escolhido é descendente do próprio registro |
          *     | `urn:cabinet:erro:senha-atual-invalida` | 400 | `Senha atual não confere` | troca de senha com a atual errada |
          *     | `urn:cabinet:erro:senha-fraca` | 400 | `Senha fraca` | a senha nova não passa na política do servidor |
+         *     | `urn:cabinet:erro:token-invalido` | 400 | `Link inválido` | o token do link de convite ou de recuperação não existe, já foi usado, ou foi substituído por um pedido mais novo. **Sem saída na tela** — ela manda pedir outro link, e não oferece repetir o mesmo |
+         *     | `urn:cabinet:erro:token-expirado` | 400 | `Link expirado` | o link existiu e venceu. Separado do anterior porque a tela TEM o que oferecer: pedir outro, num botão, em vez de mandar a pessoa recomeçar sem saber por quê |
+         *     | `urn:cabinet:erro:email-nao-enviado` | 502 | `E-mail não enviado` | o servidor de e-mail recusou ou não respondeu. **Não é 500:** nada aqui deu errado, e o que falhou é um terceiro — a tela oferece tentar de novo, e o convite não ficou pendente pela metade |
          *     | `urn:cabinet:erro:liberacao-acima-do-vendido` | 409 | `Liberação acima do vendido` | liberar mais peça do que a linha vendeu. Sem ação na tela: o operador digitou o número errado, e o campo é que se corrige |
          *     | `urn:cabinet:erro:separacao-sem-liberacao` | 409 | `Separação sem liberação` | separar acima do que foi liberado. A tela oferece `liberar` — e o gate é o CHECK monótono do banco, que não depende de papel: quem pula a liberação não separa |
          *     | `urn:cabinet:erro:entrega-sem-separacao` | 409 | `Entrega sem separação` | entregar acima do que saiu da prateleira. A tela oferece `separar` |
@@ -3227,6 +3856,9 @@ export interface components {
          *     | `urn:cabinet:erro:email-ja-cadastrado` | 409 | `E-mail já cadastrado` | e-mail de colaborador repetido. Separado do documento porque é CREDENCIAL: não existe "vincular ao existente", duas pessoas não compartilham login |
          *     | `urn:cabinet:erro:codigo-ja-cadastrado` | 409 | `Código já cadastrado` | código único do recurso já em uso (produto no grupo, variante no produto) |
          *     | `urn:cabinet:erro:vinculo-ja-existe` | 409 | `Vínculo já existe` | `POST` de vínculo que já existe — o caminho de mudar é o `PUT` |
+         *     | `urn:cabinet:erro:sem-concessao-de-suporte` | 403 | `Sem concessão de suporte` | suporte-da-plataforma tocando dado de cliente sem concessão ABERTA para aquela organização — ou com a concessão já vencida. 403 e não 404: a organização existe, o que falta é o acesso. É a recusa que existe no lugar do `super-admin`, e ela é o caso PADRÃO — o suporte começa sem alcançar nada. |
+         *     | `urn:cabinet:erro:suporte-ja-em-organizacao` | 409 | `Suporte já está em outra organização` | tentativa de abrir a segunda concessão com uma aberta. Carrega `openGrantId`, para a tela oferecer encerrar aquela em vez de deixar o operador procurar qual é. É a regra de UMA POR VEZ dita em tempo de execução. |
+         *     | `urn:cabinet:erro:concessao-encerrada` | 409 | `Concessão já encerrada` | `/revoke` numa concessão que já foi encerrada ou já venceu. 409 e não 204: encerrar de novo não é o mesmo fato, e a trilha não ganha uma segunda linha por um clique repetido. |
          *     | `urn:cabinet:erro:papel-de-sistema` | 409 | `Papel de sistema` | tentativa de alterar ou desativar `owner`/`admin`, que toda organização tem e ninguém edita. 409 e não 403: quem pede TEM a permissão de gerenciar papéis — o que recusa é o RECURSO, não o pedinte, e um 403 aqui mandaria o admin procurar uma permissão que não existe. URN própria porque a tela tem o que fazer com ela: esconder `Alterar` na linha do papel de sistema |
          *     | `urn:cabinet:erro:pedido-ja-convertido` | 409 | `Pedido já gerado` | o orçamento já virou pedido. URN própria porque a tela tem uma ação para ela — abrir o pedido que existe. Sem discriminador, o operador tenta de novo e a compra sai dobrada |
          *     | `urn:cabinet:erro:valor-nao-parcelavel` | 400 | `Valor não parcelável` | o total do documento não alcança `minTotalToInstallCents` e a condição escolhida tem mais de uma parcela. URN própria porque a tela tem UMA saída clara: oferecer só as condições de parcela única — sem o discriminador ela mostraria a mesma lista e o operador tentaria a segunda condição, que falha igual |
@@ -3244,6 +3876,11 @@ export interface components {
          *     | `urn:cabinet:erro:participante-ja-apurado` | 409 | `Participação já apurada` | remover ou mexer no percentual de uma participação que já virou linha de fechamento. O que já foi pago não se reescreve pelo documento — a saída é fechamento novo |
          *     | `urn:cabinet:erro:profissional-exige-transferencia` | 409 | `Troca de profissional exige transferência` | trocar o profissional PRINCIPAL pela grade de participação. A troca tem DATA e justificativa, e a comissão pergunta por elas: quem a faz é `POST /api/orders/{id}/professional`. Pela grade, a vigência seria reescrita sem ninguém dizer — mesma razão de o `PUT` do pedido não mover `professionalId` |
          *     | `urn:cabinet:erro:reserva-ja-lancada` | 409 | `Reserva técnica já lançada` | o par (pedido, profissional) já tem reserva ativa. Lançar de novo duplicaria o que o fechamento vai pagar; a saída é cancelar a existente e lançar outra |
+         *     | `urn:cabinet:erro:periodo-fechado` | 409 | `Período fechado` | lançamento, baixa ou transferência com data dentro de período já fechado para aquela conta ou caixa. URN própria porque a saída da tela é específica e não é "tente de novo": mudar a data, ou pedir a reabertura a quem pode — que é permissão que este contrato ainda não tem |
+         *     | `urn:cabinet:erro:titulo-com-baixa` | 409 | `Título com baixa` | reescrever (PUT) ou cancelar um título financeiro que já tem pagamento lançado. Distinta de `transicao-invalida` porque a saída é outra: não é reler o documento, é lançar um título novo — o passado não se reescreve depois que o dinheiro andou |
+         *     | `urn:cabinet:erro:parcela-ja-quitada` | 409 | `Parcela já quitada` | baixa sobre parcela cujo saldo já é zero. É a corrida entre dois operadores no mesmo vencimento, e é o caso que produz pagamento em dobro quando a recusa não é nomeada: sem a URN, a tela mostra erro genérico e o operador tenta de novo |
+         *     | `urn:cabinet:erro:valor-acima-do-saldo` | 409 | `Valor acima do saldo` | a baixa abate mais do que a parcela deve. Não tem permissão que libere, ao contrário da quitação a MENOS: pagar mais do que se deve não é alçada, é engano — e o troco não teria onde ser lançado |
+         *     | `urn:cabinet:erro:movimento-ja-conciliado` | 409 | `Movimento já conciliado` | conciliar um movimento que outra pessoa já conferiu. 409 e não 200 porque o segundo pedido quase sempre vem de uma tela desatualizada, e responder OK esconderia que dois operadores estavam conferindo o mesmo extrato |
          *     | `urn:cabinet:erro:nao-implementado` | 501 | `Não implementado` | a operação está no contrato e ESTE servidor ainda não a serve. É a marca da fase, não erro do pedido: 404 aqui faria a tela concluir que o caminho não existe |
          *     | `urn:cabinet:erro:resposta-nao-json` | 0 | `Resposta não é da API` | **nenhum servidor emite este.** O CLIENTE o sintetiza quando a resposta não é do contrato — tipicamente o `index.html` do fallback da SPA chegando com 200 porque o proxy do dev não está no ar. Está declarado aqui porque um `type` que a tela lê e o contrato não conhece é a mesma dívida pelo outro lado |
          *
@@ -3252,7 +3889,7 @@ export interface components {
          *     **Os três de parcelamento são 400 e não 409, e a escolha tem precedente:** o par mais próximo é `hierarquia-em-laco` — id bem formado cuja RELAÇÃO com o estado existente é inválida. O 409 do contrato é para conflito com um recurso que JÁ EXISTE (documento repetido, pedido já gerado, empresa ausente); aqui não há segundo recurso: há um `paymentTermId` que não serve para este documento. A api#103 propôs 409 — fica registrada a divergência, e o motivo dela.
          * @enum {string}
          */
-        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:liberacao-acima-do-vendido" | "urn:cabinet:erro:separacao-sem-liberacao" | "urn:cabinet:erro:entrega-sem-separacao" | "urn:cabinet:erro:entrega-fechada" | "urn:cabinet:erro:entrega-vazia" | "urn:cabinet:erro:entrega-de-outro-pedido" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:periodo-ja-fechado" | "urn:cabinet:erro:origem-ja-paga" | "urn:cabinet:erro:participante-ja-apurado" | "urn:cabinet:erro:profissional-exige-transferencia" | "urn:cabinet:erro:reserva-ja-lancada" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
+        ProblemType: "about:blank" | "urn:cabinet:erro:sem-sessao" | "urn:cabinet:erro:senha-precisa-trocar" | "urn:cabinet:erro:sem-vinculo-com-empresa" | "urn:cabinet:erro:papel-insuficiente" | "urn:cabinet:erro:campos-invalidos" | "urn:cabinet:erro:ordenacao-invalida" | "urn:cabinet:erro:paginacao-invalida" | "urn:cabinet:erro:filtro-invalido" | "urn:cabinet:erro:papel-invalido" | "urn:cabinet:erro:hierarquia-em-laco" | "urn:cabinet:erro:senha-atual-invalida" | "urn:cabinet:erro:senha-fraca" | "urn:cabinet:erro:token-invalido" | "urn:cabinet:erro:token-expirado" | "urn:cabinet:erro:email-nao-enviado" | "urn:cabinet:erro:liberacao-acima-do-vendido" | "urn:cabinet:erro:separacao-sem-liberacao" | "urn:cabinet:erro:entrega-sem-separacao" | "urn:cabinet:erro:entrega-fechada" | "urn:cabinet:erro:entrega-vazia" | "urn:cabinet:erro:entrega-de-outro-pedido" | "urn:cabinet:erro:nao-encontrado" | "urn:cabinet:erro:sem-empresa-ativa" | "urn:cabinet:erro:documento-ja-cadastrado" | "urn:cabinet:erro:email-ja-cadastrado" | "urn:cabinet:erro:codigo-ja-cadastrado" | "urn:cabinet:erro:vinculo-ja-existe" | "urn:cabinet:erro:papel-de-sistema" | "urn:cabinet:erro:pedido-ja-convertido" | "urn:cabinet:erro:valor-nao-parcelavel" | "urn:cabinet:erro:parcelas-acima-do-teto" | "urn:cabinet:erro:parcela-abaixo-do-minimo" | "urn:cabinet:erro:transicao-invalida" | "urn:cabinet:erro:demonstracao-em-aberto" | "urn:cabinet:erro:orcamento-ja-revisado" | "urn:cabinet:erro:faturamento-minimo-nao-atingido" | "urn:cabinet:erro:item-ja-em-ordem" | "urn:cabinet:erro:ordem-ja-enviada" | "urn:cabinet:erro:fornecedor-divergente" | "urn:cabinet:erro:periodo-ja-fechado" | "urn:cabinet:erro:origem-ja-paga" | "urn:cabinet:erro:participante-ja-apurado" | "urn:cabinet:erro:profissional-exige-transferencia" | "urn:cabinet:erro:reserva-ja-lancada" | "urn:cabinet:erro:periodo-fechado" | "urn:cabinet:erro:titulo-com-baixa" | "urn:cabinet:erro:parcela-ja-quitada" | "urn:cabinet:erro:valor-acima-do-saldo" | "urn:cabinet:erro:movimento-ja-conciliado" | "urn:cabinet:erro:sem-concessao-de-suporte" | "urn:cabinet:erro:suporte-ja-em-organizacao" | "urn:cabinet:erro:concessao-encerrada" | "urn:cabinet:erro:nao-implementado" | "urn:cabinet:erro:resposta-nao-json";
         ProductDetailDto: {
             /** Format: uuid */
             id: string;
@@ -3546,6 +4183,14 @@ export interface components {
             mustChangePassword: boolean;
             /** @description Proposto. Como o operador se chama na tela — a saudação do Dashboard. `null` quando o servidor não sabe: a tela então cumprimenta sem nome, em vez de exibir e-mail ou id, que é identificador de sistema e não nome de gente. */
             displayName?: string | null;
+            /**
+             * @description Proposto. A concessão de suporte que esta sessão está usando, ou `null` — e `null` é o caso de quase toda sessão que existe.
+             *
+             *     **É aqui que se vê que não há flag global.** A sessão não carrega "é super-admin": ela carrega, no máximo, UMA concessão viva, com a organização, o motivo e a hora de acabar. Duas organizações ao mesmo tempo não têm como ser representadas neste campo, e é de propósito.
+             *
+             *     O campo some sozinho: passado o `expiresAt`, o servidor devolve `null` aqui e 403 nas operações da organização do cliente. A tela não precisa expirar nada — ela precisa PERGUNTAR, e este é o campo que responde.
+             */
+            support?: components["schemas"]["SupportContextDto"] | null;
         };
         StockMovementDto: {
             /** Format: uuid */
@@ -4814,6 +5459,68 @@ export interface components {
             customerFacing?: null | boolean;
             active: null | boolean;
         };
+        /** @description Proposto. A senha provisória existe AQUI e em nenhum outro lugar — não há operação que a devolva de novo. Quem chama mostra uma vez e descarta. */
+        TemporaryPasswordDto: {
+            temporaryPassword: string;
+        };
+        /** @description Proposto. Só o endereço. Nada mais é pedido de propósito: qualquer campo a mais (documento, nome) viraria um jeito de conferir se ele bate com o cadastro, e isso é o oráculo que o 202 fixo existe para fechar. */
+        ForgotPasswordRequest: {
+            /**
+             * Format: email
+             * @description O e-mail do colaborador, como ele o digitaria no login. A comparação ignora a caixa, igual à do login (`uq_employees_email_lower`).
+             */
+            email: string;
+        };
+        /** @description Proposto. O token que veio no link, para leitura ou para gasto. */
+        CredentialTokenRequest: {
+            /** @description Opaco, gerado pelo servidor. A tela o recebe do link e o repassa sem interpretar — não há parte legível dentro dele, e não há como derivá-lo do e-mail nem do id de ninguém. */
+            token: string;
+        };
+        /** @description Proposto. O que a tela de definir senha precisa saber ANTES de a pessoa digitar. Sem identificadores internos: o id do colaborador não entra aqui porque a tela não precisa dele — quem sabe de quem é o token é o servidor, e devolvê-lo daria a um link vazado uma chave a mais. */
+        CredentialTokenDto: {
+            /**
+             * @description Por que este link existe. Muda o TEXTO da tela, não o que ela faz: `invite` é a primeira senha de quem nunca entrou, `reset` é a nova senha de quem esqueceu. As duas terminam no mesmo `AuthSetPassword`.
+             * @enum {string}
+             */
+            purpose: "invite" | "reset";
+            /**
+             * Format: email
+             * @description Para onde o link foi. A tela o mostra para que a pessoa confirme que é a conta certa antes de escolher a senha.
+             */
+            email: string;
+            /** @description Nome do colaborador, para a saudação do convite. */
+            name: string;
+            /**
+             * Format: date-time
+             * @description Quando o link morre. A tela pode avisar que resta pouco tempo em vez de deixar a pessoa descobrir no envio.
+             */
+            expiresAt: string;
+        };
+        /** @description Proposto. O token e a senha escolhida. **Não pede a senha atual** — é justamente quem não a tem que chega aqui —, e não pede confirmação: repetir a senha é conferência de digitação, e ela é da tela, não do contrato. */
+        SetPasswordRequest: {
+            token: string;
+            /**
+             * @description A senha nova. O piso é de 8 caracteres, o mesmo de `AuthChangePassword`, e **NÃO é declarado como `minLength` de propósito** — nem aqui nem lá.
+             *
+             *     O validador de schema roda ANTES do handler, então um `minLength` faria a forma vencer a ordem que esta operação promete: senha curta num link já morto responderia “senha fraca”, a pessoa melhoraria a senha, e só então tomaria o erro do link. Medido — foi assim que a primeira versão desta operação se comportou.
+             *
+             *     A política de senha é do SERVIDOR, e a recusa dela tem URN própria (`urn:cabinet:erro:senha-fraca`). Duas autoridades sobre a mesma regra é o que este contrato evita em toda parte: a mais fraca ganharia por rodar primeiro, e a URN nunca sairia.
+             */
+            password: string;
+        };
+        /** @description Proposto. O recibo do convite. **Não devolve o token** — ele foi para o e-mail, e devolvê-lo aqui daria ao administrador a chave que este caminho existe para NÃO lhe dar. Quem quiser a credencial na mão usa `ResetEmployeePassword`, que é honesto sobre isso. */
+        InvitationDto: {
+            /**
+             * Format: email
+             * @description O endereço para onde a mensagem saiu, para o administrador conferir que é o certo.
+             */
+            sentTo: string;
+            /**
+             * Format: date-time
+             * @description Quando o link morre. O administrador precisa saber para responder à pessoa que voltar dizendo que não deu.
+             */
+            expiresAt: string;
+        };
         /** @description Proposto. Ambiente da obra dentro do PEDIDO. Mesma forma do ambiente do orçamento e schema próprio de propósito: os dois documentos são agregados distintos (decisão de 2026-08-10), e compartilhar o tipo faria uma mudança no orçamento chegar ao pedido sem ninguém pedir. O nome continua CONGELADO na emissão. */
         OrderEnvironmentDto: {
             /**
@@ -5642,6 +6349,110 @@ export interface components {
             /** @description Desativação lógica; `false` tira o papel da escolha do vínculo. */
             active: boolean;
         };
+        /** @description Proposto. O pedido de break-glass. **Os três campos são obrigatórios, e é isso que quebra o `super-admin`:** flag global não tem organização, não tem motivo e não tem hora para acabar — este corpo tem os três, e o servidor recusa sem qualquer um deles. */
+        SupportGrantRequest: {
+            /**
+             * Format: uuid
+             * @description A organização — UMA, no singular, e é o singular que importa. Um array aqui reconstruiria o acesso irrestrito com sintaxe melhor; para a segunda organização, encerra-se esta concessão e abre-se outra.
+             */
+            organizationId: string;
+            /**
+             * @description Por que se está entrando, escrito por gente e para gente — número do chamado, o que o cliente relatou. Vai na trilha e é o que alguém lerá meses depois.
+             *
+             *     **Sem padrão e sem valor de conveniência.** O servidor recusa vazio e recusa só-espaços com 400: motivo que a tela preenche sozinha não é motivo, é campo cumprido.
+             */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Quando o acesso acaba — instante, não duração, para não haver dois relógios discordando sobre o fim.
+             *
+             *     O servidor recusa passado e recusa além do TETO de 8 horas a partir do recebimento. O front espelha a mesma regra para avisar antes de enviar, e o servidor revalida: validação de tela é conveniência, nunca a garantia.
+             */
+            expiresAt: string;
+        };
+        /** @description Proposto. Uma concessão de suporte — a UNIDADE de acesso da plataforma a dado de cliente. Não existe acesso fora de uma destas, e cada uma nomeia exatamente uma organização. */
+        SupportGrantDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** @description Nome da organização, do servidor. Vem junto porque a trilha é lida por gente: uuid não diz de quem era o dado. */
+            organizationName: string;
+            /** @description O motivo dado na abertura, como foi escrito. Não é editável — motivo que se corrige depois do fato deixa de ser trilha. */
+            reason: string;
+            /** Format: date-time */
+            grantedAt: string;
+            /**
+             * Format: date-time
+             * @description O fim previsto. Passado ele, `status` é `expired` e a concessão não autoriza mais nada — a expiração é do SERVIDOR e acontece sem ninguém clicar. O cliente usa este instante para desenhar a contagem, nunca para decidir se ainda pode.
+             */
+            expiresAt: string;
+            /**
+             * Format: date-time
+             * @description Quando foi encerrada à mão. `null` enquanto não foi — inclusive depois de vencer, porque vencer e encerrar são fatos diferentes e a trilha guarda os dois separados.
+             */
+            revokedAt: string | null;
+            /**
+             * @description O estado CALCULADO pelo servidor, e a resposta única para "isto ainda vale?". `active` só enquanto não venceu e não foi encerrada.
+             *
+             *     Vem pronto porque o cliente não tem como calculá-lo com honestidade: comparar `expiresAt` com o relógio do navegador põe a decisão de acesso num relógio que o operador ajusta.
+             * @enum {string}
+             */
+            status: "active" | "expired" | "revoked";
+            /**
+             * Format: uuid
+             * @description Quem abriu — a pessoa do suporte, não a organização. Acesso sem nome de gente atrás não é auditável.
+             */
+            actorEmployeeId: string;
+            /** @description Como essa pessoa se chama. `null` quando o servidor não sabe; a tela então mostra o id, que é feio e verdadeiro. */
+            actorDisplayName?: string | null;
+        };
+        /** @description Proposto. UMA linha da trilha da concessão — um fato que aconteceu, com hora. Gravada pelo SERVIDOR a cada acesso autorizado; o cliente só lê. */
+        SupportAuditEntryDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * @description O que aconteceu. `granted` e `revoked` são os extremos; `expired` é gravado pelo servidor quando o prazo passa, e é o que faz o fim por decurso deixar rastro igual ao fim por clique. `accessed` é cada requisição que a concessão autorizou.
+             * @enum {string}
+             */
+            action: "granted" | "accessed" | "revoked" | "expired";
+            /** @description Verbo HTTP do acesso — `null` nas entradas que não são requisição de dado (`granted`, `revoked`, `expired`). */
+            method?: string | null;
+            /** @description O caminho acessado, sem query string. **É o caminho, nunca o corpo:** a trilha registra QUE houve acesso e a QUÊ, e copiar o dado do cliente para dentro dela faria o registro de auditoria virar uma segunda cópia do dado que ele existe para proteger. */
+            path?: string | null;
+            /** Format: uuid */
+            actorEmployeeId?: string | null;
+        };
+        /**
+         * @description Proposto. O que a SESSÃO sabe sobre estar dentro de uma organização de cliente — `null` na esmagadora maioria das sessões, que é o caso normal.
+         *
+         *     Existe para a tela poder dizer, o tempo todo e sem ambiguidade, "você está na organização X do cliente até HH:MM". Sessão de suporte que parece sessão comum é como o acesso irrestrito passa despercebido de quem o está usando.
+         */
+        SupportContextDto: {
+            /** Format: uuid */
+            grantId: string;
+            /** Format: uuid */
+            organizationId: string;
+            organizationName: string;
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Quando este alcance acaba. A tela desenha a contagem a partir dele; quem decide se ainda vale continua sendo o servidor, a cada requisição.
+             */
+            expiresAt: string;
+        };
+        PagedResultOfSupportGrantDto: {
+            rows: components["schemas"]["SupportGrantDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfSupportAuditEntryDto: {
+            rows: components["schemas"]["SupportAuditEntryDto"][];
+            /** Format: int32 */
+            total: number;
+        };
         PagedResultOfRoleDto: {
             rows: components["schemas"]["RoleDto"][];
             /** Format: int32 */
@@ -6352,6 +7163,13 @@ export interface components {
              * @enum {string}
              */
             valuationBasis: "sale_price";
+            /**
+             * Format: uuid
+             * @description O depósito do recorte, ECOADO — ausente ou nulo quando a resposta é da empresa inteira.
+             *
+             *     **Confirmação, não conveniência.** Quem pediu `warehouseId` e não recebeu o eco recebeu o total da empresa com nome de depósito, e o eco é a única coisa na resposta que permite à tela saber disso antes de rotular a coluna. Ausente é também a resposta honesta de um servidor que ainda não implementa o recorte: a implementação parcial fica visível em vez de silenciosa.
+             */
+            warehouseId?: string | null;
             summary: components["schemas"]["StockValuationSummaryDto"];
             rows: components["schemas"]["StockValuationRowDto"][];
         };
@@ -6424,6 +7242,13 @@ export interface components {
              * @description O instante da foto — `daysWithoutSale` é contado a partir dele.
              */
             asOf: string;
+            /**
+             * Format: uuid
+             * @description O depósito do recorte, ECOADO — ausente ou nulo quando a resposta é da empresa inteira.
+             *
+             *     **Confirmação, não conveniência.** Quem pediu `warehouseId` e não recebeu o eco recebeu o total da empresa com nome de depósito, e o eco é a única coisa na resposta que permite à tela saber disso antes de rotular a coluna. Ausente é também a resposta honesta de um servidor que ainda não implementa o recorte: a implementação parcial fica visível em vez de silenciosa.
+             */
+            warehouseId?: string | null;
             summary: components["schemas"]["StockAgingSummaryDto"];
             rows: components["schemas"]["StockAgingRowDto"][];
         };
@@ -6482,6 +7307,13 @@ export interface components {
              * @description Linhas AGREGADAS no período — o denominador da paginação. Não é a contagem de documentos.
              */
             total: number;
+            /**
+             * Format: uuid
+             * @description O depósito do recorte, ECOADO — ausente ou nulo quando a resposta é da empresa inteira.
+             *
+             *     **Confirmação, não conveniência.** Quem pediu `warehouseId` e não recebeu o eco recebeu o total da empresa com nome de depósito, e o eco é a única coisa na resposta que permite à tela saber disso antes de rotular a coluna. Ausente é também a resposta honesta de um servidor que ainda não implementa o recorte: a implementação parcial fica visível em vez de silenciosa.
+             */
+            warehouseId?: string | null;
             summary: components["schemas"]["QuoteVsStockSummaryDto"];
             rows: components["schemas"]["QuoteVsStockRowDto"][];
         };
@@ -6808,6 +7640,13 @@ export interface components {
              */
             quantity: number;
             /**
+             * Format: double
+             * @description Quanto desta linha JÁ CHEGOU: a soma dos recebimentos LANÇADOS que a apontam (`GoodsReceiptItemDto.purchaseOrderId` + `purchaseOrderLine`). Calculado pelo servidor — não entra na escrita, e não existe como coluna da ordem.
+             *
+             *     É o que faz a ordem dizer o que ainda falta sem a tela abrir recebimento por recebimento: `quantity − quantityReceived` é o mesmo saldo que `PurchaseReplenishmentRowDto.qtyOnOrder` soma por variante e que `GetPurchaseArrivalForecast` mostra como peça a caminho. Zero na ordem que ainda não recebeu nada; **pode passar de `quantity`**, com o fornecedor que manda a mais — e aí o saldo a chegar é zero, nunca negativo.
+             */
+            quantityReceived: number;
+            /**
              * Format: int64
              * @description Custo unitário NEGOCIADO, em centavos. É o preço de COMPRA — não tem relação com o de venda, que sai do índice por fornecedor.
              */
@@ -7088,12 +7927,29 @@ export interface components {
             /** @description Descrição congelada na gravação. Quem lê a conferência de ontem lê o que estava escrito ontem, não o cadastro de hoje. */
             description: string;
             /**
+             * Format: uuid
+             * @description A ORDEM DE COMPRA que esta linha fecha, junto com `purchaseOrderLine`.
+             *
+             *     **O vínculo é por LINHA e não por cabeçalho, e é isso que permite uma nota fechar DUAS ordens.** O caminhão traz o que ficou pronto, não o que uma ordem inteira pediu — e a mesma ordem chega em dois caminhões com a mesma frequência. É a forma que `PurchaseOrderItemDto` já usa um degrau atrás (`sourceRequestId` + `sourceLineNumber`, para lembrar de qual pedido veio a peça), e o legado confirma o par em `nota_entrada_det.Ned_cod_ordem` + `Ned_item_ordem`.
+             *
+             *     **`null` é o recebimento AVULSO** — mercadoria que chegou sem ordem, que existe na operação: compra por telefone, brinde de fornecedor, retorno de conserto. Ele entra igual e lança igual; o que ele não faz é baixar reserva de chegada, porque não havia chegada prometida.
+             */
+            purchaseOrderId?: string | null;
+            purchaseOrderNumber?: string | null;
+            /**
+             * Format: int32
+             * @description O `lineNumber` da linha da ordem que esta linha fecha. Anda SEMPRE junto com `purchaseOrderId`: a ordem sozinha não diz qual peça dela chegou, e duas linhas da mesma ordem pedindo a mesma variante é caso normal — acabamento diferente, entrega parcelada.
+             */
+            purchaseOrderLine?: number | null;
+            /**
              * Format: double
-             * @description O que a ordem de compra pedia, em SNAPSHOT.
+             * @description O que a ordem de compra pedia, em SNAPSHOT congelado na gravação.
              *
-             *     **`null` é o recebimento AVULSO** — mercadoria que chegou sem ordem, que existe na operação. Nulo quer dizer "não havia o que comparar", e é diferente de zero, que diria "pediram nada".
+             *     **Com vínculo, quem preenche é o SERVIDOR**, lendo a linha apontada por `purchaseOrderId` + `purchaseOrderLine` — pela mesma razão de `description`: aceitá-la do cliente faria a divergência ser medida contra um número digitado, e a conferência passaria a dizer o que o operador lembrou, não o que a ordem pede. **Sem vínculo é o que a tela digitou** — a ordem feita por telefone, a carga do legado —, e aí ela é declaração do operador, não fato do sistema.
              *
-             *     É por esta quantidade que a chegada baixa a reserva de CHEGADA FUTURA que `GetPurchaseArrivalForecast` e `GetPurchaseStockReplenishment` consomem — e não a reserva de VENDA (`PurchaseReplenishmentRowDto.qtyAllocated`), que entrada de compra nunca desfaz. Ver `POST /{id}/post`.
+             *     **`null` é o recebimento AVULSO sem nada com que comparar.** Nulo quer dizer "não havia o que comparar", e é diferente de zero, que diria "pediram nada".
+             *
+             *     É pelo VÍNCULO — e não por esta quantidade solta — que a chegada baixa a reserva de CHEGADA FUTURA que `GetPurchaseArrivalForecast` e `GetPurchaseStockReplenishment` consomem; e nunca a reserva de VENDA (`PurchaseReplenishmentRowDto.qtyAllocated`), que entrada de compra não desfaz. Ver `POST /{id}/post`.
              */
             quantityOrdered?: number | null;
             /**
@@ -7123,6 +7979,12 @@ export interface components {
          *     **A linha traz o que foi CONTADO, e nada além disso.** Descrição vem do cadastro da variante e `divergence` é calculada — aceitar qualquer uma das duas do cliente deixaria a grade dizer uma coisa e o catálogo (ou a subtração) outra.
          *
          *     **O PUT recusa (409) fora do rascunho.** Depois de `check` a grade é uma decisão tomada; depois de `post` ela já virou saldo.
+         *
+         *     **O vínculo com a ordem é por LINHA, e o par é obrigatório junto:** `purchaseOrderId` sem `purchaseOrderLine` — ou o contrário — é 400 com `fields[]`, apontando `items[N].purchaseOrderLine`. Meio vínculo é pior que nenhum: ele parece ligação e não fecha linha nenhuma.
+         *
+         *     A linha apontada precisa existir, estar em ordem `sent` e ser do MESMO fornecedor do cabeçalho — 400 nos três casos. Ordem `draft` não se fecha porque ninguém a mandou, e fechar ordem de outro fornecedor é a nota dizendo que quem entregou não foi quem entregou. **Duas linhas do mesmo recebimento apontando a MESMA linha de ordem também é 400:** a grade estaria dizendo duas coisas sobre a mesma peça pedida — parcela que chega em caminhão separado é recebimento separado, que é justamente o que o vínculo por linha permite.
+         *
+         *     **Receber a MAIS que o pedido não é erro**, aqui nem em lugar nenhum da família: o fornecedor arredonda a caixa, e a sobra fica na divergência com motivo, que é pergunta para o comprador — nunca uma trava do galpão.
          */
         GoodsReceiptWriteRequest: {
             /** Format: uuid */
@@ -7154,8 +8016,17 @@ export interface components {
             /** Format: uuid */
             variantId: string;
             /**
+             * Format: uuid
+             * @description A linha da ordem que esta linha fecha — junto com `purchaseOrderLine`, e os dois viajam sempre juntos. `null` nos dois é o recebimento avulso. Ver `GoodsReceiptItemDto.purchaseOrderId`.
+             */
+            purchaseOrderId?: string | null;
+            /** Format: int32 */
+            purchaseOrderLine?: number | null;
+            /**
              * Format: double
-             * @description O que a ordem pedia. `null` no recebimento avulso — ver `GoodsReceiptItemDto.quantityOrdered`. Quando presente, é maior que zero: zero diria "a ordem pedia nada", que não é linha de ordem nenhuma.
+             * @description O que a ordem pedia, e **só na linha SEM vínculo**: ordem feita por telefone, carga do legado. Com `purchaseOrderId` preenchido o servidor resolve a quantidade da própria ordem e IGNORA o que vier aqui, pela mesma razão de `description`.
+             *
+             *     `null` no avulso — ver `GoodsReceiptItemDto.quantityOrdered`. Quando presente, é maior que zero: zero diria "a ordem pedia nada", que não é linha de ordem nenhuma.
              */
             quantityOrdered?: number | null;
             /** Format: double */
@@ -7212,7 +8083,10 @@ export interface components {
             description: string;
             finish?: string | null;
             size?: string | null;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description O SALDO A CHEGAR desta linha: `PurchaseOrderItemDto.quantity` menos o que recebimentos lançados já apontaram para ela. Nunca zero — a linha zerada sai da previsão —, e nunca negativo: recebido a mais fecha em zero e a sobra fica na divergência do recebimento.
+             */
             quantity: number;
             /**
              * @description Para que a peça vem. `sale` traz cliente; `stock` não tem cliente e é isso que a tela mostra.
@@ -7266,6 +8140,8 @@ export interface components {
             /**
              * Format: double
              * @description Quanto já vem em ORDEM ENVIADA e ainda não recebida. Ordem `draft` não entra: intenção do comprador não é peça a caminho, e contá-la faria a sugestão zerar por causa de uma ordem que ninguém mandou.
+             *
+             *     **"Ainda não recebida" é o vínculo, não uma data:** soma-se `quantity − quantityReceived` das linhas de ordem enviada, e `quantityReceived` são os recebimentos LANÇADOS que apontam a linha (`GoodsReceiptItemDto.purchaseOrderLine`). Chegou a MENOS, o resto continua aberto e continua contando — a peça ainda vem. Chegou a MAIS, a linha fecha em ZERO e não vira saldo negativo: a sobra é divergência do recebimento, pergunta para o fornecedor, e não peça a caminho que reduza a sugestão de outra variante.
              */
             qtyOnOrder: number;
             /**
@@ -8779,6 +9655,715 @@ export interface components {
             /** @description A lista INTEIRA. Fornecedor que não vier é apagado. */
             prices: components["schemas"]["VariantTablePriceDto"][];
         };
+        /**
+         * @description Proposto. Um TÍTULO financeiro — a conta a pagar ou a receber. Menus `Financeiro → Contas a Pagar → Lançamento` e `Financeiro → Contas a Receber → Lançamentos` do legado (`contas_apagar`, 30.043 linhas; `contas_receber`, 9.076).
+         *
+         *     **Um recurso para as duas telas, discriminado por `direction`** — e não `/api/payables` + `/api/receivables`. O precedente é `/api/partners` com filtro `role`: no legado as duas tabelas são a MESMA tabela com o prefixo trocado (`Ctp_`/`Ctr_`), coluna a coluna, e é assim que elas envelheceram — a correção feita num lado só chegava ao outro por cópia manual. Dois caminhos aqui duplicariam parcela, baixa, quitação em lote e conciliação, que não têm uma diferença sequer entre pagar e receber. O que MUDA é o sinal do dinheiro e a parte (fornecedor de um lado, cliente do outro), e as duas coisas cabem numa coluna.
+         *
+         *     **O título não guarda valor pago.** `totalCents` é o que foi lançado; o que sobrou sai da soma das parcelas (`openCents`), porque quem quita é a PARCELA. Materializar o pago no cabeçalho criaria um segundo lugar onde a mesma verdade mora, e o legado paga essa conta: `Ctp_valor_total_original` diverge da soma de `contas_apagar_det` em base de produção.
+         *
+         *     **Não há DELETE.** Título que some é dinheiro que o sistema esqueceu de dever. Desistir é `POST /{id}/cancel`, e ele recusa (409) o título que já tem baixa.
+         *
+         *     **Não há `TipoContaFinanceira` aqui, e a ausência é DECISÃO PENDENTE, não esquecimento.** O legado classifica o título em seis categorias — OFICIAL, SIMULAÇÃO, APROVISIONAMENTO, CONTA CLONE, HISTÓRICO, AGRUPADA — com FK declarada, e guardar ensaio na mesma tabela do que vale obriga TODO relatório a filtrar. `docs/harvest/financeiro.md` §11.3 põe as três saídas na mesa (replicar · virar rascunho de status · não migrar as não-oficiais) e nenhuma foi escolhida. O campo entra quando a escolha existir; inventá-lo agora fixaria a mais cara das três.
+         */
+        FinancialTitleDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            /**
+             * @description `payable` é conta a PAGAR (a parte é o fornecedor), `receivable` é conta a RECEBER (a parte é o cliente). É o único eixo que separa as duas telas.
+             * @enum {string}
+             */
+            direction: "payable" | "receivable";
+            /**
+             * @description O número do título, atribuído pelo servidor e sequencial POR DIREÇÃO — pagar e receber contam separado, como no legado.
+             *
+             *     **Texto e não inteiro, pelo mesmo motivo de `OrderDto.number`:** o legado carrega SÉRIE junto do número (`ParSV_serie`, três caracteres, presente nas duas tabelas de título), e número com série não é um inteiro. Publicar `int64` aqui obrigaria a inventar um segundo campo no dia em que a série viesse junto — e a tela já teria formatado o primeiro como número.
+             */
+            number: string;
+            /** @description O número do DOCUMENTO que originou o título — nota fiscal, duplicata, recibo. É o que o financeiro procura quando o fornecedor liga, e por isso entra na busca (`q`). */
+            documentNumber?: string | null;
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            partnerId: string;
+            /** @description Nome da parte CONGELADO na emissão. Renomear o cadastro amanhã não reescreve quem devia ontem — o mesmo motivo de `QuoteDto`. */
+            partnerName: string;
+            /**
+             * Format: uuid
+             * @description A ESPÉCIE do documento (`Tipo_documento`, 33 linhas no legado). Cadastro por empresa, sem caminho no contrato ainda — ver a dívida declarada em `FinancialTitleWriteRequest`.
+             */
+            documentTypeId?: string | null;
+            /**
+             * Format: uuid
+             * @description A conta do PLANO DE CONTAS. Hoje vem de `GET /api/catalog-lookups?kind=PLANO_CONTA`.
+             */
+            chartAccountId?: string | null;
+            /**
+             * Format: uuid
+             * @description O CENTRO DE CUSTO. Cadastro por empresa, sem caminho no contrato ainda.
+             */
+            costCenterId?: string | null;
+            /**
+             * Format: uuid
+             * @description A condição de pagamento que gerou as parcelas (`GET /api/payment-terms`). Referência histórica: as parcelas já estão gravadas e não se recalculam se a condição mudar.
+             */
+            paymentTermId?: string | null;
+            /**
+             * @description De ONDE o título nasceu. `manual` é digitado na tela; `sale_order` é o título que o PEDIDO DE VENDA gerou; `goods_receipt` é o que a entrada de nota gerou.
+             *
+             *     **É o campo que sustenta o DoD do trilho** — "título nascido de um pedido é quitado pela tela" só é verificável se a tela souber dizer de onde a linha veio. Sem ele, o título automático e o digitado ficam indistinguíveis, e o operador reemite à mão o que o pedido já emitiu.
+             * @enum {string}
+             */
+            sourceType: "manual" | "sale_order" | "goods_receipt";
+            /**
+             * Format: uuid
+             * @description O documento de origem. `null` quando `sourceType` é `manual`, e preenchido nos outros dois — tipo e id andam juntos.
+             */
+            sourceId?: string | null;
+            /**
+             * Format: date
+             * @description Data de EMISSÃO do título.
+             */
+            issuedAt: string;
+            /**
+             * Format: date
+             * @description Mês de COMPETÊNCIA, sempre no dia 1. Separado da emissão porque a despesa de dezembro paga em janeiro pertence a dezembro no resultado, e é essa a pergunta que o DRE faz.
+             */
+            competenceMonth?: string | null;
+            /**
+             * Format: int64
+             * @description Total LANÇADO do título, em centavos. É a soma das parcelas na emissão.
+             */
+            totalCents: number;
+            /**
+             * Format: int64
+             * @description Quanto já foi QUITADO, somando as baixas das parcelas. Derivado — o servidor calcula, não guarda.
+             */
+            settledCents: number;
+            /**
+             * Format: int64
+             * @description Quanto FALTA: `totalCents - settledCents`. Derivado. Vem pronto porque é a coluna que a tela ordena e soma no rodapé, e calculá-la no cliente sobre uma página daria total de página, não de título.
+             */
+            openCents: number;
+            /**
+             * @description `open` enquanto sobra saldo, `settled` quando a última parcela fecha, `cancelled` na desistência. **Não é campo de escrita**: quem o move é a baixa e o `cancel`.
+             * @enum {string}
+             */
+            status: "open" | "settled" | "cancelled";
+            notes?: string | null;
+            /** @description As PARCELAS do título, em ordem de `sequence`. Sempre pelo menos uma — título à vista é título de uma parcela, e não um título sem parcela: sem essa regra, quitar à vista precisaria de um caminho próprio. */
+            installments: components["schemas"]["FinancialInstallmentDto"][];
+        };
+        /**
+         * @description Proposto. Uma PARCELA do título — e a unidade de quitação. `contas_apagar_det` (42.161 linhas) e `contas_Receber_det` (18.555) do legado.
+         *
+         *     **A parcela existe para ser quitada em PARTES.** `settledCents` menor que `amountCents` com a parcela ainda `open` é o pagamento parcial, que o legado faz por permissão especial (`PERMITIR QUITAÇÃO COM VALOR A MENOS QUE O VALOR DO VENCIMENTO`) e que aqui é a mesma coisa: ver `SettlementWriteRequest`.
+         */
+        FinancialInstallmentDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            titleId: string;
+            /**
+             * @description Ecoado do título, porque a listagem de parcelas é o que a tela de quitação em lote consome — e ali a linha precisa dizer sozinha se é dinheiro que entra ou que sai.
+             * @enum {string}
+             */
+            direction: "payable" | "receivable";
+            /** @description Número do título, ecoado na listagem de parcelas para a tela não resolver o id. Texto, como em `FinancialTitleDto.number`. */
+            titleNumber?: string | null;
+            /** Format: uuid */
+            partnerId?: string | null;
+            /** @description Nome da parte, ecoado — presente na listagem de parcelas, dispensável dentro do título, que já o traz no cabeçalho. */
+            partnerName?: string | null;
+            /**
+             * Format: int32
+             * @description A ordem da parcela DENTRO do título, 1-based.
+             */
+            sequence: number;
+            /**
+             * Format: date
+             * @description Data de VENCIMENTO. É por ela que a tela de contas a pagar abre o dia — e o `sortBy` padrão da listagem de parcelas.
+             */
+            dueDate: string;
+            /**
+             * Format: int64
+             * @description Valor da parcela no vencimento, em centavos.
+             */
+            amountCents: number;
+            /**
+             * Format: int64
+             * @description Quanto já foi baixado nesta parcela, somando as baixas.
+             */
+            settledCents: number;
+            /**
+             * Format: int64
+             * @description Saldo em aberto: `amountCents - settledCents`. É contra ele que a baixa é conferida.
+             */
+            openCents: number;
+            /**
+             * @description `open` enquanto há saldo, `settled` quando `settledCents` alcança `amountCents`. **Derivado no banco**, não escrito: parcela cujo estado é coluna solta fica `open` com saldo zero na primeira baixa que esquecer de atualizá-lo.
+             * @enum {string}
+             */
+            status: "open" | "settled";
+            /** @description `true` quando a parcela está `open` e `dueDate` já passou. Vem do servidor porque "hoje" é o dia do SERVIDOR: calculado no cliente, o relógio errado da estação marca vencido o que não está — e é essa a coluna que o operador usa para decidir o que pagar. */
+            overdue?: boolean;
+            /**
+             * Format: uuid
+             * @description O MODO previsto para esta parcela (dinheiro, transferência, cartão). Previsão, não fato: o modo do pagamento efetivo é o da baixa.
+             */
+            paymentModeId?: string | null;
+            /** @description Número do documento DESTA parcela — a duplicata 3/5 tem número próprio, diferente do da nota. */
+            documentNumber?: string | null;
+            /** @description As BAIXAS desta parcela, em ordem de data. Presente no detalhe do título; ausente na listagem de parcelas, que é grade e não extrato. */
+            settlements?: components["schemas"]["FinancialSettlementDto"][];
+        };
+        /**
+         * @description Proposto. Uma BAIXA — o fato de que dinheiro andou contra uma parcela. `Contas_apagar_pag` (41.981 linhas) e `Contas_receber_pag` (17.885) do legado.
+         *
+         *     **A baixa aponta a CONTA, não só o modo** — e é aqui que este contrato fecha um elo que estava aberto por escrito (issue api#112). O módulo financeiro já grava o modo (`paymentModeId`: dinheiro, PIX, cheque), e saber que foi PIX não diz em qual conta bancária o dinheiro entrou. É a conta que o extrato lê, que a conciliação casa e que o saldo soma. Por isso o destino é obrigatório na escrita, e a baixa produz o movimento de caixa correspondente na MESMA transação — `CashMovementDto.sourceType = 'settlement'`.
+         *
+         *     **Não há estorno neste contrato, e a ausência é declarada.** A baixa errada se desfaz por decisão de quem pode desfazê-la, e essa decisão não foi tomada; sem ela, um caminho de estorno seria eu escolhendo quem apaga dinheiro lançado. Fica como dívida nomeada, não como esquecimento.
+         */
+        FinancialSettlementDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            installmentId: string;
+            /**
+             * Format: date
+             * @description Data em que o dinheiro andou. É ela que o FECHAMENTO de período compara — baixa com data dentro de período fechado é 409.
+             */
+            settledOn: string;
+            /**
+             * Format: int64
+             * @description Valor ABATIDO do saldo da parcela, em centavos. É este que reduz `openCents`, e é ele que a quitação a menor deixa abaixo do saldo.
+             */
+            amountCents: number;
+            /**
+             * Format: int64
+             * @description JUROS cobrados no atraso. Somam ao que saiu do caixa e NÃO abatem a parcela — a dívida de R$ 100 paga com R$ 10 de juros quita 100 e tira 110 da conta.
+             */
+            interestCents: number;
+            /**
+             * Format: int64
+             * @description MULTA por atraso. Mesma mecânica dos juros.
+             */
+            fineCents: number;
+            /**
+             * Format: int64
+             * @description DESCONTO concedido na quitação. Subtrai do que saiu do caixa e não muda o abatimento: parcela de R$ 100 com R$ 5 de desconto continua quitada em 100 e tira 95 da conta.
+             */
+            discountCents: number;
+            /**
+             * Format: int64
+             * @description O que de fato ANDOU na conta: `amountCents + interestCents + fineCents - discountCents`. Derivado no banco, e vem pronto porque é ele — e não `amountCents` — que tem de bater com o extrato bancário.
+             */
+            paidCents: number;
+            /**
+             * Format: uuid
+             * @description O MEIO pelo qual o dinheiro andou (`GET /api/payment-modes`). Obrigatório: baixa sem meio não se concilia.
+             */
+            paymentModeId: string;
+            /**
+             * Format: uuid
+             * @description A CONTA BANCÁRIA que recebeu ou pagou. Exclusiva com `cashRegisterId` — exatamente um dos dois vem preenchido.
+             */
+            bankAccountId?: string | null;
+            /**
+             * Format: uuid
+             * @description O CAIXA que recebeu ou pagou. Exclusivo com `bankAccountId`.
+             */
+            cashRegisterId?: string | null;
+            /**
+             * Format: uuid
+             * @description O LOTE de quitação, quando a baixa veio de `POST /api/financial-settlements/batch`. `null` na baixa avulsa. É o que permite listar "o que foi pago naquele lote" — o `LotePagCtRec` do legado.
+             */
+            batchId?: string | null;
+            notes?: string | null;
+            /** Format: date-time */
+            createdAt?: string | null;
+        };
+        /**
+         * @description Proposto. Cria ou SUBSTITUI o título inteiro, parcelas incluídas (PUT substitui o registro inteiro, como todo PUT deste contrato).
+         *
+         *     **As parcelas vêm do cliente, e não de um `paymentTermId` que o servidor expandiria.** A condição de pagamento sugere o plano na TELA; o que se grava é o que o operador aceitou, porque no financeiro a parcela negociada quase nunca é a calculada — o fornecedor concede uma data, o cliente pede outra. Expandir aqui faria a condição mandar mais que o acordo, e reescreveria o plano de todo título ao mudar a condição.
+         *
+         *     **O PUT recusa (409) o título que já tem baixa.** Reescrever um título quitado moveria dinheiro já conciliado; o que se corrige depois da primeira baixa é a próxima baixa, não o passado.
+         *
+         *     **Dívida declarada:** `documentTypeId` e `costCenterId` são ids de cadastros por empresa (`document_types`, `cost_centers`) que **ainda não têm caminho neste contrato** — o menu `Tabelas → Financeiro` do legado é trilho próprio. Os dois são opcionais aqui de propósito: publicar o campo antes do combo deixa a tela em branco, que é honesto; deixá-lo de fora obrigaria a migrar o título depois.
+         */
+        FinancialTitleWriteRequest: {
+            /** @enum {string} */
+            direction: "payable" | "receivable";
+            /**
+             * Format: uuid
+             * @description Fornecedor quando `payable`, cliente quando `receivable`. O servidor confere o PAPEL da parte — parceiro sem o papel da direção é 400.
+             */
+            partnerId: string;
+            documentNumber?: string | null;
+            /** Format: uuid */
+            documentTypeId?: string | null;
+            /** Format: uuid */
+            chartAccountId?: string | null;
+            /** Format: uuid */
+            costCenterId?: string | null;
+            /** Format: uuid */
+            paymentTermId?: string | null;
+            /** Format: date */
+            issuedAt: string;
+            /**
+             * Format: date
+             * @description Mês de competência. Se vier com dia diferente de 1, é 400 — o mês é o dado, e aceitar o dia faria duas linhas do mesmo mês competirem.
+             */
+            competenceMonth?: string | null;
+            notes?: string | null;
+            /** @description As parcelas, ao menos uma. `sequence` tem de ser 1..N sem buraco, e a soma dos valores tem de bater com o total pretendido do título — o servidor não arredonda diferença. */
+            installments: components["schemas"]["FinancialInstallmentWriteRequest"][];
+        };
+        /** @description Proposto. Uma parcela na escrita do título. Valor em centavos e sempre maior que zero: parcela de zero é linha que a grade mostra e o caixa nunca vê. */
+        FinancialInstallmentWriteRequest: {
+            /** Format: int32 */
+            sequence: number;
+            /** Format: date */
+            dueDate: string;
+            /** Format: int64 */
+            amountCents: number;
+            /** Format: uuid */
+            paymentModeId?: string | null;
+            documentNumber?: string | null;
+        };
+        /**
+         * @description Proposto. A BAIXA de uma parcela.
+         *
+         *     **O destino é obrigatório e exclusivo:** exatamente um entre `bankAccountId` e `cashRegisterId`. Os dois juntos, ou nenhum, é 400. É o que faz a baixa virar linha de extrato — sem conta, o dinheiro é quitado no sistema e invisível no caixa.
+         *
+         *     **Quitação A MENOS é permissão, não erro.** `amountCents` abaixo de `openCents` da parcela deixa saldo e é recusado com **403** para quem não tem a ação fina — o legado a tem como permissão especial nº 45 (`PERMITIR QUITAÇÃO COM VALOR A MENOS QUE O VALOR DO VENCIMENTO`), e é o mesmo desenho de `venda:desconto-acima-do-teto`: a recusa depende de QUEM pede, não do valor, então é 403 e não 400.
+         *
+         *     `amountCents` ACIMA do saldo é 409 e não tem permissão que libere: pagar mais do que se deve não é decisão de alçada, é engano de digitação — e o troco não tem onde ser lançado.
+         */
+        SettlementWriteRequest: {
+            /** Format: date */
+            settledOn: string;
+            /** Format: int64 */
+            amountCents: number;
+            /**
+             * Format: int64
+             * @description Juros. Ausente = 0.
+             */
+            interestCents?: number;
+            /**
+             * Format: int64
+             * @description Multa. Ausente = 0.
+             */
+            fineCents?: number;
+            /**
+             * Format: int64
+             * @description Desconto concedido. Ausente = 0.
+             */
+            discountCents?: number;
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            paymentModeId: string;
+            /** Format: uuid */
+            bankAccountId?: string | null;
+            /** Format: uuid */
+            cashRegisterId?: string | null;
+            notes?: string | null;
+        };
+        /**
+         * @description Proposto. QUITAÇÃO EM LOTE — N parcelas pagas de uma vez, na mesma data, pelo mesmo meio e contra a mesma conta. É a tela que o financeiro usa todo dia: seleciona os vencimentos do dia e paga o bloco.
+         *
+         *     **O lote é TUDO OU NADA.** Uma parcela recusada derruba a requisição inteira, e nenhuma baixa fica gravada. O contrário — gravar as que passam e listar as que falharam — parece gentil e é a forma de perder dinheiro: o operador vê o erro, corrige, reenvia o lote inteiro, e as que já tinham passado são pagas duas vezes.
+         *
+         *     **A resposta traz `batchId`**, e é ele que amarra as baixas como um ato só — o `LotePagCtRec` do legado. Sem o agrupador, desfazer ou conferir um pagamento em bloco exigiria casar data, valor e meio, que é adivinhação assim que dois lotes saem no mesmo dia.
+         *
+         *     **Cabeçalho decide meio, data e conta; a linha decide valor, juros, multa e desconto.** É a divisão que o caso real pede: paga-se o bloco pelo mesmo banco no mesmo dia, e cada título tem o seu acréscimo.
+         */
+        SettlementBatchRequest: {
+            /** Format: date */
+            settledOn: string;
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            paymentModeId: string;
+            /** Format: uuid */
+            bankAccountId?: string | null;
+            /** Format: uuid */
+            cashRegisterId?: string | null;
+            notes?: string | null;
+            /** @description As parcelas do lote, ao menos uma. Parcela repetida na mesma requisição é 400 — duas linhas para a mesma parcela é o mesmo pagamento contado duas vezes, e o cliente consegue ver isso sozinho. */
+            items: components["schemas"]["SettlementBatchItem"][];
+        };
+        /** @description Proposto. Uma parcela dentro do lote. `amountCents` ausente quita o SALDO INTEIRO da parcela — é o caso normal do lote, e obrigar o cliente a repetir um número que o servidor já sabe faria a tela pagar a mais quando o saldo mudasse entre a leitura e o envio. */
+        SettlementBatchItem: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            installmentId: string;
+            /** Format: int64 */
+            amountCents?: number | null;
+            /** Format: int64 */
+            interestCents?: number;
+            /** Format: int64 */
+            fineCents?: number;
+            /** Format: int64 */
+            discountCents?: number;
+        };
+        /** @description Proposto. O resultado do lote: o agrupador e as baixas que ele gravou. */
+        SettlementBatchResultDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            batchId: string;
+            /**
+             * Format: int64
+             * @description A soma de `paidCents` das baixas — o que de fato saiu (ou entrou) na conta. É o número que o operador confere contra o comprovante do banco.
+             */
+            totalPaidCents: number;
+            settlements: components["schemas"]["FinancialSettlementDto"][];
+        };
+        /**
+         * @description Proposto. Um MOVIMENTO de caixa ou de conta bancária — a linha do extrato. Menus `Financeiro → Caixa → Lançamento` e `Financeiro → Movimentos Bancários → Lançamentos` do legado.
+         *
+         *     **Uma tabela para as duas telas, e a conta é banco OU caixa** — exatamente um dos dois ids vem preenchido. Caixa e conta bancária diferem no cadastro e em nada no movimento: mesmo sentido, mesmo valor, mesma classificação, mesma transferência entre eles. Dois recursos exigiriam duas conciliações e dois extratos.
+         *
+         *     **Sentido e valor são campos separados, e `amountCents` é sempre positivo.** Guardar `-1500` para a saída encurtaria o saldo (`SUM`) e estragaria todo o resto: "quanto entrou no mês" viraria um filtro por sinal, e o dia em que um estorno gravasse entrada negativa ele contaria como saída.
+         */
+        CashMovementDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            /**
+             * @description Se a linha é de conta bancária ou de caixa. Redundante com o par de ids e presente de propósito: é o que a grade agrupa, e derivá-lo de "qual id não é nulo" espalha a regra por toda tela que mostrar a lista.
+             * @enum {string}
+             */
+            accountKind: "bank" | "cash";
+            /** @description Nome da conta ou do caixa, ecoado. */
+            accountName: string;
+            /** Format: uuid */
+            bankAccountId?: string | null;
+            /** Format: uuid */
+            cashRegisterId?: string | null;
+            /**
+             * @description `in` é dinheiro que ENTRA, `out` é dinheiro que SAI.
+             * @enum {string}
+             */
+            direction: "in" | "out";
+            /**
+             * Format: int64
+             * @description Valor do movimento, sempre positivo. Quem dá o sinal é `direction`.
+             */
+            amountCents: number;
+            /**
+             * Format: date
+             * @description O DIA DE CAIXA do movimento. É com ele que o fechamento de período compara — e por isso é data, não instante: o extrato fecha por dia, não por hora.
+             */
+            occurredOn: string;
+            /**
+             * Format: uuid
+             * @description Classificação no PLANO DE CONTAS (`GET /api/catalog-lookups?kind=PLANO_CONTA`).
+             */
+            chartAccountId?: string | null;
+            /** Format: uuid */
+            costCenterId?: string | null;
+            /** @description O HISTÓRICO do lançamento. Obrigatório: linha de extrato sem histórico é o que torna a conciliação impossível três meses depois. */
+            description: string;
+            /**
+             * @description De onde o movimento veio. `manual` é digitado; `transfer` é a perna de uma transferência; `settlement` é o movimento que uma BAIXA gerou — o elo que liga contas a pagar/receber ao caixa. Os demais são as origens que o servidor já reserva (`sale`, `purchase`, `installment`, `commission`).
+             *
+             *     **A tela não lança `transfer` nem `settlement` direto**: eles nascem da operação que os causou, e aceitar um deles em `POST /api/cash-movements` deixaria existir transferência de uma perna só.
+             * @enum {string}
+             */
+            sourceType: "manual" | "transfer" | "settlement" | "sale" | "purchase" | "installment" | "commission";
+            /**
+             * Format: uuid
+             * @description O documento de origem. Nulo exatamente quando `sourceType` é `manual` ou `transfer` — nos dois casos não há outro documento, e na transferência quem amarra é `transferId`.
+             */
+            sourceId?: string | null;
+            /**
+             * Format: int32
+             * @description A PARCELA de origem, quando `sourceType` é `installment`.
+             */
+            sourceNumber?: number | null;
+            /**
+             * Format: uuid
+             * @description A transferência que gerou este movimento. As duas pernas do par carregam o mesmo id — é assim que "estas duas linhas são uma transferência" fica verificável em vez de convencionado.
+             */
+            transferId?: string | null;
+            /**
+             * Format: date-time
+             * @description Quando a linha foi CONCILIADA contra o extrato do banco. Nulo = ainda não conferida, e é esse o filtro que a tela de conciliação abre.
+             */
+            reconciledAt?: string | null;
+            /** Format: date-time */
+            createdAt?: string | null;
+        };
+        /**
+         * @description Proposto. Um lançamento MANUAL de caixa ou banco.
+         *
+         *     **Exatamente um destino:** `bankAccountId` ou `cashRegisterId`. Os dois, ou nenhum, é 400.
+         *
+         *     **Não há PUT nem DELETE de movimento**, e a ausência é a regra do módulo: extrato que se reescreve não concilia com o do banco. O erro se corrige com o lançamento contrário, que é o que o contador chama de estorno e o que deixa os dois fatos visíveis.
+         *
+         *     **Lançar com `occurredOn` dentro de período já fechado é 409** (`urn:cabinet:erro:periodo-fechado`): o fechamento existe para que o saldo conferido de ontem não mude hoje.
+         */
+        CashMovementWriteRequest: {
+            /** Format: uuid */
+            bankAccountId?: string | null;
+            /** Format: uuid */
+            cashRegisterId?: string | null;
+            /** @enum {string} */
+            direction: "in" | "out";
+            /**
+             * Format: int64
+             * @description Sempre positivo, em centavos. Zero ou negativo é 400.
+             */
+            amountCents: number;
+            /** Format: date */
+            occurredOn: string;
+            /** Format: uuid */
+            chartAccountId?: string | null;
+            /** Format: uuid */
+            costCenterId?: string | null;
+            description: string;
+        };
+        /**
+         * @description Proposto. TRANSFERÊNCIA entre contas — as quatro direções que o legado tem como quatro itens de menu (caixa→conta, caixa→caixa, conta→caixa, conta→conta) e que aqui são um caminho só: o que muda entre elas é qual par de ids vem preenchido.
+         *
+         *     **Dois movimentos ou nenhum.** A transferência grava a saída na origem e a entrada no destino na MESMA transação, as duas apontando o mesmo `transferId`. Meia transferência gravada é dinheiro que sumiu do extrato de uma conta sem aparecer na outra — e é o defeito que só é descoberto no fechamento do mês.
+         *
+         *     **Origem e destino não podem ser a mesma conta** (400): o par teria as duas pernas na mesma linha do extrato e somaria zero, escondendo um erro de digitação atrás de um saldo correto.
+         */
+        CashTransferRequest: {
+            /** Format: date */
+            occurredOn: string;
+            /**
+             * Format: int64
+             * @description Valor transferido, positivo, em centavos.
+             */
+            amountCents: number;
+            description: string;
+            /** Format: uuid */
+            fromBankAccountId?: string | null;
+            /** Format: uuid */
+            fromCashRegisterId?: string | null;
+            /** Format: uuid */
+            toBankAccountId?: string | null;
+            /** Format: uuid */
+            toCashRegisterId?: string | null;
+        };
+        /** @description Proposto. A transferência gravada, com as DUAS pernas. A resposta traz os dois movimentos porque é o que prova o par — e é o que a tela precisa para atualizar os dois extratos sem reconsultar. */
+        CashTransferDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            /** Format: date */
+            occurredOn: string;
+            /** Format: int64 */
+            amountCents: number;
+            description: string;
+            /** @description As duas pernas: a `out` da origem e a `in` do destino, nesta ordem. */
+            movements: components["schemas"]["CashMovementDto"][];
+        };
+        /**
+         * @description Proposto. Uma CONTA BANCÁRIA da empresa — o destino dos movimentos e das baixas. `Contas_Bancarias` (19 linhas) do legado.
+         *
+         *     **Só LEITURA neste contrato.** O cadastro (banco, agência, conta, caixa) é o menu `Tabelas → Financeiro`, trilho próprio; publicar a escrita aqui traria junto banco e agência, que são cadastro nacional. O que a FASE do lançamento precisa é escolher a conta, e escolher é ler.
+         */
+        BankAccountDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            name: string;
+            /** Format: uuid */
+            bankId?: string | null;
+            /** @description O código do banco na FEBRABAN (`001`, `341`), ecoado — é como o operador reconhece a conta na lista. */
+            bankCode?: string | null;
+            bankName?: string | null;
+            /** Format: uuid */
+            branchId?: string | null;
+            branchNumber?: string | null;
+            /** @description Número da conta, sem o dígito. */
+            number: string;
+            digit?: string | null;
+            /** @enum {string} */
+            kind: "checking" | "savings" | "investment" | "payment";
+            /**
+             * Format: int64
+             * @description SALDO DE ABERTURA da conta, em centavos. O saldo de hoje é ele mais a soma dos movimentos — não há coluna de saldo atual, porque saldo materializado é cache que precisa de quem o reconcilie.
+             */
+            openingBalanceCents: number;
+            active: boolean;
+        };
+        /** @description Proposto. Um CAIXA da empresa. `Bancos_Caixas` do legado, do lado `tipo = caixa`. Só leitura, pelo mesmo motivo de `BankAccountDto`. */
+        CashRegisterDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            code: string;
+            name: string;
+            /**
+             * Format: int64
+             * @description Saldo de abertura do caixa, em centavos.
+             */
+            openingBalanceCents: number;
+            active: boolean;
+        };
+        /**
+         * @description Proposto. Um MODO DE PAGAMENTO — dinheiro, transferência, cartão, boleto. `Modo` (26 linhas) do legado.
+         *
+         *     Publicado porque a BAIXA não existe sem ele: `paymentModeId` é obrigatório em toda quitação, e sem a lista a tela de contas a pagar não tem o que oferecer. Só leitura; o cadastro é do trilho de tabelas.
+         */
+        PaymentModeDto: {
+            /**
+             * Format: uuid
+             * @description A CONTRAPARTE — fornecedor quando `payable`, cliente quando `receivable`.
+             *
+             *     **Dívida herdada do legado, e ela é real:** lá o contraparte é polimórfico por TEXTO (`Ctp_vinculo`, sem FK nem CHECK) e assume oito valores — `CLIENTE`, `FORNECEDOR`, `INDICAÇÃO`, `PROFISSIONAL EXTERNO`, `PESSOAL`, `TRANSPORTADORA`, `MATRIZ/FILIAL`, `OUTROS` (`docs/harvest/financeiro.md` §3.3). Os quatro primeiros são UMA tabela aqui (`partners`, com os três papéis), e a tradução melhora o modelo. Os outros quatro NÃO cabem: título a pagar para um colaborador (comissão) ou para outra empresa do grupo não tem parceiro para apontar.
+             *
+             *     Fica assim porque é o que o banco decidiu — `financial_titles.partner_id` nasceu `NOT NULL` referenciando `partners` —, e alargar isso é migração, não campo de contrato. Enquanto durar, a comissão do profissional passa por parceiro (ele é `is_professional`) e a do colaborador não tem como virar título.
+             */
+            id: string;
+            code: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description Taxa de administração, na escala da casa: inteiro com 4 casas implícitas, `10000` = 1%. É o custo do cartão, e a tela o mostra ao escolher o modo.
+             */
+            adminFeePercent?: number;
+            /**
+             * Format: int32
+             * @description Prazo em dias até o dinheiro cair — 30 no cartão, 0 no dinheiro.
+             */
+            termDays?: number;
+            /**
+             * Format: int32
+             * @description Dia fixo do mês em que o modo liquida, quando houver.
+             */
+            fixedDay?: number | null;
+            /**
+             * @description Se este modo pode ser escolhido numa BAIXA.
+             *
+             *     **Não é campo inventado para o caso geral — é o que o legado faz com uma cláusula solta.** A quitação em lote de lá exclui os modos 1000 e 1001 por número, escrito na consulta (`mdo_codigo not in (1000, 1001)`): são pseudo-modos que classificam venda e não quitam nada, o mesmo padrão do `GrupoProduto` 1000=SERVIÇOS / 1001=FRETE (`docs/harvest/financeiro.md` §3.6). Número mágico na consulta é a regra que some no dia em que alguém cadastrar o terceiro; em coluna, ela é cadastro.
+             */
+            usableInSettlement: boolean;
+            active: boolean;
+        };
+        PagedResultOfFinancialTitleDto: {
+            rows: components["schemas"]["FinancialTitleDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfFinancialInstallmentDto: {
+            rows: components["schemas"]["FinancialInstallmentDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfCashMovementDto: {
+            rows: components["schemas"]["CashMovementDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfBankAccountDto: {
+            rows: components["schemas"]["BankAccountDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfCashRegisterDto: {
+            rows: components["schemas"]["CashRegisterDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        PagedResultOfPaymentModeDto: {
+            rows: components["schemas"]["PaymentModeDto"][];
+            /** Format: int32 */
+            total: number;
+        };
         /** @description Proposto. Uma cláusula das condições comerciais da última página do orçamento. O legado imprime 12. */
         PrintClauseDto: {
             /**
@@ -8799,6 +10384,38 @@ export interface components {
         PrintSettingsWriteRequest: {
             quoteTitle: string;
             clauses: components["schemas"]["PrintClauseDto"][];
+        };
+        /** @description Proposto. O timbre da empresa ativa — os sete elementos que o cabeçalho do impresso carimba, na grafia que `partners` já usa para o mesmo dado sobre pessoa jurídica. */
+        CompanyLetterheadDto: {
+            /** @description Nome FANTASIA da empresa — o mesmo de `VinculoDeEmpresa.name`. Só leitura: quem o troca não é a tela de timbre. Viaja aqui para a tela dizer de quem é o timbre que está editando. */
+            readonly name: string;
+            /** @description CNPJ, sem máscara e alfanumérico (regra da Receita desde 31/07/2026). Escrevível — nenhuma outra rota do contrato o grava. */
+            cnpj: null | string;
+            /** @description Razão social — `empresa.razao`. É o nome que o cabeçalho imprime, e NÃO é `name`. */
+            legalName: null | string;
+            /** @description Inscrição Estadual — `empresa.INSC`. */
+            stateRegistration: null | string;
+            /** @description Endereço da empresa. Reusa `PartnerAddress`, que já é o endereço em 7 partes deste contrato — duas grafias para a mesma coisa é como a whitelist de `sortBy` começa a divergir entre recursos. `null` apaga o endereço inteiro. */
+            address: null | components["schemas"]["PartnerAddress"];
+            /** @description Telefone — `empresa.TEL`. */
+            phone: null | string;
+            /** @description E-mail — `empresa.email`. */
+            email: null | string;
+        };
+        /** @description Proposto. Corpo de `UpdateCompanyLetterhead`. Todo campo é OBRIGATÓRIO na presença e anulável no valor — é a regra do `PUT` integral deste contrato, e aqui ela morde: omitir um campo é 400, mandá-lo `null` apaga o que estava gravado. `name` não está aqui de propósito, e `logoUrl` também não; a operação explica os dois. */
+        CompanyLetterheadWriteRequest: {
+            /** @description CNPJ, sem máscara e alfanumérico. */
+            cnpj: null | string;
+            /** @description Razão social. É o campo cuja ausência deixa o cabeçalho sem identidade. */
+            legalName: null | string;
+            /** @description Inscrição Estadual. */
+            stateRegistration: null | string;
+            /** @description Endereço em 7 partes. O objeto viaja INTEIRO: `null` apaga, e um campo a menos apaga aquele campo. */
+            address: null | components["schemas"]["PartnerAddress"];
+            /** @description Telefone. */
+            phone: null | string;
+            /** @description E-mail. */
+            email: null | string;
         };
         /**
          * @description Proposto. Um layout de etiqueta da empresa ativa — as MEDIDAS da folha e da etiqueta.
@@ -10055,6 +11672,101 @@ export interface operations {
                 };
             };
             401: components["responses"]["NaoAutenticado"];
+        };
+    };
+    AuthForgotPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgotPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted — o pedido foi aceito. NÃO significa que o e-mail existe, nem que a mensagem saiu: significa que, se houver conta ativa com aquele endereço, o link vai para lá. A distinção é o que impede a enumeração de contas. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AuthCredentialToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CredentialTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK — o token vale, e continua valendo: esta leitura não o gasta. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialTokenDto"];
+                };
+            };
+            /** @description Bad Request — token desconhecido, já usado ou já substituído por outro (`urn:cabinet:erro:token-invalido`), ou vencido (`urn:cabinet:erro:token-expirado`). São URNs diferentes porque a tela tem saídas diferentes: o vencido oferece pedir outro link; o inválido não tem o que oferecer. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AuthSetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description No Content — senha gravada, token gasto, sessões antigas encerradas. A tela manda para o login. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request — token morto (`urn:cabinet:erro:token-invalido` · `urn:cabinet:erro:token-expirado`) ou senha curta demais (`urn:cabinet:erro:senha-fraca`). A ordem importa: o token é conferido ANTES da senha, para não deixar alguém melhorando a senha num link que já não vale — e é por isso que `password` não declara `minLength`, que rodaria antes do handler e inverteria as duas. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     AuthMe: {
@@ -12442,6 +14154,214 @@ export interface operations {
             };
         };
     };
+    ListSupportGrants: {
+        parameters: {
+            query?: {
+                /** @description Restringe a UMA organização. Sem ele vêm todas — o que é leitura de trilha, não acesso a dado: a linha diz que houve acesso, nunca o que foi acessado. */
+                organizationId?: string;
+                /** @description Filtra pelo ESTADO calculado da concessão. `active` é o único que autoriza alguma coisa; `expired` e `revoked` são histórico e continuam legíveis para sempre — trilha que some não é trilha. */
+                status?: "active" | "expired" | "revoked";
+                page?: number;
+                pageSize?: number;
+                /** @description Whitelist: `grantedAt`, `expiresAt`, `organizationName`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDir?: "asc" | "desc";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfSupportGrantDto"];
+                };
+            };
+            /** @description `sortBy` fora da whitelist, ou paginação inválida. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    OpenSupportGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupportGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description Concessão aberta. O corpo traz `expiresAt` como o SERVIDOR o gravou — o cliente não recalcula prazo a partir do relógio dele. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportGrantDto"];
+                };
+            };
+            /** @description Motivo ausente ou vazio, prazo ausente, prazo no passado, ou prazo além do teto de 8 horas — `urn:cabinet:erro:campos-invalidos`, com `fields` apontando `reason` ou `expiresAt`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Já existe concessão ABERTA em outra organização — `urn:cabinet:erro:suporte-ja-em-organizacao`, com `openGrantId` apontando qual. A tela oferece encerrar aquela; não há caminho que abra as duas. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetSupportGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportGrantDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Não existe — `urn:cabinet:erro:nao-encontrado`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RevokeSupportGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encerrada. O corpo volta com `revokedAt` preenchido e `status` em `revoked`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupportGrantDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Não existe — `urn:cabinet:erro:nao-encontrado`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Já encerrada ou já vencida — `urn:cabinet:erro:concessao-encerrada`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListSupportGrantAudit: {
+        parameters: {
+            query?: {
+                page?: number;
+                pageSize?: number;
+                /** @description Whitelist: `at`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDir?: "asc" | "desc";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfSupportAuditEntryDto"];
+                };
+            };
+            /** @description `sortBy` fora da whitelist, ou paginação inválida. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Não existe — `urn:cabinet:erro:nao-encontrado`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListOrders: {
         parameters: {
             query?: {
@@ -13791,6 +15711,14 @@ export interface operations {
                 /** @description Só o que está abaixo do mínimo — a lista de compras. */
                 belowMinimumOnly?: boolean;
                 /**
+                 * @description Recorta o saldo por DEPÓSITO (`stock_locations`). Ausente = a empresa inteira, que é o comportamento de sempre e não muda por este parâmetro existir.
+                 *
+                 *     **O saldo por depósito mora em `stock_balances`, e o agregado por empresa (`product_tenant.stock_qty`) não sabe recortar.** Servidor que aceite o parâmetro e continue somando o agregado responde 200 com o total da empresa sob o rótulo de um depósito — a pior forma de errar, porque o número parece certo. Por isso o envelope ECOA `warehouseId`: sem o eco, quem pediu não distingue recorte feito de recorte ignorado.
+                 *
+                 *     `minStock` e `belowMinimum` continuam sendo da EMPRESA sob recorte: mínimo é cadastro por empresa, não por depósito. Compará-lo com o saldo de um depósito só diria "abaixo do mínimo" para peça que sobra na prateleira ao lado.
+                 */
+                warehouseId?: string;
+                /**
                  * @description Whitelist: `valueCents`, `quantity`, `minStock`, `description`. Campo fora dela é 400.
                  *
                  *     Item SEM preço ordena por `valueCents` como ausente, não como zero — e vai para o fim nos dois sentidos: ele não vale zero, vale desconhecido.
@@ -13843,6 +15771,12 @@ export interface operations {
                 /** @description Incluir itens com saldo zero. */
                 includeZero?: boolean;
                 /**
+                 * @description Recorta o saldo por DEPÓSITO (`stock_locations`). Ausente = a empresa inteira. Mesma semântica de `/api/reports/stock-valuation`, e o envelope ECOA o valor usado.
+                 *
+                 *     **Recorta a QUANTIDADE, nunca os dias.** `lastSaleAt` e `daysWithoutSale` são da venda, e venda não acontece em depósito — sai do saldo da empresa. Contar "dias sem venda deste depósito" exigiria saber de qual local a peça saiu em cada pedido, e o pedido não guarda isso. O que o recorte muda é QUANTO está parado ali, e quais itens aparecem.
+                 */
+                warehouseId?: string;
+                /**
                  * @description Whitelist: `daysWithoutSale`, `valueCents`, `quantity`, `lastSaleAt`, `description`. Campo fora dela é 400.
                  *
                  *     Quem NUNCA vendeu não tem dias a contar e fica no fim em qualquer sentido — no topo, enterraria os que já venderam e pararam, que é onde mora a decisão de queima.
@@ -13894,6 +15828,12 @@ export interface operations {
                 to: string;
                 /** @description Só o que falta. É a lista de compras que o relatório existe para gerar. */
                 shortageOnly?: boolean;
+                /**
+                 * @description Recorta o ESTOQUE por depósito — `stockQuantity` e, por consequência, `shortageQuantity`. Ausente = a empresa inteira. O envelope ECOA o valor usado.
+                 *
+                 *     **O que foi ORÇADO não se recorta, e a assimetria é a pergunta do relatório:** o orçamento promete a peça, não o depósito de onde ela sai. Com recorte, `shortageQuantity` responde "o que falta SE eu atender só deste depósito" — falta local, que pode ser transferência em vez de compra. Sem ele, responde "o que falta na empresa", que é a lista de compras. As duas perguntas são legítimas e dão números diferentes; por isso a tela precisa do eco para dizer qual delas respondeu.
+                 */
+                warehouseId?: string;
                 /**
                  * @description Whitelist: `shortageQuantity`, `quotedQuantity`, `stockQuantity`, `description`. Campo fora dela é 400.
                  *
@@ -15290,6 +17230,57 @@ export interface operations {
             };
         };
     };
+    InviteEmployee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK — a mensagem SAIU. Diferente do 202 de `AuthForgotPassword`, e a diferença é quem pergunta: ali é um anônimo, de quem se esconde até a existência da conta; aqui é o administrador que acabou de cadastrar a pessoa e precisa saber se o convite partiu ou se o endereço está errado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — colaborador sem e-mail, ou desativado. Não há para onde mandar o link no primeiro caso, e no segundo mandá-lo devolveria acesso a quem foi desligado. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Bad Gateway — o servidor de e-mail recusou ou não respondeu (`urn:cabinet:erro:email-nao-enviado`). O convite NÃO fica pendente: o link é desfeito junto com a resposta, para não deixar vivo um segredo que ninguém recebeu. A tela oferece tentar de novo. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListEmployeeCommissionTiers: {
         parameters: {
             query?: {
@@ -16556,6 +18547,756 @@ export interface operations {
             };
         };
     };
+    ListFinancialTitles: {
+        parameters: {
+            query?: {
+                /** @description Busca por número do título, número do documento e nome da parte. */
+                q?: string;
+                /**
+                 * @description Whitelist: `number`, `issuedAt`, `totalCents`, `openCents`, `status`, `partnerName`. Campo fora dela é 400.
+                 *
+                 *     `dueDate` NÃO está aqui, e a ausência é a decisão que mais importa nesta listagem: vencimento é da PARCELA, e um título de cinco parcelas tem cinco. Ordenar título por vencimento exigiria escolher uma delas em silêncio — a menor, a maior, a próxima —, e cada escolha produz uma lista diferente que parece a mesma. Quem quer a agenda de vencimentos usa `GET /api/financial-installments`, que é a listagem cuja linha É um vencimento.
+                 *
+                 *     `partnerName` entra, ao contrário do resto do contrato, porque aqui ele é coluna CONGELADA no título e não eco de outra tabela.
+                 */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description `payable` ou `receivable`. Ausente traz os dois. */
+                direction?: string;
+                /** @description `open`, `settled` ou `cancelled`. */
+                status?: string;
+                /** @description Só os títulos desta parte. */
+                partnerId?: string;
+                /**
+                 * @description Emitidos a partir desta data, inclusive.
+                 *
+                 *     **Nome qualificado, e não o `from`/`to` dos relatórios**, de propósito: lá o par é OBRIGATÓRIO e define o período que o relatório soma — agregação sem recorte responde outra pergunta. Aqui é filtro opcional, e o título tem TRÊS datas (emissão, competência e o vencimento das parcelas): um `from` sem qualificação obrigaria quem lê a adivinhar qual delas recorta.
+                 */
+                issuedFrom?: string;
+                /** @description Emitidos até esta data, inclusive. */
+                issuedTo?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfFinancialTitleDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateFinancialTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinancialTitleWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialTitleDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetFinancialTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialTitleDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateFinancialTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinancialTitleWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialTitleDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — título com baixa (`urn:cabinet:erro:titulo-com-baixa`), título cancelado (`urn:cabinet:erro:transicao-invalida`) ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CancelFinancialTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialTitleDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — título com baixa (`urn:cabinet:erro:titulo-com-baixa`), já cancelado (`urn:cabinet:erro:transicao-invalida`) ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListFinancialInstallments: {
+        parameters: {
+            query?: {
+                /** @description Busca por número do título, número do documento da parcela e nome da parte. */
+                q?: string;
+                /** @description Whitelist: `dueDate`, `amountCents`, `openCents`, `partnerName`, `titleNumber`, `sequence`. Campo fora dela é 400. O padrão é `dueDate` crescente — a agenda começa pelo que vence primeiro. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description `payable` ou `receivable`. Ausente traz os dois. */
+                direction?: string;
+                /** @description `open` ou `settled`. O padrão da tela de quitação é `open`, mas o filtro não tem valor implícito: quem pede a lista sem `status` recebe as duas, e uma lista que esconde o que já foi pago sem dizer é o que faz o operador pagar de novo. */
+                status?: string;
+                /** @description Só as parcelas de títulos desta parte. */
+                partnerId?: string;
+                /** @description Vencimento a partir desta data, inclusive. */
+                dueFrom?: string;
+                /** @description Vencimento até esta data, inclusive. Com `dueFrom`, é o recorte da tela de quitação em lote. */
+                dueTo?: string;
+                /** @description `true` traz só as vencidas e em aberto. */
+                overdue?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfFinancialInstallmentDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    SettleInstallment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A PARCELA que está sendo quitada. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialSettlementDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — parcela já quitada, valor acima do saldo, título cancelado, período fechado ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    SettleBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettlementBatchResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — alguma parcela já quitada, valor acima do saldo, título cancelado, período fechado ou sem empresa ativa. Nenhuma baixa foi gravada. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListCashMovements: {
+        parameters: {
+            query?: {
+                /** @description Busca no histórico do lançamento. */
+                q?: string;
+                /** @description Whitelist: `occurredOn`, `amountCents`, `direction`, `createdAt`. Campo fora dela é 400. O padrão é `occurredOn` — extrato se lê em ordem de dia. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description Extrato desta conta bancária. */
+                bankAccountId?: string;
+                /** @description Extrato deste caixa. */
+                cashRegisterId?: string;
+                /** @description `in` ou `out`. */
+                direction?: string;
+                /** @description A partir desta data, inclusive. */
+                occurredFrom?: string;
+                /** @description Até esta data, inclusive. */
+                occurredTo?: string;
+                /** @description `false` traz só o que ainda NÃO foi conciliado — é a lista que a tela de conciliação bancária abre. */
+                reconciled?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCashMovementDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateCashMovement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashMovementWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashMovementDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — período fechado (`urn:cabinet:erro:periodo-fechado`) ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReconcileCashMovement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashMovementDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — movimento já conciliado (`urn:cabinet:erro:movimento-ja-conciliado`) ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    CreateCashTransfer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CashTransferRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashTransferDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — período fechado em alguma das contas (`urn:cabinet:erro:periodo-fechado`) ou sem empresa ativa. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListBankAccounts: {
+        parameters: {
+            query?: {
+                /** @description Busca por nome, número da conta e nome do banco. */
+                q?: string;
+                /** @description Whitelist: `name`, `number`, `bankCode`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description `true` traz só as ativas — o que todo combo quer. */
+                active?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfBankAccountDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListCashRegisters: {
+        parameters: {
+            query?: {
+                /** @description Busca por código e nome. */
+                q?: string;
+                /** @description Whitelist: `code`, `name`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description `true` traz só os ativos. */
+                active?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfCashRegisterDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListPaymentModes: {
+        parameters: {
+            query?: {
+                /** @description Busca por código e nome. */
+                q?: string;
+                /** @description Whitelist: `code`, `name`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+                /** @description `true` traz só os ativos. */
+                active?: boolean;
+                /** @description `true` traz só os que servem para QUITAR — é o recorte que o combo da baixa usa. */
+                usableInSettlement?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfPaymentModeDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    ResetEmployeePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemporaryPasswordDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — colaborador sem e-mail não tem credencial para resetar. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     PrintQuote: {
         parameters: {
             query?: never;
@@ -16579,6 +19320,48 @@ export interface operations {
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["SemPermissao"];
             /** @description Not Found — o orçamento não existe na empresa ativa. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PrintOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK — `application/pdf`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found — o pedido não existe na empresa ativa, **ou** a empresa ativa não tem timbre cadastrado. O segundo caso é `GetCompanyLetterhead`/`UpdateCompanyLetterhead`: documento com cabeçalho em branco só se descobre depois de entregue ao cliente. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -16652,6 +19435,81 @@ export interface operations {
                 };
             };
             /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetCompanyLetterhead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLetterheadDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict — sem empresa ativa na sessão (`urn:cabinet:erro:sem-empresa-ativa`). Documento impresso é papel timbrado de UMA empresa: sem ela não há cabeçalho, e um PDF sem timbre é pior que erro nenhum. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateCompanyLetterhead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompanyLetterheadWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK — o timbre gravado. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyLetterheadDto"];
+                };
+            };
+            /** @description Bad Request — campo obrigatório ausente, ou CNPJ que não tem 14 caracteres alfanuméricos. */
             400: {
                 headers: {
                     [name: string]: unknown;

@@ -360,6 +360,17 @@ async function sondar(listagem: Listagem, consulta: string) {
  * O caso 7 abaixo é o que impede esta lista de envelhecer calada.
  */
 const SEM_HANDLER_AINDA: readonly string[] = [
+  // FINANCEIRO/CAIXA/PLATAFORMA, herdadas pelo `sync:contract` da api#209:
+  // publicam `sortBy` e não têm módulo no api — todas em 501.
+  'ListBankAccounts',
+  'ListCashMovements',
+  'ListCashRegisters',
+  'ListFinancialInstallments',
+  'ListFinancialTitles',
+  'ListPaymentModes',
+  'ListSupportGrantAudit',
+  'ListSupportGrants',
+
   // ETIQUETAS, herdada pelo `sync:contract` que destravou o `check:contract`
   // desta PR: `ListLabelLayouts` publica `sortBy` e não tem módulo no api.
   'ListLabelLayouts',
@@ -633,10 +644,11 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // igualdade das duas whitelists contra o contrato, por operação.
       //
       // 45 -> 46 no `sync:contract` que destravou o `check:contract` desta PR
+      // 46 -> 54 no sync da api#209: as oito listagens de financeiro/caixa/plataforma
       // (FASE B do G8): `ListLabelLayouts`, da família de ETIQUETAS que o front
       // publicou. Ela responde 501 e está em `SEM_HANDLER_AINDA` — a contagem
       // sobe porque ela DECLARA `sortBy`, e é isso que este número mede.
-    ).toBe(46)
+    ).toBe(54)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -679,6 +691,9 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'GetStockValuationReport',
       'GetSupplierMovementReport',
       'ListActivities',
+      'ListBankAccounts',
+      'ListCashMovements',
+      'ListCashRegisters',
       'ListCatalogLookups',
       'ListCommissionClosingEntries',
       'ListCommissionClosings',
@@ -689,6 +704,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListDeliveries',
       'ListEmployeeCommissionTiers',
       'ListEmployees',
+      'ListFinancialInstallments',
+      'ListFinancialTitles',
       'ListGoodsReceipts',
       'ListLabelLayouts',
       'ListOrderParticipants',
@@ -697,6 +714,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListPartnerCommissionTiers',
       'ListPartnerContacts',
       'ListPartners',
+      'ListPaymentModes',
       'ListPaymentTerms',
       'ListPickingQueue',
       'ListPriceIndexes',
@@ -709,6 +727,8 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListStockBalances',
       'ListStockLocations',
       'ListStockMovements',
+      'ListSupportGrantAudit',
+      'ListSupportGrants',
       'ListTechnicalReserves',
       'ListWorks',
     ])
