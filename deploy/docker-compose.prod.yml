@@ -89,6 +89,13 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      # O carimbo do binário. Sai de variável do SHELL que chama o compose, não
+      # do `.env` — é o commit DESTE build, e num arquivo envelheceria calado
+      # enquanto o código anda. Sem elas, a imagem nasce `desconhecido` e o
+      # `/health` diz isso em voz alta.
+      args:
+        APP_VERSION: ${APP_VERSION:-desconhecido}
+        APP_COMMIT: ${APP_COMMIT:-desconhecido}
     image: cabinet-erp-api:prod
     command: sh -c "node src/core/db/migrar.ts && node src/core/db/runtime.ts"
     environment:

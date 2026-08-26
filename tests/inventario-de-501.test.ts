@@ -154,8 +154,6 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
   InviteEmployee:
     'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
-  ResetEmployeePassword:
-    'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
   ListSupportGrants:
     'herdada do sync:contract da FASE C do G10 (api#163); ciclo de credencial/suporte da web#366. Nao ha modulo NEM TABELA no api -- schema.gerado.ts nao tem grant/support/credential/token -- e a operacao responde 501. Dono: o trilho de acesso.',
   OpenSupportGrant:
@@ -196,6 +194,18 @@ const PENDENTES: Readonly<Record<string, string>> = {
     'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
   ListCashRegisters:
     'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
+  CreateTenant:
+    'herdada do sync:contract da web#374; o CRUD de empresa nao tem rota no api, embora a tabela tenants exista. Dono: o trilho de multiempresa no api.',
+  GetTenant:
+    'herdada do sync:contract da web#374; o CRUD de empresa nao tem rota no api, embora a tabela tenants exista. Dono: o trilho de multiempresa no api.',
+  ListTenants:
+    'herdada do sync:contract da web#374; o CRUD de empresa nao tem rota no api, embora a tabela tenants exista. Dono: o trilho de multiempresa no api.',
+  UpdateTenant:
+    'herdada do sync:contract da web#374; o CRUD de empresa nao tem rota no api, embora a tabela tenants exista. Dono: o trilho de multiempresa no api.',
+  ListEmployeeLinks:
+    'herdada do sync:contract da web#374; a leitura dos vinculos nao tem rota no api, embora employee_company exista. Dono: o trilho de multiempresa no api.',
+  ReschedulePlanItem:
+    'herdada do sync:contract da web#395; e a primeira escrita do planner e nao ha rota para ela no api, embora plan_items exista. Dono: o trilho do planner no api.',
   ListPaymentModes:
     'herdada do sync:contract da FASE C do G10 (api#163); financeiro/caixa do G7. A TABELA existe (fase A do G7); falta o modulo, e a operacao responde 501. Dono: issue #110/#112.',
 }

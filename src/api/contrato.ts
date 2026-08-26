@@ -541,6 +541,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{projectId}/plan/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Proposto. Reagenda UM item do plano — é o que o arraste da barra no gantt grava. `PATCH` e não `PUT` de propósito: a barra carrega data, e só. Um `PUT` a partir dela apagaria `label`, `kind` e `progressPercent`, que o operador não tocou e a barra nem exibe. As duas datas vêm JUNTAS e obrigatórias porque o gesto move as duas: arrastar desloca o intervalo inteiro, e mandar só a ponta que mudou faria o servidor adivinhar a outra. `endsOn` continua INCLUSIVO, como no `PlanItemDto` — a convenção exclusiva do motor do gantt não atravessa a fronteira. **A FASE acompanha:** item reagendado para fora do intervalo da fase que o contém estica essa fase até contê-lo, e a resposta seguinte de `GetProjectPlan` já traz a fase esticada. Recusar o gesto travaria o replanejamento no lugar onde ele mais acontece; deixar a fase curta desenharia uma barra-resumo menor que os próprios filhos. */
+        patch: operations["ReschedulePlanItem"];
+        trace?: never;
+    };
     "/api/employees": {
         parameters: {
             query?: never;
@@ -1036,6 +1053,72 @@ export interface paths {
          *     **Não há `DELETE`.** Vale o padrão de cadastro do produto: desativação lógica por `active: false`. Papel apagado deixaria vínculo apontando para o nada, e "quem podia o quê em março" ficaria sem resposta. Papel inativo some da escolha do vínculo e continua legível no que já foi atribuído.
          */
         put: operations["UpdateRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. As EMPRESAS do grupo — a organização inteira, não só aquelas em que quem pede tem vínculo.
+         *
+         *     É o par de `GET /auth/tenants` visto do outro lado: lá a lista é "onde EU entro" e serve o seletor de empresa ativa; aqui é "quais empresas existem" e serve quem administra o grupo. Confundir as duas faria a empresa recém-criada — em que ninguém ainda tem vínculo — desaparecer da tela que a criou.
+         *
+         *     O recorte é a ORGANIZAÇÃO, como em `/api/roles` e `/api/employees`. Não há 409 por empresa ativa: administrar o grupo é anterior a estar dentro de uma das empresas dele, e exigir empresa ativa aqui trancaria para fora exatamente quem precisa criar a primeira.
+         *
+         *     `sortBy` aceita `code`, `name` e `active`. `q` busca por `code` e `name`.
+         */
+        get: operations["ListTenants"];
+        put?: never;
+        /**
+         * @description Proposto. Cria uma empresa na organização de quem pede. `organizationId` NÃO entra no corpo: ele sai da sessão, e uma empresa que declarasse a própria organização seria o caminho para plantar linha no grupo de outro.
+         *
+         *     `code` repetido é 409 `about:blank` — a tela não tem saída própria a oferecer, quem criou corrige o código ali mesmo. **O código é único no sistema, não só na organização**, porque é ele que aparece no documento e em conversa ("a 01 faturou") e dois significados para o mesmo número é o que uma chave humana não pode ter.
+         *
+         *     **A empresa nasce SEM TIMBRE, e sem CNPJ.** Quem grava os dois é `PUT /api/company-letterhead`, depois de a empresa nova estar ATIVA — ver a nota de `TenantWriteRequest`.
+         *
+         *     A empresa nasce **sem vínculo nenhum**, inclusive o de quem a criou. É deliberado e é o que separa criar de entrar: quem administra o grupo nem sempre opera dentro dele, e vincular sozinho faria toda empresa nova aparecer no seletor de quem só queria cadastrá-la. O vínculo entra por `/api/employees/{id}/link`, com a empresa nova ATIVA.
+         */
+        post: operations["CreateTenant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tenants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. A empresa com os RECURSOS contratados — o corpo que abre o formulário de alteração.
+         *
+         *     **O TIMBRE não está aqui**, e a ausência é a decisão: quem o publica é `GET /api/company-letterhead`, singleton da empresa ATIVA. Razão social, Inscrição Estadual, endereço, fone e e-mail moram nas mesmas colunas de `tenants`, e publicá-las nos dois lugares deixaria duas rotas gravando o mesmo cabeçalho — com a diferença de que esta aceita um `id` do cliente, que é exatamente o que aquela recusa: `tenants` é tabela GLOBAL, sem política de RLS nenhuma, então quem recorta é a borda ao escolher o id.
+         */
+        get: operations["GetTenant"];
+        /**
+         * @description Proposto. Substitui a empresa INTEIRA — campo omitido vira `null`, como em todo PUT deste contrato. `features` que vier é o conjunto FINAL: tirar um recurso precisa ter efeito, e corpo que só soma nunca desliga nada.
+         *
+         *     **O timbre não se altera por aqui** — ver `GetTenant`. Esta operação mexe na IDENTIDADE da empresa (código, nome fantasia, o que ela opera, se está ativa); o cabeçalho do impresso é `PUT /api/company-letterhead`.
+         *
+         *     **Mexer em `features` muda o que a empresa VÊ.** Elas comandam a navegação (`VinculoDeEmpresa.features`), então desligar `suppliers` some com a tela de Fornecedores para todo mundo daquela empresa no próximo carregamento. Não é destrutivo — nenhum dado é apagado e religar traz tudo de volta —, mas é a única alteração desta tela cujo efeito aparece na barra lateral de outra pessoa.
+         *
+         *     **Não há `DELETE`.** Vale o padrão de cadastro: desativação lógica por `active: false`. Empresa apagada deixaria orçamento, pedido e estoque apontando para o nada, e o recorte por empresa é a garantia de isolamento inteira deste sistema — a linha que o define não pode sumir. Empresa inativa sai do seletor de empresa ativa e continua legível em tudo o que já gravou.
+         *
+         *     `code` repetido é 409.
+         */
+        put: operations["UpdateTenant"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3153,6 +3236,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/employees/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Proposto. Os vínculos desta pessoa em TODAS as empresas do grupo — o que `POST`/`PUT /api/employees/{id}/link` escrevem uma empresa por vez.
+         *
+         *     É a mesma consulta de `GET /auth/tenants`, apontada para outra pessoa: quem administra o grupo precisa ver "em quais empresas o João entra, e como" sem trocar de empresa ativa cinco vezes para descobrir.
+         *
+         *     **Ler é do grupo, escrever continua sendo da empresa.** Este caminho atravessa as empresas porque o recorte dele é a ORGANIZAÇÃO, como em `/api/roles` e `/api/employees`. A ESCRITA não atravessa, e é decisão, não esquecimento: o vínculo é a linha que diz o que a pessoa pode fazer NAQUELA empresa, e gravá-lo de fora dela seria decidir o poder de uma empresa a partir da autorização obtida noutra. Quem quer mudar o vínculo da empresa B ativa a empresa B (`PUT /auth/active-tenant`) e usa `/link` — a tela oferece o gesto na própria linha.
+         *
+         *     Devolve `[]` para pessoa sem vínculo nenhum, que é o estado de quem foi criado e ainda não entrou em empresa alguma. `404` é reservado para a PESSOA que não existe: lista vazia e pessoa inexistente são coisas diferentes e a tela reage diferente às duas.
+         */
+        get: operations["ListEmployeeLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/employees/{id}/reset-password": {
         parameters: {
             query?: never;
@@ -4420,6 +4528,16 @@ export interface components {
             /** Format: date */
             endsOn: string;
             items: components["schemas"]["PlanItemDto"][];
+        };
+        /** @description Proposto. O novo intervalo de um item do plano. Só datas: reagendar não renomeia nem mexe em progresso, e campo que o gesto não produz não entra no corpo que ele manda. */
+        PlanItemRescheduleRequest: {
+            /** Format: date */
+            startsOn: string;
+            /**
+             * Format: date
+             * @description Previsão de término, INCLUSIVA — o mesmo dia que `PlanItemDto.endsOn`. Item de um dia só chega aqui com `startsOn` igual a `endsOn`, nunca com o dia seguinte.
+             */
+            endsOn: string;
         };
         /** @description Proposto. O plano inteiro de um projeto. */
         ProjectPlanDto: {
@@ -6457,6 +6575,84 @@ export interface components {
             rows: components["schemas"]["RoleDto"][];
             /** Format: int32 */
             total: number;
+        };
+        /** @description Proposto. A LINHA da listagem de empresas — o que a tabela desenha, sem o timbre. */
+        TenantDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description O código humano da empresa (`01`, `02`), único no sistema. É o que aparece no documento e em conversa; por isso é ele, e não o uuid, que a listagem mostra e ordena. */
+            code: string;
+            /** @description O nome FANTASIA — `empresa.EMPRESA` do legado. Não é a razão social: quem imprime é `legalName`, e sobrescrever um com o outro apagaria o que distingue os dois. */
+            name: string;
+            /**
+             * @description Sem máscara, 14 posições, alfanumérico (regra da Receita desde 31/07/2026). `null` na empresa que ainda não tem inscrição.
+             *
+             *     **Só de leitura por aqui**: quem grava o CNPJ é `PUT /api/company-letterhead`, junto com o resto do timbre. Ele aparece na linha porque é como se confere de qual empresa se está falando — ler não é autoridade.
+             */
+            readonly cnpj?: string | null;
+            /** @description Desativação lógica: empresa aposentada sai do seletor de empresa ativa e continua legível em tudo o que já gravou. É o que substitui o `DELETE` que este recurso não publica. */
+            active: boolean;
+        };
+        /**
+         * @description Proposto. A empresa com os RECURSOS contratados — o corpo que abre o formulário de alteração.
+         *
+         *     **Sem o TIMBRE**, e a ausência é deliberada: razão social, Inscrição Estadual, endereço, fone e e-mail são de `CompanyLetterheadDto`, singleton da empresa ATIVA. As colunas são as mesmas em `tenants`, e publicá-las nos dois lugares deixaria duas rotas gravando o mesmo cabeçalho — esta com um `id` vindo do cliente, que é justamente o que a outra recusa por `tenants` não ter política de RLS.
+         */
+        TenantDetailDto: {
+            /** Format: uuid */
+            id: string;
+            /** @description Código humano, único no sistema. */
+            code: string;
+            /** @description Nome fantasia — o rótulo que o seletor de empresa e a barra imprimem. NÃO é a razão social: quem imprime no cabeçalho é `CompanyLetterheadDto.legalName`, e sobrescrever um com o outro apagaria o que distingue os dois. */
+            name: string;
+            /** @description Sem máscara, 14 posições, alfanumérico. **Só de leitura** — quem o grava é `PUT /api/company-letterhead`. */
+            readonly cnpj?: string | null;
+            /** @description Desativação lógica. */
+            active: boolean;
+            /** @description Recursos CONTRATADOS pela empresa — o que ela opera, não o que o usuário pode fazer nela (isso é o papel do vínculo). Mesmo conjunto fechado de `VinculoDeEmpresa.features`, e é ele que comanda a navegação. Sempre presente: empresa sem recurso opcional devolve `[]`, nunca omite o campo. */
+            features: ("suppliers" | "professionals" | "employees")[];
+        };
+        /**
+         * @description Proposto. Corpo de criação e de alteração da empresa — a IDENTIDADE dela, não o timbre.
+         *
+         *     `id` e `organizationId` ficam de fora porque a identidade e o grupo são do servidor: empresa que declarasse a própria organização seria linha plantada no grupo de outro.
+         *
+         *     **`cnpj`, razão social, Inscrição Estadual, endereço, fone e e-mail também ficam de fora, e é o ponto.** Eles são o timbre, e o timbre tem dono: `PUT /api/company-letterhead`, que grava o da empresa ATIVA e não aceita id do cliente — `tenants` não tem RLS, então um `id` no caminho de escrita de timbre seria o cliente escolhendo de quem grava. A empresa nova nasce sem cabeçalho e o ganha quando alguém a ativa, que é o mesmo caminho pelo qual ela ganha vínculo.
+         */
+        TenantWriteRequest: {
+            /** @description Único no sistema; repetido é 409. Até 20 caracteres. */
+            code: string;
+            /** @description Nome fantasia. Obrigatório — é por ele que a empresa aparece no seletor. */
+            name: string;
+            /** @description Desativação lógica; `false` tira a empresa do seletor de empresa ativa. */
+            active: boolean;
+            /** @description Conjunto FINAL de recursos — substitui o que havia, não acrescenta. Valor fora do conjunto fechado é 400 `urn:cabinet:erro:campos-invalidos`, com `fields[]` em `features`. */
+            features: ("suppliers" | "professionals" | "employees")[];
+        };
+        PagedResultOfTenantDto: {
+            rows: components["schemas"]["TenantDto"][];
+            /** Format: int32 */
+            total: number;
+        };
+        /**
+         * @description Proposto. UM vínculo de uma pessoa com uma empresa do grupo — a linha de `employee_company` vista pela tela de administração.
+         *
+         *     Traz `tenantName` e `roleName` junto dos ids porque quem lê isto está olhando uma lista de empresas e precisa dos nomes; buscar cada um por id daria um pedido por linha para escrever o que o servidor já tinha em mãos.
+         */
+        EmployeeTenantLinkDto: {
+            /** Format: uuid */
+            tenantId: string;
+            /** @description Nome fantasia da empresa, como em `TenantDto.name`. */
+            tenantName: string;
+            /**
+             * Format: uuid
+             * @description O papel NESTA empresa — `RoleDto.id`. `null` é vínculo herdado de antes de o papel existir, e a tela o mostra como pendente em vez de inventar um.
+             */
+            roleId?: string | null;
+            /** @description Nome do papel, para a tela não ter de casar id com a listagem de papéis. */
+            roleName?: string | null;
+            /** @description Vínculo desativado: a pessoa não entra nesta empresa, e a linha continua visível para dizer que já entrou. */
+            active: boolean;
         };
         /** @description Proposto. Uma PARCELA da condição — `Forma_Pagamento_Parcela` do legado, PK `(Fpg_codigo, Fpp_parcela)`. Não tem id: a identidade dela é o par condição + `number`, e é por isso que ela viaja embutida (ver `ListPaymentTerms`). */
         PaymentTermInstallmentDto: {
@@ -12190,6 +12386,62 @@ export interface operations {
             };
         };
     };
+    ReschedulePlanItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanItemRescheduleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanItemDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListEmployees: {
         parameters: {
             query?: {
@@ -14121,6 +14373,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoleDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListTenants: {
+        parameters: {
+            query?: {
+                /** @description Busca por código ou nome fantasia da empresa. */
+                q?: string;
+                /** @description Whitelist: `code`, `name`, `active`. Campo fora dela é 400. */
+                sortBy?: string;
+                sortDesc?: boolean;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfTenantDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+        };
+    };
+    CreateTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDetailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDetailDto"];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    UpdateTenant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDetailDto"];
                 };
             };
             /** @description Bad Request */
@@ -19253,6 +19676,39 @@ export interface operations {
             };
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["SemPermissao"];
+        };
+    };
+    ListEmployeeLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeTenantLinkDto"][];
+                };
+            };
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["SemPermissao"];
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
         };
     };
     ResetEmployeePassword: {

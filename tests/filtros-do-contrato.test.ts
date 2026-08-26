@@ -390,6 +390,10 @@ const SEM_HANDLER_AINDA: readonly string[] = [
   'ListBankAccounts',
   'ListCashRegisters',
   'ListPaymentModes',
+  // MULTIEMPRESA (`web#374`), herdada pelo `sync:contract` desta PR: `sortBy`
+  // declarado, rota nenhuma no api. A sonda não distingue "recusou certo" de
+  // "não existe" dentro de um 501, e por isso a lista existe.
+  'ListTenants',
 ]
 
 /**
@@ -657,7 +661,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       // Todas respondem 501 e estão em `SEM_HANDLER_AINDA`. **A contagem sobe
       // porque elas DECLARAM `sortBy`**, não porque o servidor as sirva — é
       // exatamente a distinção que este número existe para não deixar passar.
-    ).toBe(54)
+    ).toBe(55)
 
     // IGUALDADE, e não piso: mudou quem declara, alguém confere campo a campo
     // contra o `MapaDeCampos` e atualiza esta lista no MESMO commit. Um piso
@@ -739,6 +743,7 @@ describe('6. a whitelist do `sortBy` — a irmã que faltava', () => {
       'ListSupportGrantAudit',
       'ListSupportGrants',
       'ListTechnicalReserves',
+      'ListTenants',
       'ListWorks',
     ])
   })

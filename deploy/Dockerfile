@@ -37,6 +37,20 @@ COPY src ./src
 COPY contracts ./contracts
 COPY migrations ./migrations
 
+# O CARIMBO — quem está no ar, respondido por `/health` (contrato `web#365`).
+#
+# O handler já lia `APP_VERSION`/`APP_COMMIT` (api#245); o que faltava era
+# alguém as DEFINIR. Sem estas quatro linhas a imagem de produção nasce sem
+# carimbo e o `/health` responde `desconhecido` para sempre — a resposta certa
+# para uma imagem mal construída, dada por todas.
+#
+# Fica no FIM de propósito: `ENV` invalida toda camada seguinte, e o carimbo muda
+# a cada commit. Aqui em cima ele refaria o `pnpm install` a cada build.
+ARG APP_VERSION=desconhecido
+ARG APP_COMMIT=desconhecido
+ENV APP_VERSION=${APP_VERSION} \
+    APP_COMMIT=${APP_COMMIT}
+
 USER node
 EXPOSE 3000
 CMD ["node", "src/main.ts"]
