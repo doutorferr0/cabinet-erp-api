@@ -14,12 +14,11 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import path from 'node:path'
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql'
-import { Client, Pool, type PoolClient } from 'pg'
+import { Pool, type PoolClient } from 'pg'
 import { protegerSenha } from '../../src/core/auth/senha.ts'
 import { migrar } from '../../src/core/db/migrar.ts'
+import { prepararBanco } from '../../src/core/db/preparar.ts'
 import { garantirUsuarioRuntime } from '../../src/core/db/runtime.ts'
 import { comEmpresa } from '../../src/core/tenancy/contexto.ts'
 import { TABELAS_POR_EMPRESA } from '../../src/core/tenancy/tabelas.ts'
@@ -234,18 +233,15 @@ async function subirBancoComMigracoes(sabotagem: Sabotagem, ateVersao?: string):
   }
 }
 
+/**
+ * O bootstrap de superusuário vem de `src/core/db/preparar.ts`, e não de uma
+ * cópia daqui: é o mesmo passo que `pnpm db:prepare` aplica no CI e que o
+ * `initdb` do compose aplica em desenvolvimento. Três leituras do mesmo `.sql`
+ * podiam divergir uma de cada vez, e a que divergisse seria a que sobe o banco
+ * onde a bateria de isolamento roda.
+ */
 async function comoSuperusuario(uri: string): Promise<void> {
-  const bootstrap = await readFile(
-    path.resolve(import.meta.dirname, '../../scripts/preparar-banco.sql'),
-    'utf8',
-  )
-  const cliente = new Client({ connectionString: uri })
-  await cliente.connect()
-  try {
-    await cliente.query(bootstrap)
-  } finally {
-    await cliente.end()
-  }
+  await prepararBanco(uri)
 }
 
 async function aplicarSabotagem(dono: Pool, sabotagem: Sabotagem): Promise<void> {
