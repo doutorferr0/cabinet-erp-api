@@ -21,6 +21,31 @@
  * reescrito: um parceiro que já tem código nesta empresa é o desta linha, e
  * mexer no documento dele seria a reescrita que este ETL promete não fazer.
  *
+ * ## O `code` é um espaço de nomes SÓ, e a primeira porta tem de dizer o PAPEL
+ *
+ * Acrescentado pela fase 4 (fornecedor e profissional), e o motivo é que ela
+ * tornou o defeito alcançável — enquanto só havia cliente, ele não existia.
+ *
+ * O legado tem TRÊS numerações independentes: `Cli_Codigo`, `For_codigo` e
+ * `Ind_codigo`. O cliente 1, o fornecedor 1 e o profissional 1 são três pessoas
+ * diferentes, e as três disputam a mesma coluna `partner_tenant.code`.
+ *
+ * Medido contra Postgres real com as 59 migrações, carregando cliente →
+ * fornecedor → profissional e repetindo a rodada: a SEGUNDA execução do cliente
+ * casava o `Cli_Codigo` com o vínculo de um FORNECEDOR de mesmo número e lhe dava
+ * `is_customer`. Dois fornecedores viraram clientes por repetir a carga —
+ * `partners` não crescia, nada dava erro, e a listagem de clientes passava a
+ * mostrar gente que nunca comprou.
+ *
+ * `AND pp.is_customer` fecha a porta. Ele não muda nada na primeira execução (não
+ * há outro papel ainda) e não muda nada quando só cliente é carregado — que é a
+ * razão de o defeito ter passado despercebido até aqui. `ix_partner_tenant_code`
+ * é NÃO-ÚNICO, o `code` só serve de filtro e busca, e a listagem já recorta por
+ * `role`: dois parceiros com `code = '1'`, um cliente e um fornecedor, é
+ * exatamente o que a operação quer dizer.
+ *
+ * A segunda porta continua larga: DOCUMENTO é identidade e não tem papel.
+ *
  * ## `cli_situacao` é o `Ativo` do VÍNCULO, não o do cadastro
  *
  * `partners` e `partner_tenant` têm cada um a sua coluna `active`, e a migração
@@ -134,7 +159,10 @@ function bloco(parceiro: ParceiroTraduzido): string {
   const porVinculo = [
     '  SELECT pt.partner_id AS id, 0 AS ordem',
     '  FROM partner_tenant pt',
+    '  JOIN partners pp ON pp.id = pt.partner_id',
     `  WHERE pt.tenant_id = ${EMPRESA} AND pt.code = ${texto(parceiro.codigo)}`,
+    // Ver "O `code` é um espaço de nomes SÓ" no cabeçalho.
+    '    AND pp.is_customer',
   ]
   const porDocumento = parceiro.documento
     ? [
@@ -150,7 +178,9 @@ function bloco(parceiro: ParceiroTraduzido): string {
       'WITH existente AS (',
       ...porVinculo,
       ...porDocumento,
-      '  ORDER BY ordem',
+      // `id` desempata: sem critério estável, a escolha entre duas linhas de mesmo
+      // `code` mudaria entre execuções — idempotência quebrada por ordenação.
+      '  ORDER BY ordem, id',
       '  LIMIT 1',
       '), novo AS (',
       `  INSERT INTO partners (${colunas.join(', ')}, is_customer)`,
