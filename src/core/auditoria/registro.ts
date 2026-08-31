@@ -154,6 +154,17 @@ export async function gravarRastros(
       method: req.method,
       path: url,
       status,
+      // A PONTE entre a tabela e o log. `audit_log` guarda o que mudou e quem
+      // mudou, para sempre; o log guarda o que aconteceu em volta — a duração,
+      // o erro anterior, a rota que o mesmo operador chamou antes —, e ele
+      // expira na rotação. Sem esta linha as duas metades existem e não se
+      // encontram: dá para achar a mutação e não dá para achar o pedido que a
+      // fez, nem o contrário.
+      //
+      // É IDENTIFICADOR, não conteúdo de campo — o que a regra desta tabela
+      // permite. Ele nasce no servidor (`observabilidade/identificador.ts`) e
+      // não vem do cliente, então nada escrito por terceiro entra aqui.
+      requestId: req.id,
       // A marca do improviso viaja no rastro, não só no nome da tabela: quem
       // varrer o log procurando o que ficou sem linha em `ENTIDADES` acha por
       // igualdade, sem depender de reconhecer o `?` do prefixo.
