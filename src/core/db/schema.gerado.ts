@@ -764,7 +764,7 @@ export const cfop = pgTable(
   'cfop',
   {
     code: varchar({ length: 4 }).primaryKey().notNull(),
-    description: varchar({ length: 300 }).notNull(),
+    description: varchar({ length: 400 }).notNull(),
     direction: varchar({ length: 3 }).notNull(),
     scope: varchar({ length: 10 }).notNull(),
     active: boolean().default(true).notNull(),
