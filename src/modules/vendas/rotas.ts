@@ -56,7 +56,6 @@ import {
   conflito,
   type ErroDeCampo,
   naoEncontrado,
-  naoImplementado,
   TIPO,
 } from '../../core/http/problema.ts'
 import type { PedidoDeLista } from '../../core/listagem/consulta.ts'
@@ -74,6 +73,18 @@ import {
   conferirEspeciais,
   type VendaParaConferir,
 } from '../orcamento/especiais.ts'
+import {
+  apagarGrupos,
+  conferirGrupos,
+  copiarGrupos,
+  type GrupoDoCorpo,
+  type GrupoParaGravar,
+  gravarGrupos,
+  gruposDe,
+  type LinhaDeGrupo,
+  paraDtoDeGrupo,
+  resolverGrupos,
+} from '../orcamento/grupos.ts'
 // A aba Serviços é do ORÇAMENTO e o pedido a importa, pela mesma razão do
 // cálculo: os sub-DTOs do contrato são idênticos e a herança do percentual do
 // eletricista é a mesma regra. Ver o cabeçalho de `../orcamento/servicos.ts`.
@@ -132,6 +143,11 @@ type ItemDoCorpo = {
   supplierCode?: string | null
   supplierDescription?: string | null
   productGroup?: string | null
+  /**
+   * O grupo de produto da linha, por ID — é por ele que a linha entra numa linha
+   * de `groupDiscounts`. `productGroup` é NOME congelado, e nome nunca foi chave.
+   */
+  productGroupId?: string | null
   pieceType?: string | null
 }
 
@@ -149,9 +165,9 @@ type CorpoDeEscrita = {
   closedAt?: string | null
   salespersonId?: string | null
   professionalId?: string | null
-  discountMode?: ModoDeDesconto | 'group'
+  discountMode?: ModoDeDesconto
   discountPercent?: number
-  groupDiscounts?: unknown[]
+  groupDiscounts?: GrupoDoCorpo[]
   /** A condição de pagamento. Só o id viaja — o plano é do SERVIDOR. */
   paymentTermId?: string | null
   environments?: AmbienteDoCorpo[]
@@ -183,6 +199,8 @@ type Documento = {
   ambientes: Array<{ code: string; name: string; order: number }>
   itens: Array<{ bruto: ItemDoCorpo; totalCents: bigint }>
   servicos: ServicoParaGravar[]
+  /** As linhas de `groupDiscounts` com os valores do servidor. Vazia fora do modo `group`. */
+  grupos: GrupoParaGravar[]
 }
 
 export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
@@ -280,6 +298,10 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
       // substitui itens e ambientes junto, e casamento parcial ressuscitaria a
       // linha que o operador apagou na tela.
       await cliente.query('DELETE FROM order_items WHERE order_id = $1', [id])
+      // O carimbo do desconto por grupo some junto: ele é DERIVADO das linhas, e
+      // preservá-lo entre dois `PUT` deixaria o rodapé somando grupos que o
+      // documento não tem mais.
+      await apagarGrupos(cliente, 'order', id)
       // A aba Serviços some ANTES dos ambientes: a FK do ambiente é
       // `ON DELETE SET NULL`, e a outra ordem desligaria em silêncio o vínculo
       // de linhas que estão prestes a sumir de qualquer jeito.
@@ -567,8 +589,8 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
                                     description, finish, size, quantity, unit,
                                     unit_price_cents, discount_percent,
                                     supplier_id, supplier_name, supplier_code, supplier_description,
-                                    product_group, piece_type, total_cents)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+                                    product_group, product_group_id, piece_type, total_cents)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
           [
             empresa,
             id,
@@ -587,6 +609,7 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
             item.supplier_code,
             item.supplier_description,
             item.product_group,
+            item.product_group_id,
             item.piece_type,
             item.total_cents,
           ],
@@ -617,6 +640,12 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
            FROM quote_service_items WHERE quote_id = $3`,
         [empresa, id, quoteId],
       )
+      // O DESCONTO POR GRUPO viaja igual, e COPIADO: os valores são os que a
+      // emissão do orçamento carimbou. Recalcular contra as linhas do pedido
+      // daria o mesmo número hoje e outro no dia em que o teto mudasse — e o
+      // pedido sairia diferente do que o cliente aprovou por causa de um clique
+      // de conversão.
+      await copiarGrupos(cliente, 'quote', 'order', quoteId, id)
       // `convert` e não `create`, e o orçamento de origem no rastro: a pergunta
       // que este log responde é "de onde veio este pedido", e ela não tem
       // resposta se o registro disser só que um pedido nasceu. `quoteId` é
@@ -636,7 +665,13 @@ export function rotasDeVendas(): Record<string, RouteHandlerMethod> {
  * a linha errada na tela.
  */
 function comoVenda(documento: Documento): VendaParaConferir {
-  return { discountPercent: documento.discountPercent, itens: documento.itens.map((i) => i.bruto) }
+  return {
+    discountPercent: documento.discountPercent,
+    itens: documento.itens.map((i) => i.bruto),
+    // O teto vale nos TRÊS lugares onde o desconto pode estar — ver
+    // `../orcamento/especiais.ts`.
+    groupDiscounts: documento.grupos,
+  }
 }
 
 // --- leitura ------------------------------------------------------------------
@@ -644,14 +679,15 @@ function comoVenda(documento: Documento): VendaParaConferir {
 async function documentoInteiro(cliente: PoolClient, id: string): Promise<Record<string, unknown>> {
   const cabecalho = await porId(cliente, id)
   if (cabecalho === undefined) throw naoEncontrado('Pedido não encontrado.')
-  const [ambientes, itens, servicos, plano] = await Promise.all([
+  const [ambientes, itens, servicos, grupos, plano] = await Promise.all([
     ambientesDe(cliente, id),
     itensDe(cliente, id),
     servicosDe(cliente, 'order', id),
+    gruposDe(cliente, 'order', id),
     planoDe(cliente, 'order', id),
   ])
   return {
-    ...paraDtoDoDocumento(cabecalho, ambientes, itens, servicos),
+    ...paraDtoDoDocumento(cabecalho, ambientes, itens, servicos, grupos),
     ...blocoNoDto(cabecalho, plano),
   }
 }
@@ -687,9 +723,6 @@ async function exigirEstadoPara(
  * o caminho no CORPO (`items.3.quantity`), que é o que a tela sabe achar.
  */
 async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Documento> {
-  if (corpo.discountMode === 'group' || (corpo.groupDiscounts?.length ?? 0) > 0) {
-    throw naoImplementado('desconto por grupo')
-  }
   const erros: ErroDeCampo[] = []
   // Ausente é `sale`, que é o que todo pedido de hoje é. O contrato declara o
   // campo nulável por isso — e não porque exista um terceiro tipo.
@@ -705,17 +738,24 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   if (tipo === 'sale' && prazo !== null) {
     erros.push({ path: 'demoDueDate', message: 'Prazo de retorno só existe em demonstração.' })
   }
-  const modo: ModoDeDesconto = corpo.discountMode === 'general' ? 'general' : 'product'
+  const modo: ModoDeDesconto =
+    corpo.discountMode === 'general' || corpo.discountMode === 'group'
+      ? corpo.discountMode
+      : 'product'
   const descontoGeral = BigInt(corpo.discountPercent ?? 0)
 
   // O contrato é explícito: `discountPercent` do documento é "zero quando o modo
   // é `product`". No modo geral, o inverso — desconto de item somado ao geral
   // seria desconto composto, e 10% + 10% dá 19%, número que ninguém explica ao
-  // cliente. Recusa em voz alta, nos dois sentidos.
-  if (modo === 'product' && descontoGeral !== 0n) {
+  // cliente. Recusa em voz alta, nos dois sentidos. No modo `group`, os DOIS
+  // ficam em zero: quem desconta é a linha de grupo.
+  if (modo !== 'general' && descontoGeral !== 0n) {
     erros.push({
       path: 'discountPercent',
-      message: 'No modo `product` o desconto geral tem de ser zero — quem desconta é a linha.',
+      message:
+        modo === 'group'
+          ? 'No modo `group` o desconto geral tem de ser zero — quem desconta é o grupo.'
+          : 'No modo `product` o desconto geral tem de ser zero — quem desconta é a linha.',
     })
   }
   // O TETO não é conferido aqui desde a fase 1 das permissões especiais: passar
@@ -730,6 +770,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
   const codigos = new Set(ambientes.map((a) => a.code))
   const itens = conferirItens(corpo.items ?? [], modo, codigos, erros)
   const servicos = conferirServicos(corpo.serviceItems ?? [], modo, codigos, erros)
+  const grupos = await conferirGrupos(cliente, corpo.groupDiscounts ?? [], modo, erros)
 
   const doCadastro = await percentuaisDoCadastro(cliente, servicos.brutos, erros)
   const nomeDoCliente = await conferirCliente(cliente, corpo.customerId, erros)
@@ -746,6 +787,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
     [...itens.paraCalculo, ...servicos.paraCalculo],
     modo,
     descontoGeral,
+    grupos.paraCalculo,
   )
   const totaisDeServico = totais.itensCents.slice(itens.paraCalculo.length)
   return {
@@ -773,6 +815,7 @@ async function conferir(cliente: PoolClient, corpo: CorpoDeEscrita): Promise<Doc
       totalCents: totais.itensCents[i] as bigint,
     })),
     servicos: resolverServicos(servicos.brutos, totaisDeServico, doCadastro),
+    grupos: resolverGrupos(totais.grupos, grupos),
   }
 }
 
@@ -845,10 +888,13 @@ function conferirItens(
     if (desconto < 0n || desconto > DESCONTO_TOTAL) {
       erros.push({ path: onde('discountPercent'), message: 'Desconto vai de 0 a 100%.' })
       valido = false
-    } else if (modo === 'general' && desconto !== 0n) {
+    } else if (modo !== 'product' && desconto !== 0n) {
       erros.push({
         path: onde('discountPercent'),
-        message: 'No modo `general` o desconto é um só, do documento — a linha vai com zero.',
+        message:
+          modo === 'group'
+            ? 'No modo `group` quem desconta é o grupo — a linha vai com zero.'
+            : 'No modo `general` o desconto é um só, do documento — a linha vai com zero.',
       })
       valido = false
     }
@@ -875,6 +921,7 @@ function conferirItens(
       quantidadeMilesimos: milesimos as bigint,
       precoUnitarioCents: preco,
       descontoDoItem: desconto,
+      productGroupId: item.productGroupId ?? null,
     })
   })
 
@@ -1040,8 +1087,8 @@ async function gravarCorpo(
                                 description, finish, size, quantity, unit,
                                 unit_price_cents, discount_percent,
                                 supplier_id, supplier_name, supplier_code, supplier_description,
-                                product_group, piece_type, total_cents)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+                                product_group, product_group_id, piece_type, total_cents)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
       [
         empresa,
         orderId,
@@ -1060,6 +1107,7 @@ async function gravarCorpo(
         bruto.supplierCode ?? null,
         bruto.supplierDescription ?? null,
         bruto.productGroup ?? null,
+        bruto.productGroupId ?? null,
         bruto.pieceType ?? null,
         totalCents.toString(),
       ],
@@ -1067,6 +1115,7 @@ async function gravarCorpo(
   }
   // A aba Serviços por ÚLTIMO: a linha aponta para o ambiente deste documento.
   await gravarServicos(cliente, 'order', empresa, orderId, doc.servicos)
+  await gravarGrupos(cliente, 'order', empresa, orderId, doc.grupos)
 }
 
 // --- saída --------------------------------------------------------------------
@@ -1103,6 +1152,7 @@ function paraDtoDoDocumento(
   ambientes: LinhaDeAmbiente[],
   itens: LinhaDeItem[],
   servicos: Awaited<ReturnType<typeof servicosDe>>,
+  grupos: LinhaDeGrupo[],
 ): Record<string, unknown> {
   return {
     ...paraDtoDaGrade(cabecalho),
@@ -1126,6 +1176,10 @@ function paraDtoDoDocumento(
     // A aba Serviços, obrigatória no detalhe: vem sempre, vazia quando o
     // documento não tem linha nenhuma. Era `[]` fixo até a issue #101 fechar.
     serviceItems: servicos.map(paraDtoDeServico),
+    // **Vazia quando o modo não é `group`, e nunca ausente** — o contrato diz,
+    // com essas palavras, que ausente e vazia leem igual na tela e diferente na
+    // conta.
+    groupDiscounts: grupos.map(paraDtoDeGrupo),
     environments: ambientes.map((a) => ({ code: a.code, name: a.name, order: a.sort_order })),
     items: itens.map((item) => ({
       lineNumber: item.line_number,
@@ -1144,6 +1198,7 @@ function paraDtoDoDocumento(
       supplierCode: item.supplier_code,
       supplierDescription: item.supplier_description,
       productGroup: item.product_group,
+      productGroupId: item.product_group_id,
       pieceType: item.piece_type,
       totalCents: Number(item.total_cents),
       // O progresso físico (G4). `numeric` chega em string; o contrato quer

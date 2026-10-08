@@ -2743,6 +2743,132 @@ export const product_tenant = pgTable(
   ],
 )
 
+export const quote_group_discounts = pgTable(
+  'quote_group_discounts',
+  {
+    tenant_id: uuid().notNull(),
+    quote_id: uuid().notNull(),
+    product_group_id: uuid().notNull(),
+    product_group_name: varchar({ length: 160 }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    subtotal_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    discount_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_quote_group_discounts_grupo').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.product_group_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'quote_group_discounts_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'quote_group_discounts_product_group_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.quote_id],
+      foreignColumns: [quotes.id, quotes.tenant_id],
+      name: 'fk_quote_group_discounts_quote',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.quote_id, table.product_group_id],
+      name: 'pk_quote_group_discounts',
+    }),
+    pgPolicy('quote_group_discounts_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('quote_group_discounts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('quote_group_discounts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('quote_group_discounts_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check(
+      'ck_quote_group_discounts_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_quote_group_discounts_subtotal_nao_negativo', sql`subtotal_cents >= 0`),
+    check('ck_quote_group_discounts_desconto_nao_negativo', sql`discount_cents >= 0`),
+    check('ck_quote_group_discounts_total_nao_negativo', sql`total_cents >= 0`),
+    check('ck_quote_group_discounts_fecha', sql`subtotal_cents = (total_cents + discount_cents)`),
+    check('ck_quote_group_discounts_quantidade_nao_negativa', sql`quantity >= (0)::numeric`),
+  ],
+)
+
+export const order_group_discounts = pgTable(
+  'order_group_discounts',
+  {
+    tenant_id: uuid().notNull(),
+    order_id: uuid().notNull(),
+    product_group_id: uuid().notNull(),
+    product_group_name: varchar({ length: 160 }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    subtotal_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    discount_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    quantity: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('ix_order_group_discounts_grupo').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.product_group_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_group_discounts_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'order_group_discounts_product_group_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_order_group_discounts_order',
+    }).onDelete('cascade'),
+    primaryKey({
+      columns: [table.tenant_id, table.order_id, table.product_group_id],
+      name: 'pk_order_group_discounts',
+    }),
+    pgPolicy('order_group_discounts_del', {
+      as: 'permissive',
+      for: 'delete',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_group_discounts_sel', { as: 'permissive', for: 'select', to: ['public'] }),
+    pgPolicy('order_group_discounts_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_group_discounts_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    check(
+      'ck_order_group_discounts_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_order_group_discounts_subtotal_nao_negativo', sql`subtotal_cents >= 0`),
+    check('ck_order_group_discounts_desconto_nao_negativo', sql`discount_cents >= 0`),
+    check('ck_order_group_discounts_total_nao_negativo', sql`total_cents >= 0`),
+    check('ck_order_group_discounts_fecha', sql`subtotal_cents = (total_cents + discount_cents)`),
+    check('ck_order_group_discounts_quantidade_nao_negativa', sql`quantity >= (0)::numeric`),
+  ],
+)
+
 export const plan_items = pgTable(
   'plan_items',
   {
@@ -5039,98 +5165,6 @@ export const financial_titles = pgTable(
   ],
 )
 
-export const quote_items = pgTable(
-  'quote_items',
-  {
-    tenant_id: uuid().notNull(),
-    quote_id: uuid().notNull(),
-    line_number: integer().notNull(),
-    environment_code: uuid(),
-    variant_id: uuid(),
-    description: varchar({ length: 200 }).notNull(),
-    finish: varchar({ length: 60 }),
-    size: varchar({ length: 60 }),
-    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
-    unit: varchar({ length: 20 }),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    unit_price_cents: bigint({ mode: 'number' }).notNull(),
-    discount_percent: integer().default(0).notNull(),
-    supplier_id: uuid(),
-    supplier_name: varchar({ length: 160 }),
-    supplier_code: varchar({ length: 60 }),
-    supplier_description: varchar({ length: 200 }),
-    product_group: varchar({ length: 60 }),
-    piece_type: varchar({ length: 60 }),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
-    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-    calculated_unit_price_cents: bigint({ mode: 'number' }),
-  },
-  (table) => [
-    index('ix_quote_items_tenant_variant')
-      .using(
-        'btree',
-        table.tenant_id.asc().nullsLast().op('uuid_ops'),
-        table.variant_id.asc().nullsLast().op('uuid_ops'),
-      )
-      .where(sql`(variant_id IS NOT NULL)`),
-    foreignKey({
-      columns: [table.tenant_id],
-      foreignColumns: [tenants.id],
-      name: 'quote_items_tenant_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.variant_id],
-      foreignColumns: [product_variants.id],
-      name: 'quote_items_variant_id_fkey',
-    }).onDelete('set null'),
-    foreignKey({
-      columns: [table.supplier_id],
-      foreignColumns: [partners.id],
-      name: 'quote_items_supplier_id_fkey',
-    }),
-    foreignKey({
-      columns: [table.tenant_id, table.quote_id],
-      foreignColumns: [quotes.id, quotes.tenant_id],
-      name: 'fk_quote_items_quote',
-    }).onDelete('cascade'),
-    foreignKey({
-      columns: [table.tenant_id, table.quote_id, table.environment_code],
-      foreignColumns: [
-        quote_environments.code,
-        quote_environments.quote_id,
-        quote_environments.tenant_id,
-      ],
-      name: 'fk_quote_items_environment',
-    }).onDelete('set null'),
-    primaryKey({
-      columns: [table.tenant_id, table.quote_id, table.line_number],
-      name: 'pk_quote_items',
-    }),
-    pgPolicy('quote_items_sel', {
-      as: 'permissive',
-      for: 'select',
-      to: ['public'],
-      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
-    }),
-    pgPolicy('quote_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('quote_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('quote_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_quote_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
-    check(
-      'ck_quote_items_desconto',
-      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
-    ),
-    check('ck_quote_items_quantidade_positiva', sql`quantity > (0)::numeric`),
-    check('ck_quote_items_total_nao_negativo', sql`total_cents >= 0`),
-    check(
-      'ck_quote_items_calculado_nao_negativo',
-      sql`(calculated_unit_price_cents IS NULL) OR (calculated_unit_price_cents >= 0)`,
-    ),
-  ],
-)
-
 export const purchase_orders = pgTable(
   'purchase_orders',
   {
@@ -5247,11 +5281,11 @@ export const purchase_orders = pgTable(
   ],
 )
 
-export const order_items = pgTable(
-  'order_items',
+export const quote_items = pgTable(
+  'quote_items',
   {
     tenant_id: uuid().notNull(),
-    order_id: uuid().notNull(),
+    quote_id: uuid().notNull(),
     line_number: integer().notNull(),
     environment_code: uuid(),
     variant_id: uuid(),
@@ -5272,20 +5306,17 @@ export const order_items = pgTable(
     // You can use { mode: "bigint" } if numbers are exceeding js number limitations
     total_cents: bigint({ mode: 'number' }).default(0).notNull(),
     created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
-    quantity_released: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
-    quantity_picked: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
-    quantity_delivered: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
-    scheduled_delivery_at: date(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    calculated_unit_price_cents: bigint({ mode: 'number' }),
+    product_group_id: uuid(),
   },
   (table) => [
-    index('ix_order_items_tenant_supplier')
-      .using(
-        'btree',
-        table.tenant_id.asc().nullsLast().op('uuid_ops'),
-        table.supplier_id.asc().nullsLast().op('uuid_ops'),
-      )
-      .where(sql`(supplier_id IS NOT NULL)`),
-    index('ix_order_items_tenant_variant')
+    index('ix_quote_items_product_group').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.product_group_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_quote_items_tenant_variant')
       .using(
         'btree',
         table.tenant_id.asc().nullsLast().op('uuid_ops'),
@@ -5295,55 +5326,60 @@ export const order_items = pgTable(
     foreignKey({
       columns: [table.tenant_id],
       foreignColumns: [tenants.id],
-      name: 'order_items_tenant_id_fkey',
+      name: 'quote_items_tenant_id_fkey',
     }),
     foreignKey({
       columns: [table.variant_id],
       foreignColumns: [product_variants.id],
-      name: 'order_items_variant_id_fkey',
+      name: 'quote_items_variant_id_fkey',
     }).onDelete('set null'),
     foreignKey({
       columns: [table.supplier_id],
       foreignColumns: [partners.id],
-      name: 'order_items_supplier_id_fkey',
+      name: 'quote_items_supplier_id_fkey',
     }),
     foreignKey({
-      columns: [table.tenant_id, table.order_id],
-      foreignColumns: [orders.id, orders.tenant_id],
-      name: 'fk_order_items_order',
+      columns: [table.tenant_id, table.quote_id],
+      foreignColumns: [quotes.id, quotes.tenant_id],
+      name: 'fk_quote_items_quote',
     }).onDelete('cascade'),
     foreignKey({
-      columns: [table.tenant_id, table.order_id, table.environment_code],
+      columns: [table.tenant_id, table.quote_id, table.environment_code],
       foreignColumns: [
-        order_environments.code,
-        order_environments.order_id,
-        order_environments.tenant_id,
+        quote_environments.code,
+        quote_environments.quote_id,
+        quote_environments.tenant_id,
       ],
-      name: 'fk_order_items_environment',
+      name: 'fk_quote_items_environment',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'quote_items_product_group_id_fkey',
     }).onDelete('set null'),
     primaryKey({
-      columns: [table.tenant_id, table.order_id, table.line_number],
-      name: 'pk_order_items',
+      columns: [table.tenant_id, table.quote_id, table.line_number],
+      name: 'pk_quote_items',
     }),
-    pgPolicy('order_items_sel', {
+    pgPolicy('quote_items_sel', {
       as: 'permissive',
       for: 'select',
       to: ['public'],
       using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
     }),
-    pgPolicy('order_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
-    pgPolicy('order_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
-    pgPolicy('order_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
-    check('ck_order_items_quantidade_positiva', sql`quantity > (0)::numeric`),
-    check('ck_order_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
+    pgPolicy('quote_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('quote_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('quote_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_quote_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
     check(
-      'ck_order_items_desconto',
+      'ck_quote_items_desconto',
       sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
     ),
-    check('ck_order_items_total_nao_negativo', sql`total_cents >= 0`),
+    check('ck_quote_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check('ck_quote_items_total_nao_negativo', sql`total_cents >= 0`),
     check(
-      'ck_order_items_fisico_monotono',
-      sql`(quantity_delivered >= (0)::numeric) AND (quantity_delivered <= quantity_picked) AND (quantity_picked <= quantity_released) AND (quantity_released <= quantity)`,
+      'ck_quote_items_calculado_nao_negativo',
+      sql`(calculated_unit_price_cents IS NULL) OR (calculated_unit_price_cents >= 0)`,
     ),
   ],
 )
@@ -5406,6 +5442,118 @@ export const cost_profiles = pgTable(
     check(
       'ck_cost_profiles_percentuais',
       sql`((discount1_percent >= 0) AND (discount1_percent <= 1000000)) AND ((discount2_percent >= 0) AND (discount2_percent <= 1000000)) AND ((discount3_percent >= 0) AND (discount3_percent <= 1000000)) AND ((discount4_percent >= 0) AND (discount4_percent <= 1000000)) AND ((icms_credit_percent >= 0) AND (icms_credit_percent <= 1000000)) AND ((pis_credit_percent >= 0) AND (pis_credit_percent <= 1000000)) AND ((cofins_credit_percent >= 0) AND (cofins_credit_percent <= 1000000)) AND ((ipi_percent >= 0) AND (ipi_percent <= 1000000)) AND ((packaging_percent >= 0) AND (packaging_percent <= 1000000)) AND ((financial_percent >= 0) AND (financial_percent <= 1000000)) AND ((freight_percent >= 0) AND (freight_percent <= 1000000)) AND ((other_percent >= 0) AND (other_percent <= 1000000)) AND ((simples_percent >= 0) AND (simples_percent <= 1000000)) AND ((card_percent >= 0) AND (card_percent <= 1000000)) AND ((fixed_cost_percent >= 0) AND (fixed_cost_percent <= 1000000)) AND ((cost_discount_percent >= 0) AND (cost_discount_percent <= 1000000))`,
+    ),
+  ],
+)
+
+export const order_items = pgTable(
+  'order_items',
+  {
+    tenant_id: uuid().notNull(),
+    order_id: uuid().notNull(),
+    line_number: integer().notNull(),
+    environment_code: uuid(),
+    variant_id: uuid(),
+    description: varchar({ length: 200 }).notNull(),
+    finish: varchar({ length: 60 }),
+    size: varchar({ length: 60 }),
+    quantity: numeric({ precision: 18, scale: 3 }).notNull(),
+    unit: varchar({ length: 20 }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    unit_price_cents: bigint({ mode: 'number' }).notNull(),
+    discount_percent: integer().default(0).notNull(),
+    supplier_id: uuid(),
+    supplier_name: varchar({ length: 160 }),
+    supplier_code: varchar({ length: 60 }),
+    supplier_description: varchar({ length: 200 }),
+    product_group: varchar({ length: 60 }),
+    piece_type: varchar({ length: 60 }),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total_cents: bigint({ mode: 'number' }).default(0).notNull(),
+    created_at: timestamp({ withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+    quantity_released: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    quantity_picked: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    quantity_delivered: numeric({ precision: 18, scale: 3 }).default('0').notNull(),
+    scheduled_delivery_at: date(),
+    product_group_id: uuid(),
+  },
+  (table) => [
+    index('ix_order_items_product_group').using(
+      'btree',
+      table.tenant_id.asc().nullsLast().op('uuid_ops'),
+      table.product_group_id.asc().nullsLast().op('uuid_ops'),
+    ),
+    index('ix_order_items_tenant_supplier')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.supplier_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(supplier_id IS NOT NULL)`),
+    index('ix_order_items_tenant_variant')
+      .using(
+        'btree',
+        table.tenant_id.asc().nullsLast().op('uuid_ops'),
+        table.variant_id.asc().nullsLast().op('uuid_ops'),
+      )
+      .where(sql`(variant_id IS NOT NULL)`),
+    foreignKey({
+      columns: [table.tenant_id],
+      foreignColumns: [tenants.id],
+      name: 'order_items_tenant_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.variant_id],
+      foreignColumns: [product_variants.id],
+      name: 'order_items_variant_id_fkey',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.supplier_id],
+      foreignColumns: [partners.id],
+      name: 'order_items_supplier_id_fkey',
+    }),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id],
+      foreignColumns: [orders.id, orders.tenant_id],
+      name: 'fk_order_items_order',
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.tenant_id, table.order_id, table.environment_code],
+      foreignColumns: [
+        order_environments.code,
+        order_environments.order_id,
+        order_environments.tenant_id,
+      ],
+      name: 'fk_order_items_environment',
+    }).onDelete('set null'),
+    foreignKey({
+      columns: [table.product_group_id],
+      foreignColumns: [catalog_lookups.id],
+      name: 'order_items_product_group_id_fkey',
+    }).onDelete('set null'),
+    primaryKey({
+      columns: [table.tenant_id, table.order_id, table.line_number],
+      name: 'pk_order_items',
+    }),
+    pgPolicy('order_items_sel', {
+      as: 'permissive',
+      for: 'select',
+      to: ['public'],
+      using: sql`(tenant_id = (NULLIF(current_setting('app.current_tenant'::text, true), ''::text))::uuid)`,
+    }),
+    pgPolicy('order_items_ins', { as: 'permissive', for: 'insert', to: ['public'] }),
+    pgPolicy('order_items_upd', { as: 'permissive', for: 'update', to: ['public'] }),
+    pgPolicy('order_items_del', { as: 'permissive', for: 'delete', to: ['public'] }),
+    check('ck_order_items_quantidade_positiva', sql`quantity > (0)::numeric`),
+    check('ck_order_items_preco_nao_negativo', sql`unit_price_cents >= 0`),
+    check(
+      'ck_order_items_desconto',
+      sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
+    ),
+    check('ck_order_items_total_nao_negativo', sql`total_cents >= 0`),
+    check(
+      'ck_order_items_fisico_monotono',
+      sql`(quantity_delivered >= (0)::numeric) AND (quantity_delivered <= quantity_picked) AND (quantity_picked <= quantity_released) AND (quantity_released <= quantity)`,
     ),
   ],
 )
@@ -5638,10 +5786,6 @@ export const quotes = pgTable(
       sql`(status)::text = ANY ((ARRAY['active'::character varying, 'cancelled'::character varying])::text[])`,
     ),
     check(
-      'ck_quotes_discount_mode',
-      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
-    ),
-    check(
       'ck_quotes_discount_percent',
       sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
     ),
@@ -5659,6 +5803,10 @@ export const quotes = pgTable(
       sql`((status)::text = 'cancelled'::text) OR ((cancelled_at IS NULL) AND (cancel_reason_id IS NULL) AND (cancel_note IS NULL))`,
     ),
     check('ck_quotes_revision', sql`revision >= 1`),
+    check(
+      'ck_quotes_discount_mode',
+      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying, 'group'::character varying])::text[])`,
+    ),
   ],
 )
 
@@ -5804,10 +5952,6 @@ export const orders = pgTable(
     pgPolicy('orders_upd', { as: 'permissive', for: 'update', to: ['public'] }),
     pgPolicy('orders_del', { as: 'permissive', for: 'delete', to: ['public'] }),
     check(
-      'ck_orders_discount_mode',
-      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying])::text[])`,
-    ),
-    check(
       'ck_orders_discount_percent',
       sql`(discount_percent >= 0) AND (discount_percent <= 1000000)`,
     ),
@@ -5832,6 +5976,10 @@ export const orders = pgTable(
     check(
       'ck_orders_demo_retorno',
       sql`(demo_returned_at IS NULL) OR ((type)::text = 'demo'::text)`,
+    ),
+    check(
+      'ck_orders_discount_mode',
+      sql`(discount_mode)::text = ANY ((ARRAY['product'::character varying, 'general'::character varying, 'group'::character varying])::text[])`,
     ),
   ],
 )

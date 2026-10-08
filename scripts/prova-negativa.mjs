@@ -74,8 +74,8 @@ import { join } from 'node:path'
  * mão de um cliente.
  */
 const MODOS = [
-  { modo: 'rls-off', piso: 76 },
-  { modo: 'sem-force', piso: 103 },
+  { modo: 'rls-off', piso: 77 },
+  { modo: 'sem-force', piso: 104 },
 ]
 
 const ARQUIVO_DE_TESTE = 'tests/isolamento.test.ts'

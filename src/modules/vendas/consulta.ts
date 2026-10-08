@@ -161,6 +161,7 @@ export type LinhaDeItem = {
   supplier_code: string | null
   supplier_description: string | null
   product_group: string | null
+  product_group_id: string | null
   piece_type: string | null
   total_cents: string
   /**
@@ -270,7 +271,7 @@ export async function itensDe(cliente: PoolClient, orderId: string): Promise<Lin
     `SELECT line_number, environment_code, variant_id, description, finish, size,
             quantity, unit, unit_price_cents, discount_percent,
             supplier_id, supplier_name, supplier_code, supplier_description,
-            product_group, piece_type, total_cents,
+            product_group, product_group_id, piece_type, total_cents,
             quantity_released, quantity_picked, quantity_delivered,
             scheduled_delivery_at
        FROM order_items
@@ -361,7 +362,7 @@ export async function orcamentoParaConverter(
     `SELECT line_number, environment_code, variant_id, description, finish, size,
             quantity, unit, unit_price_cents, discount_percent,
             supplier_id, supplier_name, supplier_code, supplier_description,
-            product_group, piece_type, total_cents
+            product_group, product_group_id, piece_type, total_cents
        FROM quote_items
       WHERE quote_id = $1 ORDER BY line_number`,
     [quoteId],

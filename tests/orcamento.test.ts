@@ -106,6 +106,18 @@ type Documento = {
   items: Item[]
   /** A aba Serviços (api#101). A regra dela mora em `tests/servicos.test.ts`. */
   serviceItems: Array<{ lineNumber: number; totalCents: number }>
+  /** O desconto por GRUPO (`0091`) — vazio fora do modo `group`. */
+  groupDiscounts: GrupoDeDesconto[]
+}
+
+type GrupoDeDesconto = {
+  productGroupId: string
+  productGroupName: string
+  discountPercent: number
+  subtotalCents: number
+  discountCents: number
+  totalCents: number
+  quantity: number | null
 }
 
 async function criarObra(customerId: string, description: string): Promise<{ id: string }> {
@@ -144,6 +156,36 @@ async function criarCliente(): Promise<{ id: string }> {
       paymentTerms: null,
       active: true,
     },
+  })
+  expect(r.statusCode, r.body).toBe(201)
+  return r.json() as { id: string }
+}
+
+/** A linha da grade que o `corpo()` usa — separada para o modo `group` reaproveitá-la. */
+const UMA_LINHA = {
+  lineNumber: 1,
+  environmentCode: SALA,
+  description: 'Pendente Preto',
+  quantity: 2,
+  unitPriceCents: 5000,
+  discountPercent: 0,
+}
+
+/**
+ * Um grupo de produto NOVO, pela ROTA — a mesma porta que o combo `+...` da tela
+ * usa.
+ *
+ * Não semeia por `INSERT` de propósito: semear por dentro e cobrar por fora mede
+ * meia costura, e a metade que falta é justamente a que o front percorre. O
+ * sufixo aleatório existe porque `catalog_lookups` tem único por `(kind, nome sem
+ * acento)` entre os ativos, e este arquivo cria vários.
+ */
+async function grupoDeProduto(nome: string): Promise<{ id: string }> {
+  const r = await app.inject({
+    method: 'POST',
+    url: '/api/catalog-lookups',
+    headers: { cookie },
+    payload: { kind: 'GRUPO_PRODUTO', name: `${nome} ${randomUUID().slice(0, 8)}`, active: true },
   })
   expect(r.statusCode, r.body).toBe(201)
   return r.json() as { id: string }
@@ -279,24 +321,25 @@ describe('1. criação: o que o servidor decide', () => {
 })
 
 describe('1b. campos publicados antes da implementação não somem em silêncio', () => {
-  async function esperarNaoImplementado(payload: Record<string, unknown>): Promise<void> {
-    const r = await app.inject({
-      method: 'POST',
-      url: '/api/quotes',
-      headers: { cookie },
-      payload,
-    })
-    expect(r.statusCode, r.body).toBe(501)
-    expect(r.json()).toMatchObject({ type: 'urn:cabinet:erro:nao-implementado', status: 501 })
-  }
-
-  it('recusa desconto por grupo até o trilho próprio existir', async () => {
-    await esperarNaoImplementado(
+  it('desconto por grupo NÃO é mais 501 — a `0091` fechou, e ele GRAVA', async () => {
+    // Este caso media o 501 enquanto o terceiro modo não existia, e o inverso
+    // dele é o que impede a dívida de ser dada como paga sem prova: se um dia o
+    // handler voltar a recusar `groupDiscounts`, o documento perde o rodapé
+    // inteiro no modo mais usado da operação.
+    //
+    // A regra do modo mora no bloco 2b; aqui basta o sinal grosso de que ela
+    // passa pela mesma porta dos itens.
+    const grupo = await grupoDeProduto('Iluminação')
+    const doc = await criar(
       corpo({
         discountMode: 'group',
-        groupDiscounts: [{ productGroupId: randomUUID(), discountPercent: 10_000 }],
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id }],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 10_000 }],
       }),
     )
+    expect(doc.groupDiscounts).toHaveLength(1)
+    expect(doc.groupDiscounts[0]?.productGroupId).toBe(grupo.id)
   })
 
   it('linha de serviço NÃO é mais 501 — a api#101 fechou, e ela GRAVA', async () => {
@@ -434,6 +477,293 @@ describe('2. o dinheiro é do servidor, em centavos inteiros', () => {
 })
 
 // --- 3. o teto de desconto -----------------------------------------------------
+
+// --- 2b. o terceiro modo de desconto: por GRUPO -------------------------------
+
+/**
+ * O modo `group` — `Ven_TipoDesc` = grupo, e o mais usado da operação real
+ * (`VendaDesconto`: 300.337 linhas para 37.707 vendas, ~8 grupos por documento).
+ *
+ * Os casos medem as três coisas que só existem neste modo: a linha vale o BRUTO,
+ * o desconto é carimbado POR GRUPO com os quatro valores do servidor, e a linha
+ * cujo grupo não está na lista atravessa sem desconto nenhum.
+ */
+describe('2b. desconto por GRUPO: a conta, o carimbo e as recusas', () => {
+  it('desconta por grupo e carimba subtotal, desconto, total e quantidade', async () => {
+    const luz = await grupoDeProduto('Iluminação')
+    const marcenaria = await grupoDeProduto('Marcenaria')
+
+    const doc = await criar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [
+          // 2 × 100,00 = 200,00 no grupo da luz, com 10% → 180,00
+          { ...UMA_LINHA, productGroupId: luz.id, quantity: 2, unitPriceCents: 10_000 },
+          // 3 × 50,00 = 150,00 na marcenaria, com 5% → 142,50
+          {
+            ...UMA_LINHA,
+            lineNumber: 2,
+            productGroupId: marcenaria.id,
+            quantity: 3,
+            unitPriceCents: 5_000,
+          },
+        ],
+        groupDiscounts: [
+          { productGroupId: luz.id, discountPercent: 100_000 },
+          { productGroupId: marcenaria.id, discountPercent: 50_000 },
+        ],
+      }),
+    )
+
+    // **A LINHA vale o bruto**, como no modo `general`: quem desconta é o grupo,
+    // e ratear o desconto por dentro das linhas faria o desconto perder o dono.
+    expect(doc.items.map((i) => i.totalCents)).toEqual([20_000, 15_000])
+
+    const [primeiro, segundo] = ordenados(doc.groupDiscounts, luz.id, marcenaria.id)
+    expect(primeiro).toMatchObject({
+      productGroupId: luz.id,
+      discountPercent: 100_000,
+      subtotalCents: 20_000,
+      discountCents: 2_000,
+      totalCents: 18_000,
+      quantity: 2,
+    })
+    expect(segundo).toMatchObject({
+      productGroupId: marcenaria.id,
+      discountPercent: 50_000,
+      subtotalCents: 15_000,
+      discountCents: 750,
+      totalCents: 14_250,
+      quantity: 3,
+    })
+
+    // O total do documento é a soma dos grupos — 180,00 + 142,50.
+    expect(doc.totalCents).toBe(32_250)
+    // E os três valores de cada linha FECHAM, que é o `CHECK` da `0091`.
+    for (const grupo of doc.groupDiscounts) {
+      expect(grupo.subtotalCents).toBe(grupo.totalCents + grupo.discountCents)
+    }
+  })
+
+  it('o nome do grupo é CONGELADO — renomear o catálogo não reescreve o documento', async () => {
+    const grupo = await grupoDeProduto('Cortinas')
+    const doc = await criar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id }],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 50_000 }],
+      }),
+    )
+    const nomeNaEmissao = doc.groupDiscounts[0]?.productGroupName
+    expect(nomeNaEmissao).toMatch(/^Cortinas/)
+
+    const renomear = await app.inject({
+      method: 'PUT',
+      url: `/api/catalog-lookups/${grupo.id}`,
+      headers: { cookie },
+      payload: {
+        kind: 'GRUPO_PRODUTO',
+        name: `Persianas ${randomUUID().slice(0, 8)}`,
+        active: true,
+      },
+    })
+    expect(renomear.statusCode, renomear.body).toBe(200)
+
+    const depois = await ler(doc.id)
+    expect(depois.groupDiscounts[0]?.productGroupName).toBe(nomeNaEmissao)
+  })
+
+  it('a linha SEM grupo, e a de grupo fora da lista, entram pelo bruto', async () => {
+    const luz = await grupoDeProduto('Luminárias')
+    const semDesconto = await grupoDeProduto('Sem desconto')
+
+    const doc = await criar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [
+          { ...UMA_LINHA, productGroupId: luz.id, quantity: 1, unitPriceCents: 10_000 },
+          // Grupo que NÃO está em `groupDiscounts`.
+          {
+            ...UMA_LINHA,
+            lineNumber: 2,
+            productGroupId: semDesconto.id,
+            quantity: 1,
+            unitPriceCents: 10_000,
+          },
+          // E a linha digitada à mão, sem grupo nenhum — caso que o contrato prevê.
+          {
+            ...UMA_LINHA,
+            lineNumber: 3,
+            productGroupId: null,
+            quantity: 1,
+            unitPriceCents: 10_000,
+          },
+        ],
+        groupDiscounts: [{ productGroupId: luz.id, discountPercent: 100_000 }],
+      }),
+    )
+
+    // 90,00 (com desconto) + 100,00 + 100,00 — só quem está na lista desconta.
+    expect(doc.totalCents).toBe(29_000)
+    expect(doc.groupDiscounts).toHaveLength(1)
+    expect(doc.groupDiscounts[0]?.subtotalCents).toBe(10_000)
+  })
+
+  it('grupo declarado sem linha nenhuma grava ZERO — não recusa', async () => {
+    // O operador que escolheu o modo antes de digitar os itens, ou que apagou a
+    // última linha do grupo. Zero é a conta honesta: nada foi descontado porque
+    // não havia sobre o que descontar.
+    const vazio = await grupoDeProduto('Vazio')
+    const doc = await criar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: null }],
+        groupDiscounts: [{ productGroupId: vazio.id, discountPercent: 100_000 }],
+      }),
+    )
+    expect(doc.groupDiscounts[0]).toMatchObject({
+      subtotalCents: 0,
+      discountCents: 0,
+      totalCents: 0,
+      quantity: 0,
+    })
+    expect(doc.totalCents).toBe(10_000)
+  })
+
+  it('o mesmo grupo duas vezes é 400 apontando a linha — não conflito de chave', async () => {
+    const grupo = await grupoDeProduto('Repetido')
+    const campos = await recusar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id }],
+        groupDiscounts: [
+          { productGroupId: grupo.id, discountPercent: 10_000 },
+          { productGroupId: grupo.id, discountPercent: 20_000 },
+        ],
+      }),
+      'groupDiscounts.1.productGroupId',
+    )
+    expect(campos.find((c) => c.path === 'groupDiscounts.1.productGroupId')?.message).toMatch(
+      /já tem desconto/i,
+    )
+  })
+
+  it('grupo que não existe (ou não é `GRUPO_PRODUTO`) é 400 — o nome sai do catálogo', async () => {
+    await recusar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: null }],
+        groupDiscounts: [{ productGroupId: randomUUID(), discountPercent: 10_000 }],
+      }),
+      'groupDiscounts.0.productGroupId',
+    )
+  })
+
+  it('no modo `group` o desconto do DOCUMENTO e o da LINHA têm de ser zero', async () => {
+    const grupo = await grupoDeProduto('Zero fora')
+    await recusar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 50_000,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id }],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 10_000 }],
+      }),
+      'discountPercent',
+    )
+    await recusar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id, discountPercent: 50_000 }],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 10_000 }],
+      }),
+      'items.0.discountPercent',
+    )
+  })
+
+  it('`groupDiscounts` fora do modo `group` é 400 — não lista ignorada em silêncio', async () => {
+    // Aparar em silêncio faria o operador ver o desconto sumir sem nada explicar.
+    const grupo = await grupoDeProduto('Fora de modo')
+    await recusar(
+      corpo({
+        discountMode: 'product',
+        discountPercent: 0,
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 10_000 }],
+      }),
+      'groupDiscounts',
+    )
+  })
+
+  it('o PUT substitui o carimbo — trocar de modo apaga os grupos', async () => {
+    const grupo = await grupoDeProduto('Some no PUT')
+    const doc = await criar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id }],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 100_000 }],
+      }),
+    )
+    expect(doc.groupDiscounts).toHaveLength(1)
+
+    const r = await app.inject({
+      method: 'PUT',
+      url: `/api/quotes/${doc.id}`,
+      headers: { cookie },
+      payload: corpo({ discountMode: 'product', discountPercent: 0 }),
+    })
+    expect(r.statusCode, r.body).toBe(200)
+    const depois = r.json() as Documento
+    expect(depois.groupDiscounts).toEqual([])
+    // E o total volta ao bruto: 2 × 50,00, sem grupo nenhum descontando.
+    expect(depois.totalCents).toBe(10_000)
+  })
+
+  it('a REVISÃO copia o carimbo, com os valores da emissão original', async () => {
+    const grupo = await grupoDeProduto('Revisado')
+    const doc = await criar(
+      corpo({
+        discountMode: 'group',
+        discountPercent: 0,
+        items: [{ ...UMA_LINHA, productGroupId: grupo.id }],
+        groupDiscounts: [{ productGroupId: grupo.id, discountPercent: 100_000 }],
+      }),
+    )
+
+    const r = await app.inject({
+      method: 'POST',
+      url: `/api/quotes/${doc.id}/revise`,
+      headers: { cookie },
+    })
+    expect(r.statusCode, r.body).toBe(201)
+    const revisao = r.json() as Documento
+    expect(revisao.groupDiscounts).toEqual(doc.groupDiscounts)
+    expect(revisao.totalCents).toBe(doc.totalCents)
+  })
+})
+
+/** O documento como ele está gravado — releitura depois de mexer no catálogo. */
+async function ler(id: string): Promise<Documento> {
+  const r = await app.inject({ method: 'GET', url: `/api/quotes/${id}`, headers: { cookie } })
+  expect(r.statusCode, r.body).toBe(200)
+  return r.json() as Documento
+}
+
+/** As duas linhas do rodapé na ordem que o caso quer afirmar, sem depender do nome. */
+function ordenados(
+  grupos: GrupoDeDesconto[],
+  primeiro: string,
+  segundo: string,
+): [GrupoDeDesconto, GrupoDeDesconto] {
+  const achar = (id: string) => grupos.find((g) => g.productGroupId === id) as GrupoDeDesconto
+  return [achar(primeiro), achar(segundo)]
+}
 
 describe('3. teto de desconto ao cliente: 10%', () => {
   /**

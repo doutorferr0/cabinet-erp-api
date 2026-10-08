@@ -221,14 +221,22 @@ const CONDICIONAIS: Readonly<Record<string, string>> = {
     'corpo com deliveryDays, minimumBillingCents, buyingCompanies ou groupMinimums preenchidos — o cadastro de compras do fornecedor ainda nao e gravado. Dono: api#129.',
   UpdatePartner:
     'idem CreatePartner, mais o parceiro que JA tem configuracao gravada: o PUT prometeria substitui-la e este servidor nao sabe. Dono: api#129.',
+  // As quatro de VENDA estao aqui por um motivo DIFERENTE das duas de parceiro, e
+  // a diferenca importa: o servidor nao tem mais caminho que responda 501 nelas.
+  // O `discountMode: group` era o ultimo, e a `0091` (api#212) o fechou — desde
+  // entao o desconto por grupo GRAVA, com carimbo proprio e teto conferido.
+  //
+  // O 501 sobrou no CONTRATO, e tirar de la e PR no `cabinet-erp-web`, serial.
+  // Enquanto ele estiver declarado, esta lista tem de nomea-las: allowlist que
+  // ignora o que o contrato promete e allowlist que parou de guardar.
   CreateQuote:
-    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
+    'o contrato ainda declara 501 e o servidor nao tem mais caminho que o produza — o desconto por grupo GRAVA desde a 0091 (api#212). A retirada do 501 e PR no web.',
   UpdateQuote:
-    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
+    'o contrato ainda declara 501 e o servidor nao tem mais caminho que o produza — o desconto por grupo GRAVA desde a 0091 (api#212). A retirada do 501 e PR no web.',
   CreateOrder:
-    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
+    'o contrato ainda declara 501 e o servidor nao tem mais caminho que o produza — o desconto por grupo GRAVA desde a 0091 (api#212). A retirada do 501 e PR no web.',
   UpdateOrder:
-    'discountMode group ou groupDiscounts no corpo — desconto por grupo ainda nao e gravado. serviceItems SAIU deste 501 na api#101: a aba de servico agora grava. Sem trilho aberto para o desconto por grupo.',
+    'o contrato ainda declara 501 e o servidor nao tem mais caminho que o produza — o desconto por grupo GRAVA desde a 0091 (api#212). A retirada do 501 e PR no web.',
 }
 
 /** Motivo que não explica nada. Entrar aqui é o mesmo que não ter motivo. */

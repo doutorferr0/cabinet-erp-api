@@ -691,6 +691,49 @@ describe('1. recorte entre empresas', () => {
     expect(naUva.pedidos).not.toContain(daAbacaxi.pedido)
   })
 
+  it('o DESCONTO POR GRUPO não atravessa — no orçamento e no pedido', async () => {
+    // A `0091` trouxe duas tabelas por empresa de uma vez, e as duas precisam do
+    // caso próprio: sem ele entrariam na prova negativa sem nunca ter ficado
+    // vermelhas por si — que é a diferença entre estar coberto e estar na lista.
+    //
+    // O que vaza aqui não é detalhe de rodapé: `subtotal_cents` por grupo é
+    // quanto o vizinho vendeu de cada família de produto, e `discount_percent` é
+    // a margem que ele pratica. Uma consulta que nem cita `quotes` responde as
+    // duas coisas.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await pedidoDeTeste(abacaxi, 'Obra com desconto da Abacaxi')
+    const daUva = await pedidoDeTeste(uva, 'Obra com desconto da Uva')
+
+    const vistos = async (empresa: string) =>
+      comEmpresa(banco.runtime, empresa, async (cliente) => {
+        const noOrcamento = await cliente.query<{ quote_id: string }>(
+          'SELECT quote_id FROM quote_group_discounts',
+        )
+        const noPedido = await cliente.query<{ order_id: string }>(
+          'SELECT order_id FROM order_group_discounts',
+        )
+        return {
+          orcamentos: noOrcamento.rows.map((r) => r.quote_id),
+          pedidos: noPedido.rows.map((r) => r.order_id),
+        }
+      })
+
+    const naAbacaxi = await vistos(abacaxi)
+    const naUva = await vistos(uva)
+
+    // Positivo primeiro: cada uma vê o rodapé do documento dela.
+    expect(naAbacaxi.orcamentos).toContain(daAbacaxi.orcamento)
+    expect(naAbacaxi.pedidos).toContain(daAbacaxi.pedido)
+    expect(naUva.orcamentos).toContain(daUva.orcamento)
+    expect(naUva.pedidos).toContain(daUva.pedido)
+
+    // Negativo: e só isso.
+    expect(naAbacaxi.orcamentos).not.toContain(daUva.orcamento)
+    expect(naAbacaxi.pedidos).not.toContain(daUva.pedido)
+    expect(naUva.orcamentos).not.toContain(daAbacaxi.orcamento)
+    expect(naUva.pedidos).not.toContain(daAbacaxi.pedido)
+  })
+
   it('a DEVOLUÇÃO não atravessa — cabeçalho, as duas grades e o deságio', async () => {
     // A `0063` trouxe QUATRO tabelas por empresa de uma vez, e cada uma é uma
     // porta para o mesmo documento: quem lesse só o cabeçalho descobriria pelo
@@ -1779,6 +1822,46 @@ describe('3. escrita não atravessa a fronteira', () => {
     )
     expect(noPedido.code).toBe('23503')
     expect(noPedido.message).toContain('fk_order_service_items_order')
+  })
+
+  it('o desconto por grupo não PENDE do documento do vizinho — a FK composta recusa', async () => {
+    // O mesmo ataque das linhas de serviço, no rodapé que a `0091` abriu: a uva
+    // grava um desconto apontando para o documento da abacaxi. O `tenant_id` da
+    // linha é o DELA, então o `WITH CHECK` da política APROVA — a linha é
+    // legitimamente sua. Quem recusa é a chave composta.
+    //
+    // Os dois documentos no MESMO caso de propósito: `quote_group_discounts` e
+    // `order_group_discounts` nasceram na mesma migração, e uma delas ter
+    // esquecido o `tenant_id` na FK é o erro que passa despercebido em revisão.
+    const { abacaxi, uva } = banco.cenario
+    const daAbacaxi = await pedidoDeTeste(abacaxi, 'Alvo do vizinho, com desconto')
+    const grupo = await grupoDeTeste()
+
+    const noOrcamento = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO quote_group_discounts (tenant_id, quote_id, product_group_id,
+                                              product_group_name, discount_percent)
+           VALUES ($1, $2, $3, 'Grupo intruso', 100000)`,
+          [uva, daAbacaxi.orcamento, grupo],
+        )
+      }),
+    )
+    expect(noOrcamento.code).toBe('23503')
+    expect(noOrcamento.message).toContain('fk_quote_group_discounts_quote')
+
+    const noPedido = await capturar(() =>
+      comEmpresa(banco.runtime, uva, async (cliente) => {
+        await cliente.query(
+          `INSERT INTO order_group_discounts (tenant_id, order_id, product_group_id,
+                                              product_group_name, discount_percent)
+           VALUES ($1, $2, $3, 'Grupo intruso', 100000)`,
+          [uva, daAbacaxi.pedido, grupo],
+        )
+      }),
+    )
+    expect(noPedido.code).toBe('23503')
+    expect(noPedido.message).toContain('fk_order_group_discounts_order')
   })
 
   it('COMPRAS não atravessa — pedido e ordem, na leitura e pelo UPDATE', async () => {
@@ -3657,8 +3740,38 @@ async function orcamentoDeTeste(empresa: string, obra: string): Promise<string> 
        VALUES ($1, $2, 1, $3, 'Instalação de teste', 3, 'HORA', 30000, 90000)`,
       [empresa, id, servicoDa(empresa)],
     )
+    // O DESCONTO POR GRUPO (`0091`), pelo mesmo motivo das duas acima: é mais uma
+    // porta para o mesmo documento, e uma consulta que nem cita `quotes` lê
+    // quanto o vizinho descontou em cada grupo — e, pelo subtotal, quanto ele
+    // vendeu de cada família de produto.
+    await cliente.query(
+      `INSERT INTO quote_group_discounts (tenant_id, quote_id, product_group_id,
+                                          product_group_name, discount_percent,
+                                          subtotal_cents, discount_cents, total_cents, quantity)
+       VALUES ($1, $2, $3, 'Grupo de teste', 100000, 10000, 1000, 9000, 2)`,
+      [empresa, id, await grupoDeTeste()],
+    )
     return id
   })
+}
+
+/**
+ * O grupo de produto usado pelo carimbo de desconto — UM para todos os casos.
+ *
+ * `catalog_lookups` é da ORGANIZAÇÃO e tem único por `(kind, nome sem acento)`
+ * entre os ativos: criar um por documento reprovaria no segundo. E ele não entra
+ * no cenário base de propósito — `lookups.test.ts` CONTA as linhas de lá, e
+ * semear no cenário quebraria um teste que não tem nada com isto.
+ */
+let grupoMemoizado: string | undefined
+async function grupoDeTeste(): Promise<string> {
+  if (grupoMemoizado !== undefined) return grupoMemoizado
+  const { rows } = await banco.dono.query<{ id: string }>(
+    `INSERT INTO catalog_lookups (kind, code, name)
+     VALUES ('GRUPO_PRODUTO', 'ISO-GRP', 'Grupo do isolamento') RETURNING id`,
+  )
+  grupoMemoizado = rows[0]?.id as string
+  return grupoMemoizado
 }
 
 /** Pessoa no cadastro da ORGANIZAÇÃO — fora de `comEmpresa`, porque não há empresa a declarar. */
@@ -3767,6 +3880,15 @@ async function pedidoDeTeste(
                                         description, quantity, unit, unit_price_cents, total_cents)
        VALUES ($1, $2, 1, $3, 'Instalação de teste', 3, 'HORA', 30000, 90000)`,
       [empresa, pedido, servicoDa(empresa)],
+    )
+    // O carimbo do desconto por grupo (`0091`) viaja na conversão — congelar é
+    // copiar as duas grades, o plano E o rodapé.
+    await cliente.query(
+      `INSERT INTO order_group_discounts (tenant_id, order_id, product_group_id,
+                                          product_group_name, discount_percent,
+                                          subtotal_cents, discount_cents, total_cents, quantity)
+       VALUES ($1, $2, $3, 'Grupo de teste', 100000, 10000, 1000, 9000, 2)`,
+      [empresa, pedido, await grupoDeTeste()],
     )
     // O PLANO DE PAGAMENTO do pedido (`0048`). Congelar é copiar as duas grades
     // E o plano: o orçamento já nascia com `quote_installments` semeada aqui do

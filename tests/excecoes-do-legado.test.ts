@@ -346,51 +346,44 @@ describe('2. a exceção sem caminho continua sem caminho — e a sonda sabe olh
  * declara nada acima de 10% no cabeçalho nem nas linhas, e a autorização nunca é
  * chamada."
  *
- * A primeira metade ACONTECEU: o contrato já publica `groupDiscounts` em
- * `QuoteWriteRequest` e `OrderWriteRequest`. A segunda, não — `conferir()` nos
- * dois módulos de venda ainda lança `naoImplementado('desconto por grupo')`, e é
- * esse 501 que hoje tampa o buraco. Não há furo aberto agora, e é justamente por
- * isso que este caso existe: o buraco está ARMADO, e quem desarmar o 501 não vai
- * estar lendo o comentário de `especiais.ts`.
+ * **As DUAS metades venceram.** A primeira foi o contrato publicando
+ * `groupDiscounts` em `QuoteWriteRequest` e `OrderWriteRequest`. A segunda foi a
+ * `0091` (api#212): os dois módulos pararam de responder 501 e passaram a
+ * GRAVAR — e, no mesmo commit, `overridesDaVenda` passou a conferir o teto linha
+ * a linha em `groupDiscounts`.
+ *
+ * O caso deste bloco deixou de ser condicional e virou exigência PERMANENTE.
+ * Ele é a única coisa que impede a conferência de sumir: quem refatorar
+ * `overridesDaVenda` e esquecer o laço do grupo não vai estar lendo o comentário
+ * de `especiais.ts`, e nenhum outro teste percebe — o desconto vai para o grupo,
+ * cabeçalho e linhas ficam em zero, e `conferirEspeciais` não tem o que recusar.
  *
  * No legado esse é o modo MAIS USADO: `VendaDesconto` tem 300.337 linhas para
  * 37.707 vendas, ~8 grupos por documento. A exceção que a fase 1 entregou vale
  * pouco se o caminho de maior tráfego contornar a conferência.
  */
-describe('3. o desconto por GRUPO: enquanto o 501 tampa, e no dia em que ele cair', () => {
+describe('3. o desconto por GRUPO: o teto vale no caminho mais trafegado', () => {
   const fonte = (rel: string) => readFileSync(path.join(RAIZ, rel), 'utf8')
   const MODULOS = ['src/modules/orcamento/rotas.ts', 'src/modules/vendas/rotas.ts']
   const recusa = (texto: string) => /naoImplementado\(\s*'desconto por grupo'\s*\)/.test(texto)
 
-  it('o contrato JÁ publica `groupDiscounts` na escrita — a primeira metade da dívida venceu', () => {
+  it('o contrato publica `groupDiscounts` na escrita — a primeira metade da dívida', () => {
     expect(acharCampo({ escopo: /^(Quote|Order)Write/, campo: /^groupDiscounts$/ }).length).toBe(2)
   })
 
-  it('e enquanto ele publica, os DOIS módulos recusam com 501 — o buraco está tampado', () => {
+  it('e os DOIS módulos DEIXARAM de recusar com 501 — a segunda metade venceu', () => {
     for (const m of MODULOS) {
       expect(
         recusa(fonte(m)),
-        `${m} deixou de recusar \`discountMode: 'group'\` com 501.\n\n` +
-          'Se o desconto por grupo passou a GRAVAR, o teto de desconto tem de ser conferido ' +
-          'em `groupDiscounts` linha a linha, em `overridesDaVenda` ' +
-          '(`src/modules/orcamento/especiais.ts`) — senão `venda:desconto-acima-do-teto` fica ' +
-          'aberta pelo caminho mais trafegado da operação: o desconto vai para o grupo, ' +
-          'cabeçalho e linhas ficam em zero, e `conferirEspeciais` não tem o que recusar.\n\n' +
-          'O caso seguinte deste arquivo exige essa conferência. Faça os dois no mesmo commit.',
-      ).toBe(true)
+        `${m} voltou a recusar \`discountMode: 'group'\` com 501.\n\n` +
+          'O modo `group` é servido desde a `0091`, e voltar ao 501 tira do ar o modo mais ' +
+          'usado da operação sem que nenhum teste de rota perceba — os casos do modo medem ' +
+          '`product` e `general`.',
+      ).toBe(false)
     }
   })
 
-  it('no dia em que o 501 cair, `overridesDaVenda` tem de achar o furo no grupo', () => {
-    const tampado = MODULOS.every((m) => recusa(fonte(m)))
-    if (tampado) {
-      // Estado de hoje. O caso acima é quem falha se isto mudar; aqui só se
-      // registra que a exigência abaixo está esperando, e não foi esquecida.
-      expect(tampado).toBe(true)
-      return
-    }
-
-    // O 501 caiu: a exigência entra em vigor sozinha, sem ninguém editar este arquivo.
+  it('`overridesDaVenda` acha o furo no grupo — sem isso a exceção não vale no modo `group`', () => {
     const acimaDoTeto = TETO_DE_DESCONTO + 1n
     expect(acimaDoTeto).toBeLessThanOrEqual(DESCONTO_TOTAL)
     const venda = {
