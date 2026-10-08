@@ -184,14 +184,33 @@ function umaCondicao(pedido: Condicao, campos: MapaDeCampos, p: Parametros): str
   }
 }
 
-/** Lado esquerdo das comparações de ordem, no tipo em que a ordem faz sentido. */
+/**
+ * Lado esquerdo das comparações de ordem, no tipo em que a ordem faz sentido.
+ *
+ * **Campo numérico entra CRU.** `coluna::numeric` convertia a coluna, e coluna
+ * convertida não é alcançável por índice: `ix_quotes_tenant_number` existe desde
+ * a `0016` e ficava de fora, com `Filter: ((number)::numeric = ...)` varrendo
+ * 75.005 linhas para devolver uma. Quem se ajusta é o lado DIREITO, em `valor`.
+ */
 function ordenavel(campo: CampoListavel): string {
-  if (campo.variante === 'number') return `${campo.coluna}::numeric`
+  if (campo.variante === 'number') return campo.coluna
   if (campo.variante === 'date') return `${campo.coluna}::date`
   return `${campo.coluna}::text`
 }
 
-/** Lado direito, convertido pelo tipo do campo — não pelo que o cliente mandou. */
+/**
+ * Lado direito, convertido pelo tipo do campo — não pelo que o cliente mandou.
+ *
+ * **Número inteiro vira `bigint`, não `numeric`.** Com `numeric` dos dois lados,
+ * o Postgres promove a COLUNA e o índice sai do plano. Com `bigint` à direita,
+ * a coluna fica intacta nos três casos que o repositório tem: `bigint = bigint`
+ * usa o índice; `integer = bigint` tem operador nativo e também usa; e
+ * `numeric(18,3) = bigint` converte o lado direito, que é o barato.
+ *
+ * Valor com casa decimal continua em `numeric`: ali a promoção é inevitável, e
+ * era o comportamento de antes — filtrar `1.5` numa coluna inteira devolve
+ * lista vazia, não erro.
+ */
 function valor(campo: CampoListavel, bruto: string, p: Parametros): string {
   const cast: Record<Variante, string> = {
     text: '::text',
@@ -199,6 +218,9 @@ function valor(campo: CampoListavel, bruto: string, p: Parametros): string {
     boolean: '::boolean',
     date: '::date',
     uuid: '::uuid',
+  }
+  if (campo.variante === 'number' && /^-?\d+$/.test(bruto.trim())) {
+    return `${p.proximo(bruto)}::bigint`
   }
   return `${p.proximo(bruto)}${cast[campo.variante]}`
 }
