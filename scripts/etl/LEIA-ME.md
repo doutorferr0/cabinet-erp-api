@@ -462,3 +462,207 @@ banco semeado: três execuções seguidas, 10 parceiros e 10 vínculos estáveis
 `md5` do conjunto idêntico nas três. Depois, com um parceiro renomeado,
 desativado e com e-mail trocado "pela tela", mais um papel de fornecedor posto à
 mão, a quarta execução preservou as quatro coisas e não duplicou ninguém.
+
+---
+
+# Fase 4 — o HISTÓRICO de venda
+
+34.136 documentos, 144.674 ambientes e 549.830 itens do `Venda` do Softlux viram
+**orçamento e pedido** do Cabinet. Dado de operação, como a fase 2: o dump vive
+fora da árvore e não entra em repositório nenhum.
+
+```
+node scripts/etl/historico.ts --dump-venda v.csv --dump-ambiente a.csv --dump-item i.csv \
+  --empresa 1=VERTZ --relatorio
+node scripts/etl/historico.ts ... --empresa 1=VERTZ > historico.sql
+node scripts/etl/historico.ts ... --empresa 1=VERTZ --aplicar
+node scripts/etl/autoteste-vendas.ts             # a bateria da fase 4
+```
+
+**Ela é a ÚLTIMA.** `customer_id` é `NOT NULL` e aponta para `partners`: rode a
+fase 2 antes, senão os documentos não entram — e não estouram, que é pior. O
+`--aplicar` confere depois e nomeia cada um.
+
+| Arquivo | Estágio | Responsabilidade |
+|---|---|---|
+| `legado-vendas.ts` | extrair | ler os TRÊS dumps e costurá-los por `Ven_CodigoPre` |
+| `mapa-vendas.ts` | mapear | roteamento por `Ven_Tipo`, empresa por `Emp_codigo`, unidades, colisão de número |
+| `sql-vendas.ts` | carregar | documento, ambientes e grade, idempotentes por procura |
+| `historico.ts` | — | CLI, relatório e a conferência de depois de aplicar |
+| `amostra/consulta-vendas.sql` | — | **a definição do formato**: as três consultas que produzem os dumps |
+| `amostra/vendas*.csv` | — | 12 documentos FABRICADOS, com as armadilhas e ninguém real dentro |
+
+`fonte.ts` e `sql.ts` continuam intocados; de `sql.ts` esta fase reaproveita
+`texto()`, por importação. A fronteira que as fases 2 e 3 descrevem segurou de
+novo — a fase entrou por arquivos novos.
+
+## O histórico é um documento em TRÊS arquivos
+
+`Venda` (cabeçalho), `VendaAmbiente` e `VendaProduto`. A costura é
+`Ven_CodigoPre`, e as três exportações têm de sair da **mesma foto do banco**:
+cabeçalho de hoje com item de ontem produz orçamento sem grade e item órfão, e o
+relatório conta os dois sem saber que a culpa é do relógio.
+
+Um orçamento sem os itens dele não é meio orçamento — é um total sem o que o
+justifique, e o impresso sai em branco sob um número que o cliente reconhece.
+
+## As três decisões que o histórico obriga a tomar
+
+### 1. `Ven_Tipo` é ROTEAMENTO, não coluna
+
+No Softlux orçamento e pedido são a MESMA tabela, discriminados por `Ven_Tipo`
+('O' 23.033 · 'P' 11.103). No Cabinet são dois **agregados distintos**, com
+tabelas, sequências e ciclo próprios — a `0007` e a `0016` dizem por quê. Então a
+letra decide para qual família a linha vai, e uma letra que o vocabulário não
+conhece **rejeita o documento** em vez de virar orçamento por padrão.
+
+`expires_at` existe só no orçamento, e o mapa não a entrega para `orders` — a
+`0016` recusou a coluna lá porque um `NULL` que só metade das linhas usa passa a
+significar duas coisas.
+
+### 2. A empresa vem do dado, e o cabeçalho pode não ter
+
+`Emp_codigo` é **NULLABLE em `Venda`** e **NOT NULL em `VendaAmbiente`** (onde,
+atenção, o nome é `Emp_Codigo`, com C maiúsculo — literal do catálogo). A
+resolução olha o cabeçalho primeiro e os satélites depois, e:
+
+- **não adivinha pela maioria** — 99,91% do volume estar na empresa 1 não faz
+  ESTE documento ser dela, e os 28 documentos das empresas 3 e 4 sumiriam de quem
+  os emitiu sem nenhum erro. Documento sem empresa em lugar nenhum é ÓRFÃO,
+  rejeitado e nomeado;
+- **não escolhe entre satélites que discordam** — ambiente dizendo 1 e item
+  dizendo 3 é defeito de origem, e carregar por qualquer um dos dois poria metade
+  de um documento na empresa errada.
+
+O de-para `Emp_codigo → tenants.code` é **declarado** (`--empresa 1=VERTZ`,
+repetível). Que `Emp_codigo` casa com `empresa.CODLANC` está confirmado por
+junção explícita no SQL do binário; **qual CODLANC é a Via HF, não** — e essa é a
+diferença entre conferir e supor.
+
+### 3. O número: os dois caminhos, medidos os dois
+
+`Ven_codigo` é o que se imprime (sempre em par com `ParSV_serie`) e
+`Ven_CodigoPre` é a chave interna. No destino, `uq_quotes_number` é
+`UNIQUE (number)` — único no GRUPO, **sem a série junto**.
+
+| `--numero` | preserva | custa |
+|---|---|---|
+| `ven_codigo` (padrão) | o número que o cliente tem no PDF | `Ven_codigo` só é único por (série, tipo); onde duas séries repetem, o destino não aceita as duas |
+| `ven_codigopre` | a carga inteira — é a PK | o número impresso MUDA no histórico todo, e não há coluna no destino onde guardar o antigo |
+
+O relatório conta as colisões dos **dois** a cada execução — como a conferência
+de ouro da fase 3 mede os dois ramos do preço —, e a contagem sai das duas
+COLUNAS, não da escolhida: medir só a escolhida faria o número que decide a
+escolha desaparecer depois de ela ter sido feita.
+
+Em colisão, **nenhum do grupo entra**. Deixar "o primeiro" seria escolher no
+lugar de quem sabe qual é qual, e o descartado sumiria sem nome.
+
+**O destino não tem coluna para `Ven_CodigoPre`**, e é por isso que a âncora de
+idempotência do documento é o NÚMERO. Trocar `--numero` entre duas execuções faz
+a segunda não reconhecer nada da primeira — a transação única transforma isso num
+erro de chave em vez de num histórico dobrado.
+
+## O que a fase 4 produz
+
+| | lido na amostra | importável | por quê |
+|---|---:|---:|---|
+| `Venda` → `quotes`/`orders` | 12 | **5** | 7 rejeitados: órfão, satélites discordantes, `Ven_Tipo` fora do vocabulário, empresa não declarada, cliente sem nome e 2 em colisão de número |
+| `VendaAmbiente` → `*_environments` | 8 | **5** | 1 sem documento no dump; 2 de documentos rejeitados |
+| `VendaProduto` → `*_items` | 6 | **3** | 1 sem documento, 1 com quantidade zero, 1 sem descrição (B6) |
+
+A amostra é fabricada e cada linha dela existe para exercitar uma armadilha. Os
+números do dump real saem do `--relatorio`, que é parte do resultado.
+
+## O blocker B6, e por que ele virou uma bandeira
+
+`quote_items.description` é **NOT NULL** e `VendaProduto` **não congela
+descrição**: o legado a busca em `produtos` na hora de imprimir. Reconstruir por
+junção com o cadastro de hoje faz o documento de 2020 mostrar a descrição de 2026
+sob o preço de 2020. O mapa de migração chama isso de decisão de negócio com peso
+jurídico — orçamento é proposta comercial — e o que ele proíbe é **migrar calado e
+chamar de snapshot**.
+
+Então: o padrão é NÃO usar o cadastro de hoje. Sem `--descricao-de-hoje`, só entra
+o item cuja descrição vem do PRÓPRIO documento — o pré-produto
+(`VenPro_PreProduto`), que é texto da linha. Os outros são contados como "sem
+descrição". Com a bandeira, todos entram, e o cabeçalho do `.sql` gerado **diz que
+foi assim**.
+
+## O que fica NULO, e a diferença entre "sem destino" e "sem carga"
+
+O relatório tem três baldes, e misturá-los faria os três não medirem nada:
+
+- **sem destino** (~69 colunas de `Venda`): o legado guarda e o Cabinet não tem
+  onde pôr — fiscal, frete, acréscimo, o split produto×serviço, a categoria de
+  venda. É o inventário do que falta CONSTRUIR;
+- **sem carga** (4): o destino TEM a coluna e falta o cadastro de origem —
+  `salesperson_id` (e `Fun_Codigo` ainda é CPF em 33 das 38 consultas do binário,
+  blocker B4), `professional_id`, `work_id`, `payment_term_id`. Ficam nulas e são
+  CONTADAS. É o que falta CARREGAR;
+- **desconhecida**: o Softlux ganhou coluna, ou a exportação mudou. Decida antes
+  de confiar na carga.
+
+`variant_id` também fica nulo — não há carga de produto, e `product_variants` é
+derivada de três tabelas do legado. O snapshot descritivo cobre a linha, que é
+para isso que ele existe no destino.
+
+`orders.quote_id` fica nulo: se o pedido do legado é CÓPIA do orçamento ou troca
+de tipo é o **blocker B3**, e ligar por semelhança de número inventaria a origem
+de 11 mil pedidos.
+
+## As unidades, que o `CHECK` do banco não pega
+
+Três conversões, e todas entram no banco caladas quando estão erradas:
+
+1. **dinheiro** — os totais de `Venda` são `float` (T3), a exportação brasileira
+   usa vírgula decimal, e `19.99 * 100` é `1998.9999999999998` no binário. Valor
+   com ponto E vírgula é recusado: `1.234,56` e `1,234.56` são o mesmo texto com
+   dois significados.
+2. **percentual** — `discount_percent` tem **quatro casas implícitas** (10000 =
+   1%). Multiplicar por 100, que é o reflexo de quem vem do dinheiro, faz 10%
+   virar 0,1% — dentro do `CHECK`, invisível, em 34 mil documentos.
+3. **quantidade** — `numeric(18,3)` é o teto, e o negócio usa fração de verdade
+   (4,9 MT no impresso). O que passa de três casas é arredondado e **contado**.
+
+O desconto do ITEM junta as duas primeiras: o legado guarda VALOR e o destino,
+PERCENTUAL. As duas pontas têm de estar na mesma unidade — e não estavam: 10%
+saiu como 0,1%, passou pelo `CHECK`, entrou no banco, e só apareceu contando o
+desconto de um item carregado num Postgres de verdade. Virou caso de regressão.
+
+**A soma dos itens contra o total do cabeçalho é MEDIDA, nunca corrigida.** T3
+avisa que ela pode não bater por arredondamento binário; corrigir seria reescrever
+o valor que o cliente recebeu.
+
+## O ambiente do catálogo nasce aqui
+
+`quote_environments.code` é `uuid` e aponta para `catalog_lookups` (kind
+`AMBIENTE`); a origem é `CodAmbiente int`. Sem uma linha no catálogo não há uuid
+onde pousar, e os 144.674 ambientes sumiriam — com eles, o agrupamento do
+impresso, que é o que o cliente lê.
+
+O ambiente do catálogo é criado quando falta, `WHERE NOT EXISTS` por
+`(kind, code)`, com o código do legado. É aditivo e não colide com a carga de
+listas de apoio que ainda vai existir: ela usa o mesmo código, então quem chegar
+depois encontra e não duplica. O nome CONGELADO do documento continua indo para
+`*_environments.name`, como `VenAmb_Descricao` já faz.
+
+## As sequências, no fim e não no começo
+
+`quote_number_seq` e `order_number_seq` numeram o documento NOVO. Carregar 34 mil
+documentos com número explícito não as move, e o primeiro orçamento feito pela
+tela sairia com o número 1 — que já existe. O `setval` do fim resolve, e ele **não
+lê `MAX(number)`**: com FORCE RLS ligado, `MAX` enxergaria só a empresa declarada
+no momento, e a sequência é do GRUPO. O máximo vem de quem gerou o arquivo, e o
+`GREATEST` com `last_value` garante que a sequência nunca ande para trás.
+
+## A bateria da fase 4
+
+`node scripts/etl/autoteste-vendas.ts` — 49 casos em `node:test`, sem banco.
+
+Provada também contra **Postgres 17 real** com o schema das 88 migrações: três
+execuções seguidas deixaram 4 orçamentos, 1 pedido, 4 ambientes e os itens
+estáveis; a terceira, com `--descricao-de-hoje` ligado, acrescentou só o item que
+a segunda tinha contado como "sem descrição" — sem duplicar nada e sem mover a
+sequência, que ficou em 507 e 900. Foi essa rodada que pegou o desconto do item
+na unidade errada.

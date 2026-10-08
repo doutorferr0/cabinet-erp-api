@@ -1,0 +1,9 @@
+VenAmb_TpDoc;VenAmb_NDocPre;CodAmbiente;Emp_Codigo;VenAmb_Descricao;usr_cod_criacao;usr_dt_hr_criacao;usr_cod_alteracao;usr_dt_hr_alteracao;DescAmbiente
+ORC;1001;12;1;COZINHA;;;;;COZINHA
+ORC;1001;13;1;SALA;;;;;SALA
+ORC;1002;12;1;COZINHA;;;;;COZINHA
+ORC;1004;12;1;COZINHA;;;;;COZINHA
+ORC;1004;13;3;SALA;;;;;SALA
+PRO;1005;14;1;VARANDA;;;;;VARANDA
+ORC;1007;12;1;COZINHA;;;;;COZINHA
+ORC;9999;12;1;COZINHA;;;;;COZINHA

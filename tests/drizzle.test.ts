@@ -54,10 +54,15 @@ const VARRIDOS = ['src', 'scripts', '.github']
  * Studio para EXPORTAR o dump de clientes do Softlux, e ela é a definição do
  * formato de entrada do ETL da fase 2 (ver `scripts/etl/LEIA-ME.md`). É T-SQL
  * contra outro servidor, não DDL daqui.
+ *
+ * `consulta-vendas.sql` é a mesma coisa para a fase 4, e traz TRÊS `SELECT` em
+ * vez de um: o histórico é um documento em três arquivos (`Venda`,
+ * `VendaAmbiente`, `VendaProduto`) costurados por `Ven_CodigoPre`.
  */
 const SQL_PERMITIDO = new Set([
   path.join('scripts', 'preparar-banco.sql'),
   path.join('scripts', 'etl', 'amostra', 'consulta-clientes.sql'),
+  path.join('scripts', 'etl', 'amostra', 'consulta-vendas.sql'),
 ])
 
 async function arquivosDe(diretorio: string): Promise<string[]> {
