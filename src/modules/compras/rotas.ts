@@ -116,7 +116,7 @@ export function rotasDeCompras(): Record<string, RouteHandlerMethod> {
       // **O número sai da SEQUÊNCIA, dentro do próprio `INSERT`** — nunca de
       // `MAX(number)+1`, que é como o legado dava o mesmo número a dois
       // operadores. Um comando só: sem leitura prévia, não há janela entre ler e
-      // gravar. A `0080` explica por que a sequência não está no `DEFAULT` da
+      // gravar. A `0087` explica por que a sequência não está no `DEFAULT` da
       // coluna (o `db:pull` não sobrevive a um default textual).
       const { rows } = await cliente.query<{ id: string }>(
         `INSERT INTO purchase_requests (tenant_id, number, issued_at, order_id, notes)
