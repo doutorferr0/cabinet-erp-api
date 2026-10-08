@@ -60,7 +60,11 @@ log "escolhido: ${CAMINHO}"
 
 mkdir -p "$TRABALHO"
 LOCAL="${TRABALHO}/$(basename "$CAMINHO")"
-trap 'rm -f "$LOCAL"' EXIT INT TERM
+MANIFESTO="${LOCAL}.manifest"
+ESPERADO="${TRABALHO}/esperado.tsv"
+OBTIDO="${TRABALHO}/obtido.tsv"
+BRUTO="${TRABALHO}/obtido-bruto.tsv"
+trap 'rm -f "$LOCAL" "$MANIFESTO" "$ESPERADO" "$OBTIDO" "$BRUTO"' EXIT INT TERM
 
 log "baixando de ${BACKUP_DESTINO}/${CAMINHO}"
 rclone copyto "${BACKUP_DESTINO}/${CAMINHO}" "$LOCAL" || morrer 'download falhou'
@@ -130,6 +134,46 @@ if [ -n "${BACKUP_LINHAS_ESPERADAS:-}" ]; then
   [ "$LINHAS" = "$BACKUP_LINHAS_ESPERADAS" ] \
     || morrer "esperava ${BACKUP_LINHAS_ESPERADAS} linhas, vieram ${LINHAS}"
   log "confere com o esperado (${BACKUP_LINHAS_ESPERADAS})"
+fi
+
+# --- A prova TABELA A TABELA: o manifesto que veio junto com o arquivo -------
+# O total acima responde "voltou tudo?" com um número. Este bloco responde
+# "voltou tudo?" com um nome: qual tabela, quanto se esperava, quanto veio.
+#
+# E ele não depende de nada que more na VM. O manifesto viajou para o destino
+# junto com o dump, então esta conferência funciona igual numa VM NOVA, no dia
+# da perda total — que é o único dia em que ela importa de verdade.
+CAMINHO_MANIFESTO="$(manifesto_de "$CAMINHO")"
+if rclone copyto "${BACKUP_DESTINO}/${CAMINHO_MANIFESTO}" "$MANIFESTO" >/dev/null 2>&1; then
+  INSTANTANEO="$(manifesto_campo "$MANIFESTO" instantaneo)"
+  # LC_ALL=C dos dois lados: a ordem de `ORDER BY` sai da collation do banco, e
+  # o banco restaurado nasce do template do cluster NOVO, que pode ordenar '_'
+  # de outro jeito. Reordenar aqui torna a comparação independente disso.
+  manifesto_dados "$MANIFESTO" | LC_ALL=C sort > "$ESPERADO"
+  # Em dois tempos, e não `psql | sort`: num cano, a falha do psql se perde e a
+  # contagem sai VAZIA — o que a comparação leria como "todas as 101 tabelas
+  # sumiram". Erro de conexão tem de se anunciar como erro de conexão.
+  psql "$DATABASE_URL_RESTAURACAO" -tAc "$SQL_CONTAR_POR_TABELA" > "$BRUTO" \
+    || morrer 'não consegui contar as tabelas do banco restaurado'
+  LC_ALL=C sort "$BRUTO" > "$OBTIDO"
+
+  DIVERGENCIAS="$(comparar_contagens "$ESPERADO" "$OBTIDO")"
+  if [ -n "$DIVERGENCIAS" ]; then
+    echo "$DIVERGENCIAS" | sed 's/^/      /' >&2
+    if [ "$INSTANTANEO" = nao ]; then
+      echo '      (o manifesto foi medido FORA do instantâneo do dump: diferença' >&2
+      echo '       pequena aqui pode ser escrita que entrou durante o backup)' >&2
+    fi
+    morrer "o banco restaurado NÃO bate com o manifesto de ${CAMINHO_MANIFESTO} \
+(veja a lista acima) — não libere este banco"
+  fi
+  N_TABELAS="$(grep -c . "$ESPERADO" || true)"
+  log "manifesto conferido: ${N_TABELAS} tabelas com a MESMA contagem dos dois lados"
+else
+  # Arquivo anterior ao manifesto (ou manifesto perdido). Não é motivo para
+  # recusar a restauração — é motivo para dizer, em voz alta, que ela voltou sem
+  # a conferência por tabela.
+  log "AVISO: ${CAMINHO_MANIFESTO} não existe no destino — restaurado SEM conferência por tabela"
 fi
 
 # --- E o isolamento voltou junto? -------------------------------------------

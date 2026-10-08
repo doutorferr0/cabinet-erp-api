@@ -31,7 +31,9 @@
 #
 # 2. O backup VOLTA?  O dump mais novo restaura num banco descartável, com as
 #    linhas todas e o RLS forçado de volta? Arquivo que nunca voltou não é
-#    backup, é despesa de armazenamento.
+#    backup, é despesa de armazenamento. "As linhas todas" é medido TABELA A
+#    TABELA, contra o manifesto que subiu junto com o dump — assim o alarme já
+#    vem com o nome da tabela em vez de um total que não diz onde doeu.
 #
 # As duas são medidas na MESMA rodada e as duas alarmam, mas a primeira não
 # aborta a segunda: backup velho que ainda restaura é um problema diferente de
@@ -179,6 +181,19 @@ if SAIDA="$(DATABASE_URL_RESTAURACAO="$DATABASE_URL_PROVA_RESTAURACAO" \
   echo "$SAIDA" | sed 's/^/      /'
   LINHAS="$(echo "$SAIDA" | sed -n 's/.*restaurado: \([0-9]*\) linhas.*/\1/p' | tail -1)"
   log "restauração concluída com ${LINHAS:-?} linhas"
+  # Quem confere tabela a tabela é o restaurar.sh, contra o manifesto do próprio
+  # arquivo — se as contagens divergissem, o `if` acima já teria caído no else.
+  # O que se mede AQUI é se a conferência aconteceu: dump sem manifesto volta
+  # sem ela, e um "PROVA OK" sem conferência valeria menos do que parece.
+  if echo "$SAIDA" | grep -q 'manifesto conferido'; then
+    log "$(echo "$SAIDA" | sed -n 's/.*\(manifesto conferido[^"]*\)/\1/p' | tail -1)"
+  else
+    # Aviso, não alarme: na primeira rodada depois de estrear o manifesto, o
+    # dump mais novo ainda é de antes dele, e acordar alguém por isso seria
+    # alarme falso na estreia. Duas rodadas assim, aí sim é notícia — o backup
+    # está subindo arquivo sem a medida junto.
+    aviso "o dump provado não tinha manifesto: voltou SEM conferência por tabela"
+  fi
 else
   echo "$SAIDA" | sed 's/^/      /' >&2
   alarmar "a restauração de prova de diario/${ULTIMO} FALHOU (veja o bloco acima)."
